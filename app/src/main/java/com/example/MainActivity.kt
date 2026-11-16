@@ -1,0 +1,278 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.example.ui.CompassScreen
+import com.example.ui.CompassViewModel
+import com.example.ui.OnboardingScreen
+import com.example.ui.SettingsScreen
+import com.example.ui.components.AppLockGateScreen
+import com.example.ui.components.canAuthenticateAppLock
+import com.example.ui.theme.CompassTheme
+import com.example.ui.theme.resolveIsDarkTheme
+import com.example.utils.AppErrorReporter
+import com.example.utils.DebugErrorBanner
+import com.example.utils.LocalPermissionRevision
+import com.example.utils.PermissionManager
+import com.example.widget.CompassWidget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+private const val ROUTE_COMPASS = "compass"
+private const val ROUTE_SETTINGS = "settings"
+
+class MainActivity : FragmentActivity() {
+
+    private val _permissionRevision = MutableStateFlow(0)
+    val permissionRevision: StateFlow<Int> = _permissionRevision.asStateFlow()
+
+    private val viewModel: CompassViewModel by viewModels {
+        CompassViewModel.Factory.fromContext(
+            context = applicationContext,
+            onWidgetHeadingSaved = {
+                runCatching {
+                    CompassWidget.updateAllInstances(applicationContext)
+                }.onFailure { err ->
+                    AppErrorReporter.recordError("Widget", err)
+                }
+            },
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        runCatching { installSplashScreen() }
+        super.onCreate(savedInstanceState)
+        runCatching { enableEdgeToEdge() }
+        if (savedInstanceState == null) {
+            handleLaunchShortcut(intent)
+        }
+
+        setContent {
+            val currentPermissionRevision by permissionRevision.collectAsStateWithLifecycle()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val isSettingsInitialized by viewModel.isSettingsInitialized.collectAsStateWithLifecycle()
+            val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+            val hasCompletedOnboarding by viewModel.hasCompletedOnboarding.collectAsStateWithLifecycle()
+            val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+            val isQiblaEnabled by viewModel.isQiblaEnabled.collectAsStateWithLifecycle()
+            val isSunMoonEnabled by viewModel.isSunMoonEnabled.collectAsStateWithLifecycle()
+            val isVastuEnabled by viewModel.isVastuEnabled.collectAsStateWithLifecycle()
+            val markedPlotDirection by viewModel.markedPlotDirection.collectAsStateWithLifecycle()
+            val tripState by viewModel.tripState.collectAsStateWithLifecycle()
+            val declinationDegrees by viewModel.declinationDegrees.collectAsStateWithLifecycle()
+            val waypointsState by viewModel.waypointsState.collectAsStateWithLifecycle()
+            val selectedTargetId by viewModel.selectedTargetId.collectAsStateWithLifecycle()
+            val targetWaypoint by viewModel.targetWaypoint.collectAsStateWithLifecycle()
+            val lockedBearingDegrees by viewModel.lockedBearingDegrees.collectAsStateWithLifecycle()
+            val showCalibrationPrompt by viewModel.showCalibrationPrompt.collectAsStateWithLifecycle()
+            val calibratedConfirmationCount by viewModel.calibratedConfirmationCount.collectAsStateWithLifecycle()
+
+            // Block screenshots and conceal recent-apps preview whenever Hide in recent apps is active
+            DisposableEffect(settings.hideInRecents) {
+                runCatching {
+                    if (settings.hideInRecents) {
+                        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }.onFailure { err ->
+                    AppErrorReporter.recordError("WindowFlags", err)
+                }
+                onDispose { }
+            }
+
+            val isDarkTheme = resolveIsDarkTheme(settings.theme)
+            val navController = rememberNavController()
+
+            CompositionLocalProvider(LocalPermissionRevision provides currentPermissionRevision) {
+                CompassTheme(
+                    darkTheme = isDarkTheme,
+                    dynamicColor = settings.dynamicColor,
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DebugErrorBanner(modifier = Modifier.statusBarsPadding())
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            when {
+                                !isSettingsInitialized || hasCompletedOnboarding == null -> {
+                                    Surface(
+                                        modifier = Modifier.fillMaxSize(),
+                                        color = MaterialTheme.colorScheme.background,
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize())
+                                    }
+                                }
+
+                                isAppLocked && settings.appLockEnabled && canAuthenticateAppLock(this@MainActivity) -> {
+                                    AppLockGateScreen(
+                                        onPromptActiveChanged = viewModel::setBiometricPromptActive,
+                                        onUnlocked = viewModel::unlockApp,
+                                    )
+                                }
+
+                                hasCompletedOnboarding == false -> {
+                                    OnboardingScreen(
+                                        onCompleteOnboarding = viewModel::completeOnboarding,
+                                        permissionRevision = currentPermissionRevision,
+                                    )
+                                }
+
+                            else -> {
+                                NavHost(
+                                    navController = navController,
+                                    startDestination = ROUTE_COMPASS,
+                                    enterTransition = { EnterTransition.None },
+                                    exitTransition = { ExitTransition.None },
+                                ) {
+                                    composable(ROUTE_COMPASS) {
+                                        CompassScreen(
+                                            selectedTab = selectedTab,
+                                            isDarkTheme = isDarkTheme,
+                                            settings = settings,
+                                            isQiblaEnabled = isQiblaEnabled,
+                                            isSunMoonEnabled = isSunMoonEnabled,
+                                            isVastuEnabled = isVastuEnabled,
+                                            markedPlotDirection = markedPlotDirection,
+                                            tripState = tripState,
+                                            declinationDegrees = declinationDegrees,
+                                            waypointsState = waypointsState,
+                                            selectedTargetId = selectedTargetId,
+                                            targetWaypoint = targetWaypoint,
+                                            lockedBearingDegrees = lockedBearingDegrees,
+                                            showCalibrationPrompt = showCalibrationPrompt,
+                                            calibratedConfirmationCount = calibratedConfirmationCount,
+                                            onSelectTab = viewModel::selectTab,
+                                            onSetNorthMode = viewModel::setNorthMode,
+                                            onToggleQibla = viewModel::toggleQibla,
+                                            onToggleSunMoon = viewModel::toggleSunMoon,
+                                            onToggleVastu = viewModel::toggleVastu,
+                                            onMarkPlotDirection = viewModel::markPlotDirection,
+                                            onClearPlotDirection = viewModel::clearPlotDirection,
+                                            onStartTrip = { viewModel.startTrip() },
+                                            onPauseTrip = { viewModel.pauseTrip() },
+                                            onResetTrip = viewModel::resetTrip,
+                                            onDismissShareLocationNoticeForever = {
+                                                viewModel.setShowShareLocationNotice(false)
+                                            },
+                                            onToggleBearingLock = viewModel::toggleBearingLock,
+                                            onClearBearingLock = viewModel::clearBearingLock,
+                                            onAddWaypoint = viewModel::addWaypoint,
+                                            onRenameWaypoint = viewModel::renameWaypoint,
+                                            onDeleteWaypoint = viewModel::deleteWaypoint,
+                                            onSelectTargetWaypoint = viewModel::selectTargetWaypoint,
+                                            onResetSavedPlaces = viewModel::resetSavedPlaces,
+                                            onOpenSettings = {
+                                                runCatching {
+                                                    if (navController.currentDestination?.route != ROUTE_SETTINGS) {
+                                                        navController.navigate(ROUTE_SETTINGS)
+                                                    }
+                                                }
+                                            },
+                                            onOpenCalibrationManually = viewModel::openCalibrationManually,
+                                            onDismissCalibration = viewModel::dismissCalibration,
+                                            onSensorAccuracyObserved = viewModel::onSensorAccuracyObserved,
+                                            onLocationStatusChanged = viewModel::onLocationStatusChanged,
+                                            onHeadingObserved = viewModel::onHeadingObserved,
+                                        )
+                                    }
+
+                                    composable(ROUTE_SETTINGS) {
+                                        SettingsScreen(
+                                            settings = settings,
+                                            onNavigateBack = { runCatching { navController.popBackStack() } },
+                                            onSelectTheme = viewModel::setTheme,
+                                            onSetDynamicColor = viewModel::setDynamicColor,
+                                            onSelectNorthMode = viewModel::setNorthMode,
+                                            onSelectSmoothing = viewModel::setHeadingSmoothing,
+                                            onSelectVerticalMode = viewModel::setVerticalMode,
+                                            onSetKeepScreenOn = viewModel::setKeepScreenOn,
+                                            onSelectDistanceUnit = viewModel::setDistanceUnit,
+                                            onSelectAltitudeUnit = viewModel::setAltitudeUnit,
+                                            onSelectCoordinateFormat = viewModel::setCoordinateFormat,
+                                            onSetHapticsEnabled = viewModel::setHapticsEnabled,
+                                            onResetToDefaults = viewModel::resetSettingsToDefaults,
+                                            onSetAppLockEnabled = viewModel::setAppLockEnabled,
+                                            onSetHideInRecents = viewModel::setHideInRecents,
+                                            onSetShowShareLocationNotice = viewModel::setShowShareLocationNotice,
+                                        )
+                                    }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        runCatching {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }.onFailure { err ->
+            AppErrorReporter.recordError("PermissionsResult", err)
+        }
+        _permissionRevision.update { it + 1 }
+        PermissionManager.notifyPermissionsUpdated()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching {
+            viewModel.onAppForegrounded(SystemClock.elapsedRealtime())
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            runCatching {
+                viewModel.onAppBackgrounded(SystemClock.elapsedRealtime())
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchShortcut(intent)
+    }
+
+    private fun handleLaunchShortcut(intent: Intent?) {
+        runCatching {
+            val launchMode = intent?.getStringExtra(CompassViewModel.EXTRA_LAUNCH_MODE)
+            viewModel.applyShortcutLaunchMode(launchMode)
+        }.onFailure { err ->
+            AppErrorReporter.recordError("ShortcutIntent", err)
+        }
+    }
+}

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_compass"
+        android:shortcutId="shortcut_compass"
+        android:shortcutLongLabel="@string/shortcut_compass_long"
+        android:shortcutShortLabel="@string/shortcut_compass_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.compass.vrkmtp">
+            <extra
+                android:name="com.example.EXTRA_LAUNCH_MODE"
+                android:value="compass" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_level"
+        android:shortcutId="shortcut_level"
+        android:shortcutLongLabel="@string/shortcut_level_long"
+        android:shortcutShortLabel="@string/shortcut_level_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.compass.vrkmtp">
+            <extra
+                android:name="com.example.EXTRA_LAUNCH_MODE"
+                android:value="level" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_qibla"
+        android:shortcutId="shortcut_qibla"
+        android:shortcutLongLabel="@string/shortcut_qibla_long"
+        android:shortcutShortLabel="@string/shortcut_qibla_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.compass.vrkmtp">
+            <extra
+                android:name="com.example.EXTRA_LAUNCH_MODE"
+                android:value="qibla" />
+        </intent>
+    </shortcut>
+</shortcuts>

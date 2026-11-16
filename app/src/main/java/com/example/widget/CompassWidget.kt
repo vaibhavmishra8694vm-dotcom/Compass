@@ -1,0 +1,311 @@
+package com.example.widget
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.example.MainActivity
+import com.example.R
+import com.example.data.DataStoreSettingsRepository
+import com.example.data.LastKnownHeading
+import com.example.sensors.roundedDegrees
+import com.example.ui.theme.CompassDarkColorScheme
+import com.example.ui.theme.CompassLightColorScheme
+import com.example.utils.DirectionUtils
+import kotlinx.coroutines.flow.first
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+private object CompassWidgetColorScheme {
+    val colors = ColorProviders(
+        light = CompassLightColorScheme,
+        dark = CompassDarkColorScheme,
+    )
+}
+
+/**
+ * Jetpack Glance home-screen widget showing the latest saved compass heading (e.g. "NE 45°"),
+ * North indicator, last-updated status, refresh action, and tap-to-open MainActivity.
+ */
+class CompassWidget : GlanceAppWidget() {
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val repository = DataStoreSettingsRepository.getInstance(context)
+        val initialHeading = repository.lastHeadingFlow.first()
+
+        provideContent {
+            val latestHeading by repository.lastHeadingFlow.collectAsState(initial = initialHeading)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                GlanceTheme {
+                    CompassWidgetContent(
+                        context = context,
+                        lastHeading = latestHeading,
+                    )
+                }
+            } else {
+                GlanceTheme(colors = CompassWidgetColorScheme.colors) {
+                    CompassWidgetContent(
+                        context = context,
+                        lastHeading = latestHeading,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CompassWidgetContent(
+        context: Context,
+        lastHeading: LastKnownHeading,
+    ) {
+        val nowMs = System.currentTimeMillis()
+        val heading = lastHeading.headingDegrees
+        val updatedAt = lastHeading.timestampMillis
+        val isRecent = heading != null && updatedAt != null && (nowMs - updatedAt) <= STALE_THRESHOLD_MS
+
+        val headingText = if (heading != null && updatedAt != null && (nowMs - updatedAt) <= STALE_THRESHOLD_MS) {
+            val deg = heading.roundedDegrees()
+            val cardinal = DirectionUtils.getCardinalDirection(heading)
+            "$cardinal $deg°"
+        } else {
+            context.getString(R.string.widget_heading_placeholder)
+        }
+
+        val statusText = formatStatusText(
+            context = context,
+            timestampMillis = if (isRecent) updatedAt else null,
+            nowMillis = nowMs,
+        )
+
+        val cornerModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            GlanceModifier.cornerRadius(android.R.dimen.system_app_widget_background_radius)
+        } else {
+            GlanceModifier.cornerRadius(20.dp)
+        }
+
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(GlanceTheme.colors.surface)
+                .appWidgetBackground()
+                .then(cornerModifier)
+                .clickable(actionStartActivity<MainActivity>())
+                .padding(14.dp),
+            verticalAlignment = Alignment.Vertical.CenterVertically,
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Vertical.CenterVertically,
+            ) {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_north),
+                    contentDescription = context.getString(R.string.widget_north_icon_description),
+                    colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
+                    modifier = GlanceModifier.size(18.dp),
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                Text(
+                    text = context.getString(R.string.widget_north_badge),
+                    style = TextStyle(
+                        color = GlanceTheme.colors.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                Text(
+                    text = context.getString(R.string.app_name),
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    modifier = GlanceModifier.defaultWeight(),
+                )
+                Box(
+                    modifier = GlanceModifier
+                        .size(48.dp)
+                        .cornerRadius(24.dp)
+                        .clickable(actionRunCallback<RefreshCompassWidgetAction>()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_refresh),
+                        contentDescription = context.getString(R.string.widget_refresh_description),
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
+                        modifier = GlanceModifier.size(18.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = GlanceModifier.height(4.dp))
+
+            Text(
+                text = headingText,
+                style = TextStyle(
+                    color = GlanceTheme.colors.onSurface,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+
+            Spacer(modifier = GlanceModifier.height(4.dp))
+
+            Text(
+                text = statusText,
+                style = TextStyle(
+                    color = GlanceTheme.colors.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+
+    private fun formatStatusText(
+        context: Context,
+        timestampMillis: Long?,
+        nowMillis: Long,
+    ): String {
+        if (timestampMillis == null) {
+            return context.getString(R.string.widget_open_app_prompt)
+        }
+        val elapsedMs = (nowMillis - timestampMillis).coerceAtLeast(0L)
+        return when {
+            elapsedMs < 60_000L -> context.getString(R.string.widget_updated_just_now)
+            elapsedMs < 3_600_000L -> {
+                val minutes = (elapsedMs / 60_000L).toInt()
+                context.getString(R.string.widget_updated_minutes_ago, minutes)
+            }
+            elapsedMs < 6 * 3_600_000L -> {
+                val hours = (elapsedMs / 3_600_000L).toInt()
+                context.getString(R.string.widget_updated_hours_ago, hours)
+            }
+            else -> {
+                val formatted = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestampMillis))
+                context.getString(R.string.widget_updated_at, formatted)
+            }
+        }
+    }
+
+    companion object {
+        private const val STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000L // 24 hours
+        private const val PERIODIC_WORK_NAME = "compass_widget_periodic_refresh"
+
+        suspend fun updateAllInstances(context: Context) {
+            runCatching {
+                val appContext = context.applicationContext
+                val manager = GlanceAppWidgetManager(appContext)
+                val glanceIds = manager.getGlanceIds(CompassWidget::class.java)
+                if (glanceIds.isNotEmpty()) {
+                    val widget = CompassWidget()
+                    glanceIds.forEach { glanceId ->
+                        runCatching { widget.update(appContext, glanceId) }
+                    }
+                }
+            }
+        }
+
+        fun schedulePeriodicRefresh(context: Context) {
+            runCatching {
+                val request = PeriodicWorkRequestBuilder<CompassWidgetWorker>(
+                    15,
+                    TimeUnit.MINUTES,
+                ).build()
+                WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+                    PERIODIC_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request,
+                )
+            }
+        }
+
+        fun cancelPeriodicRefresh(context: Context) {
+            runCatching {
+                WorkManager.getInstance(context.applicationContext)
+                    .cancelUniqueWork(PERIODIC_WORK_NAME)
+            }
+        }
+    }
+}
+
+class CompassWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = CompassWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        CompassWidget.schedulePeriodicRefresh(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        CompassWidget.cancelPeriodicRefresh(context)
+    }
+}
+
+class CompassWidgetWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        CompassWidget.updateAllInstances(applicationContext)
+        return Result.success()
+    }
+}
+
+class RefreshCompassWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        runCatching { CompassWidget().update(context.applicationContext, glanceId) }
+        CompassWidget.schedulePeriodicRefresh(context)
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Compass" parent="android:Theme.DeviceDefault.NoActionBar" />
+
+    <style name="Theme.Compass.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/compass_splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Compass</item>
+    </style>
+</resources>

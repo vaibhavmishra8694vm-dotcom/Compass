@@ -1,0 +1,6 @@
+{
+  "name": "Compass",
+  "description": "A clean, precision mobile compass app with smooth circular-safe heading tracking and dark/light theme toggle.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
