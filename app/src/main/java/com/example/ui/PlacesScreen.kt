@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EnhancedEncryption
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +41,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -55,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -65,11 +71,15 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AltitudeUnit
 import com.example.data.CoordinateFormat
+import com.example.data.CoordinatePrecision
 import com.example.data.DistanceUnit
 import com.example.data.Waypoint
 import com.example.data.WaypointValidator
 import com.example.data.WaypointsLoadState
 import com.example.location.LocationStatus
+import com.example.ui.components.AppLockGateScreen
+import com.example.ui.components.CopyLocationOptionsBottomSheet
+import com.example.ui.components.LocalSecureFlagPolicy
 import com.example.ui.theme.semanticErrorColors
 import com.example.utils.Formatters
 import com.example.utils.GeoUtils
@@ -97,12 +107,34 @@ fun PlacesScreen(
     onResetSavedPlaces: () -> Unit,
     modifier: Modifier = Modifier,
     addLocationTrigger: Int = 0,
+    privacyModeEnabled: Boolean = false,
+    sharedCoordinatePrecision: CoordinatePrecision = CoordinatePrecision.EXACT,
+    isPlacesLocked: Boolean = false,
+    onPromptActiveChanged: (Boolean) -> Unit = {},
+    onUnlocked: () -> Unit = {},
+    onShareWaypoint: (Waypoint) -> Unit = {},
+    onCopyWaypointText: (text: String, isFullText: Boolean) -> Unit = { _, _ -> },
+    onOpenWaypointInMaps: (Waypoint) -> Unit = {},
 ) {
+    if (isPlacesLocked) {
+        AppLockGateScreen(
+            onPromptActiveChanged = onPromptActiveChanged,
+            onUnlocked = onUnlocked,
+            shouldAutoPrompt = false,
+            screenTitle = stringResource(R.string.places_locked_title),
+            screenSubtitle = stringResource(R.string.places_locked_subtitle),
+            consumeBackNavigation = false,
+            modifier = modifier.testTag("places_locked_gate"),
+        )
+        return
+    }
+
     var pendingAddAfterFix by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var capturedLocation by remember { mutableStateOf<LocationStatus.Granted?>(null) }
     var renamingWaypoint by remember { mutableStateOf<Waypoint?>(null) }
     var deletingWaypoint by remember { mutableStateOf<Waypoint?>(null) }
+    var copyingWaypoint by remember { mutableStateOf<Waypoint?>(null) }
     var showResetConfirmSheet by remember { mutableStateOf(false) }
 
     val grantedLocation = locationStatus as? LocationStatus.Granted
@@ -271,9 +303,13 @@ fun PlacesScreen(
                                 altitudeUnit = altitudeUnit,
                                 coordinateFormat = coordinateFormat,
                                 isDarkTheme = isDarkTheme,
+                                privacyModeEnabled = privacyModeEnabled,
                                 onToggleTarget = {
                                     onSelectTarget(if (waypoint.id == selectedTargetId) null else waypoint.id)
                                 },
+                                onShare = { onShareWaypoint(waypoint) },
+                                onCopy = { copyingWaypoint = waypoint },
+                                onOpenInMaps = { onOpenWaypointInMaps(waypoint) },
                                 onRename = { renamingWaypoint = waypoint },
                                 onDelete = { deletingWaypoint = waypoint },
                             )
@@ -290,6 +326,7 @@ fun PlacesScreen(
             location = locForAdd,
             altitudeUnit = altitudeUnit,
             coordinateFormat = coordinateFormat,
+            privacyModeEnabled = privacyModeEnabled,
             onDismiss = { showAddSheet = false },
             onSave = { name, note ->
                 onAddWaypoint(
@@ -335,6 +372,34 @@ fun PlacesScreen(
             onDismiss = { showResetConfirmSheet = false },
         )
     }
+
+    copyingWaypoint?.let { waypoint ->
+        val coordsOnly = Formatters.buildShareCoordinatesOnly(
+            latitude = waypoint.latitude,
+            longitude = waypoint.longitude,
+            precision = sharedCoordinatePrecision,
+        )
+        val fullShareText = Formatters.buildShareText(
+            latitude = waypoint.latitude,
+            longitude = waypoint.longitude,
+            accuracyMeters = null,
+            precision = sharedCoordinatePrecision,
+            label = waypoint.name,
+        )
+        CopyLocationOptionsBottomSheet(
+            coordinatesPreview = coordsOnly,
+            privacyModeEnabled = privacyModeEnabled,
+            onCopyCoordinatesOnly = {
+                copyingWaypoint = null
+                onCopyWaypointText(coordsOnly, false)
+            },
+            onCopyFullText = {
+                copyingWaypoint = null
+                onCopyWaypointText(fullShareText, true)
+            },
+            onDismiss = { copyingWaypoint = null },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -347,15 +412,28 @@ private fun WaypointItemCard(
     altitudeUnit: AltitudeUnit,
     coordinateFormat: CoordinateFormat,
     isDarkTheme: Boolean,
+    privacyModeEnabled: Boolean,
     onToggleTarget: () -> Unit,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+    onOpenInMaps: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val (latText, lonText) = Formatters.formatCoordinates(
-        latitude = waypoint.latitude,
-        longitude = waypoint.longitude,
-        format = coordinateFormat,
-    )
+    var isRevealed by remember { mutableStateOf(false) }
+    LaunchedEffect(privacyModeEnabled) {
+        isRevealed = false
+    }
+    val isMasked = privacyModeEnabled && !isRevealed
+    val (latText, lonText) = if (isMasked) {
+        Formatters.MASKED_COORDINATE_PLACEHOLDER to Formatters.MASKED_COORDINATE_PLACEHOLDER
+    } else {
+        Formatters.formatCoordinates(
+            latitude = waypoint.latitude,
+            longitude = waypoint.longitude,
+            format = coordinateFormat,
+        )
+    }
     val altitudeText = waypoint.altitude?.let { Formatters.formatAltitude(it, altitudeUnit) }
 
     val liveDistanceAndBearing = remember(
@@ -451,6 +529,18 @@ private fun WaypointItemCard(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .then(
+                                    if (privacyModeEnabled) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(role = Role.Button) { isRevealed = !isRevealed }
+                                            .padding(vertical = 4.dp)
+                                            .testTag("waypoint_coord_${waypoint.id}")
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         )
                     }
                 }
@@ -528,6 +618,51 @@ private fun WaypointItemCard(
                         Spacer(modifier = Modifier.size(6.dp))
                         Text(text = stringResource(R.string.waypoint_target_button))
                     }
+                }
+
+                TextButton(
+                    onClick = onShare,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("share_waypoint_btn_${waypoint.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(text = stringResource(R.string.waypoint_share_button))
+                }
+
+                TextButton(
+                    onClick = onCopy,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("copy_waypoint_btn_${waypoint.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(text = stringResource(R.string.waypoint_copy_button))
+                }
+
+                TextButton(
+                    onClick = onOpenInMaps,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("maps_waypoint_btn_${waypoint.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Map,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(text = stringResource(R.string.waypoint_maps_button))
                 }
 
                 TextButton(
@@ -700,20 +835,28 @@ fun AddWaypointBottomSheet(
     coordinateFormat: CoordinateFormat,
     onDismiss: () -> Unit,
     onSave: (name: String, note: String) -> Unit,
+    privacyModeEnabled: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    val (latText, lonText) = Formatters.formatCoordinates(
-        latitude = location.latitude,
-        longitude = location.longitude,
-        format = coordinateFormat,
-    )
+    var isRevealed by remember { mutableStateOf(false) }
+    val isMasked = privacyModeEnabled && !isRevealed
+    val (latText, lonText) = if (isMasked) {
+        Formatters.MASKED_COORDINATE_PLACEHOLDER to Formatters.MASKED_COORDINATE_PLACEHOLDER
+    } else {
+        Formatters.formatCoordinates(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            format = coordinateFormat,
+        )
+    }
     val altText = location.altitudeMeters?.let { Formatters.formatAltitude(it, altitudeUnit) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(securePolicy = LocalSecureFlagPolicy.current),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
@@ -735,6 +878,14 @@ fun AddWaypointBottomSheet(
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = if (privacyModeEnabled) {
+                    Modifier
+                        .clip(CircleShape)
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button) { isRevealed = !isRevealed }
+                } else {
+                    Modifier
+                },
             ) {
                 Text(
                     text = if (altText != null) "$latText, $lonText • $altText" else "$latText, $lonText",
@@ -830,6 +981,7 @@ private fun RenameWaypointBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(securePolicy = LocalSecureFlagPolicy.current),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
@@ -907,6 +1059,7 @@ private fun DeleteWaypointBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(securePolicy = LocalSecureFlagPolicy.current),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
@@ -967,6 +1120,7 @@ private fun ResetPlacesBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(securePolicy = LocalSecureFlagPolicy.current),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,6 +32,13 @@ enum class DistanceUnit {
     MILES,
 }
 
+enum class SpeedUnit(val shortLabel: String) {
+    KMH("km/h"),
+    MPH("mph"),
+    MPS("m/s"),
+    KNOTS("knots"),
+}
+
 enum class AltitudeUnit {
     METERS,
     FEET,
@@ -39,17 +47,64 @@ enum class AltitudeUnit {
 enum class CoordinateFormat {
     DECIMAL,
     DMS,
+    DDM,
+}
+
+enum class TimeFormat {
+    HOUR_12,
+    HOUR_24,
+}
+
+enum class ScreenshotProtection {
+    OFF,
+    SENSITIVE_ONLY,
+    ENTIRE_APP,
+}
+
+enum class AppLockTimeout(val durationMs: Long) {
+    IMMEDIATELY(0L),
+    SECONDS_30(30_000L),
+    MINUTE_1(60_000L),
+    MINUTES_5(300_000L),
+}
+
+enum class AppLockScope {
+    ENTIRE_APP,
+    PLACES_AND_SHARING,
+}
+
+enum class CoordinatePrecision {
+    EXACT,
+    APPROX_11M,
+    APPROX_110M,
+    APPROX_1KM,
+}
+
+enum class InterferenceSensitivity(
+    val minNormalUt: Float,
+    val maxNormalUt: Float,
+    val debounceMs: Long,
+) {
+    LOW(minNormalUt = 15f, maxNormalUt = 80f, debounceMs = 2_500L),
+    NORMAL(minNormalUt = 25f, maxNormalUt = 65f, debounceMs = 1_500L),
+    HIGH(minNormalUt = 32f, maxNormalUt = 58f, debounceMs = 800L),
+}
+
+enum class HapticStrength {
+    OFF,
+    LIGHT,
+    STRONG,
 }
 
 /**
- * Adaptive still-phone smoothing level for heading readings.
+ * Adaptive still-phone smoothing level (Response speed) for heading readings.
  * Controls jitter damping when the device is nearly stationary; fast turns respond immediately
  * regardless of the chosen level.
  */
 enum class HeadingSmoothing(val stillAlpha: Float) {
-    LOW(0.22f),
-    MEDIUM(0.10f),
-    HIGH(0.05f),
+    LOW(0.22f),    // Fast
+    MEDIUM(0.10f), // Balanced
+    HIGH(0.05f),   // Smooth
 }
 
 /**
@@ -66,16 +121,37 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     val northMode: NorthMode = NorthMode.TRUE_NORTH,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
+    val speedUnit: SpeedUnit = SpeedUnit.KMH,
     val altitudeUnit: AltitudeUnit = AltitudeUnit.METERS,
     val coordinateFormat: CoordinateFormat = CoordinateFormat.DECIMAL,
+    val timeFormat: TimeFormat = TimeFormat.HOUR_12,
+    val hapticStrength: HapticStrength = HapticStrength.LIGHT,
     val hapticsEnabled: Boolean = true,
     val keepScreenOn: Boolean = false,
+    val keepScreenOnDuringTrip: Boolean = true,
+    val tripMaxAccuracyMeters: Float = 25f,
     val headingSmoothing: HeadingSmoothing = HeadingSmoothing.MEDIUM,
     val verticalMode: VerticalMode = VerticalMode.AUTO,
+    val qiblaToleranceDegrees: Int = 3,
+    val magneticInterferenceWarningEnabled: Boolean = true,
+    val interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
+    val showSensorStatusCard: Boolean = true,
+    val showDeclinationCard: Boolean = true,
+    val showGpsCard: Boolean = true,
+    val showTripCard: Boolean = true,
+    val showQiblaMarker: Boolean = true,
+    val showSunMoonMarkers: Boolean = true,
     val appLockEnabled: Boolean = false,
-    val hideInRecents: Boolean = false,
+    val appLockTimeout: AppLockTimeout = AppLockTimeout.SECONDS_30,
+    val appLockScope: AppLockScope = AppLockScope.ENTIRE_APP,
+    val screenshotProtection: ScreenshotProtection = ScreenshotProtection.ENTIRE_APP,
+    val privacyModeEnabled: Boolean = false,
+    val sharedCoordinatePrecision: CoordinatePrecision = CoordinatePrecision.EXACT,
     val showShareLocationNotice: Boolean = true,
-)
+) {
+    val hideInRecents: Boolean
+        get() = screenshotProtection != ScreenshotProtection.OFF
+}
 
 data class LastKnownHeading(
     val headingDegrees: Float? = null,
@@ -91,18 +167,40 @@ interface SettingsRepository {
     suspend fun setDynamicColor(enabled: Boolean)
     suspend fun setNorthMode(northMode: NorthMode)
     suspend fun setDistanceUnit(unit: DistanceUnit)
+    suspend fun setSpeedUnit(unit: SpeedUnit) {}
     suspend fun setAltitudeUnit(unit: AltitudeUnit)
     suspend fun setCoordinateFormat(format: CoordinateFormat)
+    suspend fun setTimeFormat(format: TimeFormat) {}
+    suspend fun setHapticStrength(strength: HapticStrength) {}
     suspend fun setHapticsEnabled(enabled: Boolean)
     suspend fun setKeepScreenOn(enabled: Boolean)
+    suspend fun setKeepScreenOnDuringTrip(enabled: Boolean) {}
+    suspend fun setTripMaxAccuracyMeters(meters: Float) {}
     suspend fun setHeadingSmoothing(smoothing: HeadingSmoothing)
     suspend fun setVerticalMode(mode: VerticalMode)
+    suspend fun setQiblaToleranceDegrees(degrees: Int) {}
+    suspend fun setMagneticInterferenceWarningEnabled(enabled: Boolean) {}
+    suspend fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) {}
+    suspend fun setShowSensorStatusCard(visible: Boolean) {}
+    suspend fun setShowDeclinationCard(visible: Boolean) {}
+    suspend fun setShowGpsCard(visible: Boolean) {}
+    suspend fun setShowTripCard(visible: Boolean) {}
+    suspend fun setShowQiblaMarker(visible: Boolean) {}
+    suspend fun setShowSunMoonMarkers(visible: Boolean) {}
     suspend fun setAppLockEnabled(enabled: Boolean)
+    suspend fun setAppLockTimeout(timeout: AppLockTimeout) {}
+    suspend fun setAppLockScope(scope: AppLockScope) {}
+    suspend fun setScreenshotProtection(protection: ScreenshotProtection) {}
     suspend fun setHideInRecents(enabled: Boolean)
+    suspend fun setPrivacyModeEnabled(enabled: Boolean) {}
+    suspend fun setSharedCoordinatePrecision(precision: CoordinatePrecision) {}
     suspend fun setShowShareLocationNotice(enabled: Boolean)
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()
+    suspend fun eraseAllAppData() {
+        resetToDefaults()
+    }
 }
 
 private val Context.compassDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -125,19 +223,67 @@ class DataStoreSettingsRepository private constructor(
 
     override val settingsFlow: Flow<AppSettings> = safeDataFlow.map { prefs ->
         val defaults = AppSettings()
+        val parsedDistanceUnit = parseEnum(prefs[KEY_DISTANCE_UNIT], defaults.distanceUnit)
+        val fallbackSpeedUnit = if (parsedDistanceUnit == DistanceUnit.MILES) {
+            SpeedUnit.MPH
+        } else {
+            defaults.speedUnit
+        }
+
+        val parsedHapticStrength = prefs[KEY_HAPTIC_STRENGTH]?.let {
+            parseEnum(it, defaults.hapticStrength)
+        } ?: run {
+            val legacyHaptics = prefs[KEY_HAPTICS_ENABLED]
+            if (legacyHaptics == false) HapticStrength.OFF else defaults.hapticStrength
+        }
+
+        val parsedScreenshotProtection = prefs[KEY_SCREENSHOT_PROTECTION]?.let {
+            parseEnum(it, defaults.screenshotProtection)
+        } ?: defaults.screenshotProtection
+
+        val rawTolerance = prefs[KEY_QIBLA_TOLERANCE_DEGREES] ?: defaults.qiblaToleranceDegrees
+        val clampedTolerance = when {
+            rawTolerance <= 1 -> 1
+            rawTolerance >= 5 -> 5
+            else -> 3
+        }
+
         AppSettings(
             theme = parseEnum(prefs[KEY_THEME], defaults.theme),
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: defaults.dynamicColor,
             northMode = parseEnum(prefs[KEY_NORTH_MODE], defaults.northMode),
-            distanceUnit = parseEnum(prefs[KEY_DISTANCE_UNIT], defaults.distanceUnit),
+            distanceUnit = parsedDistanceUnit,
+            speedUnit = parseEnum(prefs[KEY_SPEED_UNIT], fallbackSpeedUnit),
             altitudeUnit = parseEnum(prefs[KEY_ALTITUDE_UNIT], defaults.altitudeUnit),
             coordinateFormat = parseEnum(prefs[KEY_COORDINATE_FORMAT], defaults.coordinateFormat),
-            hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: defaults.hapticsEnabled,
+            timeFormat = parseEnum(prefs[KEY_TIME_FORMAT], defaults.timeFormat),
+            hapticStrength = parsedHapticStrength,
+            hapticsEnabled = parsedHapticStrength != HapticStrength.OFF,
             keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOn,
+            keepScreenOnDuringTrip = prefs[KEY_KEEP_SCREEN_ON_DURING_TRIP] ?: defaults.keepScreenOnDuringTrip,
+            tripMaxAccuracyMeters = (prefs[KEY_TRIP_MAX_ACCURACY_METERS] ?: defaults.tripMaxAccuracyMeters)
+                .coerceIn(5f, 100f),
             headingSmoothing = parseEnum(prefs[KEY_HEADING_SMOOTHING], defaults.headingSmoothing),
             verticalMode = parseEnum(prefs[KEY_VERTICAL_MODE], defaults.verticalMode),
+            qiblaToleranceDegrees = clampedTolerance,
+            magneticInterferenceWarningEnabled = prefs[KEY_INTERFERENCE_WARNING_ENABLED]
+                ?: defaults.magneticInterferenceWarningEnabled,
+            interferenceSensitivity = parseEnum(prefs[KEY_INTERFERENCE_SENSITIVITY], defaults.interferenceSensitivity),
+            showSensorStatusCard = prefs[KEY_SHOW_SENSOR_STATUS_CARD] ?: defaults.showSensorStatusCard,
+            showDeclinationCard = prefs[KEY_SHOW_DECLINATION_CARD] ?: defaults.showDeclinationCard,
+            showGpsCard = prefs[KEY_SHOW_GPS_CARD] ?: defaults.showGpsCard,
+            showTripCard = prefs[KEY_SHOW_TRIP_CARD] ?: defaults.showTripCard,
+            showQiblaMarker = prefs[KEY_SHOW_QIBLA_MARKER] ?: defaults.showQiblaMarker,
+            showSunMoonMarkers = prefs[KEY_SHOW_SUN_MOON_MARKERS] ?: defaults.showSunMoonMarkers,
             appLockEnabled = prefs[KEY_APP_LOCK_ENABLED] ?: defaults.appLockEnabled,
-            hideInRecents = prefs[KEY_HIDE_IN_RECENTS] ?: defaults.hideInRecents,
+            appLockTimeout = parseEnum(prefs[KEY_APP_LOCK_TIMEOUT], defaults.appLockTimeout),
+            appLockScope = parseEnum(prefs[KEY_APP_LOCK_SCOPE], defaults.appLockScope),
+            screenshotProtection = parsedScreenshotProtection,
+            privacyModeEnabled = prefs[KEY_PRIVACY_MODE_ENABLED] ?: defaults.privacyModeEnabled,
+            sharedCoordinatePrecision = parseEnum(
+                prefs[KEY_SHARED_COORD_PRECISION],
+                defaults.sharedCoordinatePrecision,
+            ),
             showShareLocationNotice = prefs[KEY_SHOW_SHARE_LOCATION_NOTICE] ?: defaults.showShareLocationNotice,
         )
     }
@@ -169,6 +315,10 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_DISTANCE_UNIT] = unit.name }
     }
 
+    override suspend fun setSpeedUnit(unit: SpeedUnit) {
+        dataStore.edit { it[KEY_SPEED_UNIT] = unit.name }
+    }
+
     override suspend fun setAltitudeUnit(unit: AltitudeUnit) {
         dataStore.edit { it[KEY_ALTITUDE_UNIT] = unit.name }
     }
@@ -177,12 +327,31 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_COORDINATE_FORMAT] = format.name }
     }
 
+    override suspend fun setTimeFormat(format: TimeFormat) {
+        dataStore.edit { it[KEY_TIME_FORMAT] = format.name }
+    }
+
+    override suspend fun setHapticStrength(strength: HapticStrength) {
+        dataStore.edit {
+            it[KEY_HAPTIC_STRENGTH] = strength.name
+            it[KEY_HAPTICS_ENABLED] = strength != HapticStrength.OFF
+        }
+    }
+
     override suspend fun setHapticsEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_HAPTICS_ENABLED] = enabled }
+        setHapticStrength(if (enabled) HapticStrength.LIGHT else HapticStrength.OFF)
     }
 
     override suspend fun setKeepScreenOn(enabled: Boolean) {
         dataStore.edit { it[KEY_KEEP_SCREEN_ON] = enabled }
+    }
+
+    override suspend fun setKeepScreenOnDuringTrip(enabled: Boolean) {
+        dataStore.edit { it[KEY_KEEP_SCREEN_ON_DURING_TRIP] = enabled }
+    }
+
+    override suspend fun setTripMaxAccuracyMeters(meters: Float) {
+        dataStore.edit { it[KEY_TRIP_MAX_ACCURACY_METERS] = meters.coerceIn(5f, 100f) }
     }
 
     override suspend fun setHeadingSmoothing(smoothing: HeadingSmoothing) {
@@ -193,12 +362,76 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_VERTICAL_MODE] = mode.name }
     }
 
+    override suspend fun setQiblaToleranceDegrees(degrees: Int) {
+        val clamped = when {
+            degrees <= 1 -> 1
+            degrees >= 5 -> 5
+            else -> 3
+        }
+        dataStore.edit { it[KEY_QIBLA_TOLERANCE_DEGREES] = clamped }
+    }
+
+    override suspend fun setMagneticInterferenceWarningEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_INTERFERENCE_WARNING_ENABLED] = enabled }
+    }
+
+    override suspend fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) {
+        dataStore.edit { it[KEY_INTERFERENCE_SENSITIVITY] = sensitivity.name }
+    }
+
+    override suspend fun setShowSensorStatusCard(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_SENSOR_STATUS_CARD] = visible }
+    }
+
+    override suspend fun setShowDeclinationCard(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_DECLINATION_CARD] = visible }
+    }
+
+    override suspend fun setShowGpsCard(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_GPS_CARD] = visible }
+    }
+
+    override suspend fun setShowTripCard(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_TRIP_CARD] = visible }
+    }
+
+    override suspend fun setShowQiblaMarker(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_QIBLA_MARKER] = visible }
+    }
+
+    override suspend fun setShowSunMoonMarkers(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_SUN_MOON_MARKERS] = visible }
+    }
+
     override suspend fun setAppLockEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_APP_LOCK_ENABLED] = enabled }
     }
 
+    override suspend fun setAppLockTimeout(timeout: AppLockTimeout) {
+        dataStore.edit { it[KEY_APP_LOCK_TIMEOUT] = timeout.name }
+    }
+
+    override suspend fun setAppLockScope(scope: AppLockScope) {
+        dataStore.edit { it[KEY_APP_LOCK_SCOPE] = scope.name }
+    }
+
+    override suspend fun setScreenshotProtection(protection: ScreenshotProtection) {
+        dataStore.edit {
+            it[KEY_SCREENSHOT_PROTECTION] = protection.name
+            it[KEY_HIDE_IN_RECENTS] = protection != ScreenshotProtection.OFF
+        }
+    }
+
     override suspend fun setHideInRecents(enabled: Boolean) {
-        dataStore.edit { it[KEY_HIDE_IN_RECENTS] = enabled }
+        setScreenshotProtection(if (enabled) ScreenshotProtection.ENTIRE_APP else ScreenshotProtection.OFF)
+    }
+
+    override suspend fun setPrivacyModeEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_PRIVACY_MODE_ENABLED] = enabled }
+    }
+
+    override suspend fun setSharedCoordinatePrecision(precision: CoordinatePrecision) {
+        dataStore.edit { it[KEY_SHARED_COORD_PRECISION] = precision.name }
     }
 
     override suspend fun setShowShareLocationNotice(enabled: Boolean) {
@@ -224,15 +457,40 @@ class DataStoreSettingsRepository private constructor(
             prefs.remove(KEY_DYNAMIC_COLOR)
             prefs.remove(KEY_NORTH_MODE)
             prefs.remove(KEY_DISTANCE_UNIT)
+            prefs.remove(KEY_SPEED_UNIT)
             prefs.remove(KEY_ALTITUDE_UNIT)
             prefs.remove(KEY_COORDINATE_FORMAT)
+            prefs.remove(KEY_TIME_FORMAT)
+            prefs.remove(KEY_HAPTIC_STRENGTH)
             prefs.remove(KEY_HAPTICS_ENABLED)
             prefs.remove(KEY_KEEP_SCREEN_ON)
+            prefs.remove(KEY_KEEP_SCREEN_ON_DURING_TRIP)
+            prefs.remove(KEY_TRIP_MAX_ACCURACY_METERS)
             prefs.remove(KEY_HEADING_SMOOTHING)
             prefs.remove(KEY_VERTICAL_MODE)
+            prefs.remove(KEY_QIBLA_TOLERANCE_DEGREES)
+            prefs.remove(KEY_INTERFERENCE_WARNING_ENABLED)
+            prefs.remove(KEY_INTERFERENCE_SENSITIVITY)
+            prefs.remove(KEY_SHOW_SENSOR_STATUS_CARD)
+            prefs.remove(KEY_SHOW_DECLINATION_CARD)
+            prefs.remove(KEY_SHOW_GPS_CARD)
+            prefs.remove(KEY_SHOW_TRIP_CARD)
+            prefs.remove(KEY_SHOW_QIBLA_MARKER)
+            prefs.remove(KEY_SHOW_SUN_MOON_MARKERS)
             prefs.remove(KEY_APP_LOCK_ENABLED)
+            prefs.remove(KEY_APP_LOCK_TIMEOUT)
+            prefs.remove(KEY_APP_LOCK_SCOPE)
+            prefs.remove(KEY_SCREENSHOT_PROTECTION)
             prefs.remove(KEY_HIDE_IN_RECENTS)
+            prefs.remove(KEY_PRIVACY_MODE_ENABLED)
+            prefs.remove(KEY_SHARED_COORD_PRECISION)
             prefs.remove(KEY_SHOW_SHARE_LOCATION_NOTICE)
+        }
+    }
+
+    override suspend fun eraseAllAppData() {
+        dataStore.edit { prefs ->
+            prefs.clear()
         }
     }
 
@@ -246,14 +504,33 @@ class DataStoreSettingsRepository private constructor(
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         private val KEY_NORTH_MODE = stringPreferencesKey("north_mode")
         private val KEY_DISTANCE_UNIT = stringPreferencesKey("distance_unit")
+        private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
         private val KEY_ALTITUDE_UNIT = stringPreferencesKey("altitude_unit")
         private val KEY_COORDINATE_FORMAT = stringPreferencesKey("coordinate_format")
+        private val KEY_TIME_FORMAT = stringPreferencesKey("time_format")
+        private val KEY_HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        private val KEY_KEEP_SCREEN_ON_DURING_TRIP = booleanPreferencesKey("keep_screen_on_during_trip")
+        private val KEY_TRIP_MAX_ACCURACY_METERS = floatPreferencesKey("trip_max_accuracy_meters")
         private val KEY_HEADING_SMOOTHING = stringPreferencesKey("heading_smoothing")
         private val KEY_VERTICAL_MODE = stringPreferencesKey("vertical_mode")
+        private val KEY_QIBLA_TOLERANCE_DEGREES = intPreferencesKey("qibla_tolerance_degrees")
+        private val KEY_INTERFERENCE_WARNING_ENABLED = booleanPreferencesKey("interference_warning_enabled")
+        private val KEY_INTERFERENCE_SENSITIVITY = stringPreferencesKey("interference_sensitivity")
+        private val KEY_SHOW_SENSOR_STATUS_CARD = booleanPreferencesKey("show_sensor_status_card")
+        private val KEY_SHOW_DECLINATION_CARD = booleanPreferencesKey("show_declination_card")
+        private val KEY_SHOW_GPS_CARD = booleanPreferencesKey("show_gps_card")
+        private val KEY_SHOW_TRIP_CARD = booleanPreferencesKey("show_trip_card")
+        private val KEY_SHOW_QIBLA_MARKER = booleanPreferencesKey("show_qibla_marker")
+        private val KEY_SHOW_SUN_MOON_MARKERS = booleanPreferencesKey("show_sun_moon_markers")
         private val KEY_APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        private val KEY_APP_LOCK_TIMEOUT = stringPreferencesKey("app_lock_timeout")
+        private val KEY_APP_LOCK_SCOPE = stringPreferencesKey("app_lock_scope")
+        private val KEY_SCREENSHOT_PROTECTION = stringPreferencesKey("screenshot_protection")
         private val KEY_HIDE_IN_RECENTS = booleanPreferencesKey("hide_in_recents")
+        private val KEY_PRIVACY_MODE_ENABLED = booleanPreferencesKey("privacy_mode_enabled")
+        private val KEY_SHARED_COORD_PRECISION = stringPreferencesKey("shared_coord_precision")
         private val KEY_SHOW_SHARE_LOCATION_NOTICE = booleanPreferencesKey("show_share_location_notice")
         private val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
         private val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")

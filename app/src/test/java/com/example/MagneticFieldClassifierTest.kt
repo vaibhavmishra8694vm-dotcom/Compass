@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.InterferenceSensitivity
 import com.example.sensors.InterferenceDebouncer
 import com.example.sensors.LevelMath
 import com.example.sensors.MagneticFieldStatus
@@ -23,13 +24,34 @@ class MagneticFieldClassifierTest {
     }
 
     @Test
+    fun classifyMagneticFieldUt_respectsSensitivityLevels() {
+        // 72 uT is GOOD at LOW (15..80) but INTERFERENCE at NORMAL (25..65)
+        assertEquals(
+            MagneticFieldStatus.GOOD,
+            classifyMagneticFieldUt(72f, InterferenceSensitivity.LOW),
+        )
+        assertEquals(
+            MagneticFieldStatus.INTERFERENCE,
+            classifyMagneticFieldUt(72f, InterferenceSensitivity.NORMAL),
+        )
+        // 30 uT is GOOD at NORMAL (25..65) but INTERFERENCE at HIGH (32..58)
+        assertEquals(
+            MagneticFieldStatus.GOOD,
+            classifyMagneticFieldUt(30f, InterferenceSensitivity.NORMAL),
+        )
+        assertEquals(
+            MagneticFieldStatus.INTERFERENCE,
+            classifyMagneticFieldUt(30f, InterferenceSensitivity.HIGH),
+        )
+    }
+
+    @Test
     fun computeFieldMagnitudeUt_computesEuclideanNorm() {
-        // 3-4-12? Wait: 30, 40, 0 -> 50 uT
         assertEquals(50f, computeFieldMagnitudeUt(30f, 40f, 0f), 0.001f)
     }
 
     @Test
-    fun interferenceDebouncer_requiresOnePointFiveSecondsBeforeWarning() {
+    fun interferenceDebouncer_requiresThresholdDurationAndHonorsEnabledFlag() {
         val debouncer = InterferenceDebouncer(thresholdMs = 1_500L)
 
         // Abnormal reading starts timer, should not warn immediately
@@ -39,9 +61,16 @@ class MagneticFieldClassifierTest {
         // Once 1.5s elapses continuously, warning triggers
         assertTrue(debouncer.update(92f, nowMs = 2_500L))
 
+        // Disabling resets and clears any warning
+        assertFalse(debouncer.update(92f, nowMs = 2_600L, enabled = false))
+
+        // Re-enabling starts timer fresh
+        assertFalse(debouncer.update(90f, nowMs = 3_000L, enabled = true))
+        assertTrue(debouncer.update(90f, nowMs = 4_500L, enabled = true))
+
         // Returning to normal resets state immediately
-        assertFalse(debouncer.update(48f, nowMs = 2_600L))
-        assertFalse(debouncer.update(90f, nowMs = 3_000L))
+        assertFalse(debouncer.update(48f, nowMs = 4_600L))
+        assertFalse(debouncer.update(90f, nowMs = 5_000L))
     }
 
     @Test

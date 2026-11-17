@@ -1,14 +1,23 @@
 package com.example
 
 import com.example.data.AltitudeUnit
+import com.example.data.AppLockScope
+import com.example.data.AppLockTimeout
 import com.example.data.AppSettings
 import com.example.data.CoordinateFormat
+import com.example.data.CoordinatePrecision
 import com.example.data.DistanceUnit
+import com.example.data.HapticStrength
 import com.example.data.HeadingSmoothing
+import com.example.data.InMemoryWaypointRepository
+import com.example.data.InterferenceSensitivity
 import com.example.data.LastKnownHeading
 import com.example.data.NorthMode
+import com.example.data.ScreenshotProtection
 import com.example.data.SettingsRepository
+import com.example.data.SpeedUnit
 import com.example.data.ThemePreference
+import com.example.data.TimeFormat
 import com.example.data.VerticalMode
 import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
@@ -56,6 +65,10 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(distanceUnit = unit)
     }
 
+    override suspend fun setSpeedUnit(unit: SpeedUnit) {
+        _settings.value = _settings.value.copy(speedUnit = unit)
+    }
+
     override suspend fun setAltitudeUnit(unit: AltitudeUnit) {
         _settings.value = _settings.value.copy(altitudeUnit = unit)
     }
@@ -64,12 +77,34 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(coordinateFormat = format)
     }
 
+    override suspend fun setTimeFormat(format: TimeFormat) {
+        _settings.value = _settings.value.copy(timeFormat = format)
+    }
+
+    override suspend fun setHapticStrength(strength: HapticStrength) {
+        _settings.value = _settings.value.copy(
+            hapticStrength = strength,
+            hapticsEnabled = strength != HapticStrength.OFF,
+        )
+    }
+
     override suspend fun setHapticsEnabled(enabled: Boolean) {
-        _settings.value = _settings.value.copy(hapticsEnabled = enabled)
+        _settings.value = _settings.value.copy(
+            hapticsEnabled = enabled,
+            hapticStrength = if (enabled) HapticStrength.LIGHT else HapticStrength.OFF,
+        )
     }
 
     override suspend fun setKeepScreenOn(enabled: Boolean) {
         _settings.value = _settings.value.copy(keepScreenOn = enabled)
+    }
+
+    override suspend fun setKeepScreenOnDuringTrip(enabled: Boolean) {
+        _settings.value = _settings.value.copy(keepScreenOnDuringTrip = enabled)
+    }
+
+    override suspend fun setTripMaxAccuracyMeters(meters: Float) {
+        _settings.value = _settings.value.copy(tripMaxAccuracyMeters = meters)
     }
 
     override suspend fun setHeadingSmoothing(smoothing: HeadingSmoothing) {
@@ -80,12 +115,70 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(verticalMode = mode)
     }
 
+    override suspend fun setQiblaToleranceDegrees(degrees: Int) {
+        _settings.value = _settings.value.copy(qiblaToleranceDegrees = degrees)
+    }
+
+    override suspend fun setMagneticInterferenceWarningEnabled(enabled: Boolean) {
+        _settings.value = _settings.value.copy(magneticInterferenceWarningEnabled = enabled)
+    }
+
+    override suspend fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) {
+        _settings.value = _settings.value.copy(interferenceSensitivity = sensitivity)
+    }
+
+    override suspend fun setShowSensorStatusCard(visible: Boolean) {
+        _settings.value = _settings.value.copy(showSensorStatusCard = visible)
+    }
+
+    override suspend fun setShowDeclinationCard(visible: Boolean) {
+        _settings.value = _settings.value.copy(showDeclinationCard = visible)
+    }
+
+    override suspend fun setShowGpsCard(visible: Boolean) {
+        _settings.value = _settings.value.copy(showGpsCard = visible)
+    }
+
+    override suspend fun setShowTripCard(visible: Boolean) {
+        _settings.value = _settings.value.copy(showTripCard = visible)
+    }
+
+    override suspend fun setShowQiblaMarker(visible: Boolean) {
+        _settings.value = _settings.value.copy(showQiblaMarker = visible)
+    }
+
+    override suspend fun setShowSunMoonMarkers(visible: Boolean) {
+        _settings.value = _settings.value.copy(showSunMoonMarkers = visible)
+    }
+
     override suspend fun setAppLockEnabled(enabled: Boolean) {
         _settings.value = _settings.value.copy(appLockEnabled = enabled)
     }
 
+    override suspend fun setAppLockTimeout(timeout: AppLockTimeout) {
+        _settings.value = _settings.value.copy(appLockTimeout = timeout)
+    }
+
+    override suspend fun setAppLockScope(scope: AppLockScope) {
+        _settings.value = _settings.value.copy(appLockScope = scope)
+    }
+
+    override suspend fun setScreenshotProtection(protection: ScreenshotProtection) {
+        _settings.value = _settings.value.copy(screenshotProtection = protection)
+    }
+
     override suspend fun setHideInRecents(enabled: Boolean) {
-        _settings.value = _settings.value.copy(hideInRecents = enabled)
+        _settings.value = _settings.value.copy(
+            screenshotProtection = if (enabled) ScreenshotProtection.ENTIRE_APP else ScreenshotProtection.OFF,
+        )
+    }
+
+    override suspend fun setPrivacyModeEnabled(enabled: Boolean) {
+        _settings.value = _settings.value.copy(privacyModeEnabled = enabled)
+    }
+
+    override suspend fun setSharedCoordinatePrecision(precision: CoordinatePrecision) {
+        _settings.value = _settings.value.copy(sharedCoordinatePrecision = precision)
     }
 
     override suspend fun setShowShareLocationNotice(enabled: Boolean) {
@@ -103,6 +196,12 @@ private class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun resetToDefaults() {
         _settings.value = AppSettings()
+    }
+
+    override suspend fun eraseAllAppData() {
+        _settings.value = AppSettings()
+        _lastHeading.value = LastKnownHeading()
+        _onboardingCompleted.value = false
     }
 }
 
@@ -128,14 +227,33 @@ class SettingsRepositoryTest {
         assertFalse(defaults.dynamicColor)
         assertEquals(NorthMode.TRUE_NORTH, defaults.northMode)
         assertEquals(DistanceUnit.KM, defaults.distanceUnit)
+        assertEquals(SpeedUnit.KMH, defaults.speedUnit)
         assertEquals(AltitudeUnit.METERS, defaults.altitudeUnit)
         assertEquals(CoordinateFormat.DECIMAL, defaults.coordinateFormat)
+        assertEquals(TimeFormat.HOUR_12, defaults.timeFormat)
+        assertEquals(HapticStrength.LIGHT, defaults.hapticStrength)
         assertTrue(defaults.hapticsEnabled)
         assertFalse(defaults.keepScreenOn)
+        assertTrue(defaults.keepScreenOnDuringTrip)
+        assertEquals(25f, defaults.tripMaxAccuracyMeters, 0.001f)
         assertEquals(HeadingSmoothing.MEDIUM, defaults.headingSmoothing)
         assertEquals(VerticalMode.AUTO, defaults.verticalMode)
+        assertEquals(3, defaults.qiblaToleranceDegrees)
+        assertTrue(defaults.magneticInterferenceWarningEnabled)
+        assertEquals(InterferenceSensitivity.NORMAL, defaults.interferenceSensitivity)
+        assertTrue(defaults.showSensorStatusCard)
+        assertTrue(defaults.showDeclinationCard)
+        assertTrue(defaults.showGpsCard)
+        assertTrue(defaults.showTripCard)
+        assertTrue(defaults.showQiblaMarker)
+        assertTrue(defaults.showSunMoonMarkers)
         assertFalse(defaults.appLockEnabled)
-        assertFalse(defaults.hideInRecents)
+        assertEquals(AppLockTimeout.SECONDS_30, defaults.appLockTimeout)
+        assertEquals(AppLockScope.ENTIRE_APP, defaults.appLockScope)
+        assertEquals(ScreenshotProtection.ENTIRE_APP, defaults.screenshotProtection)
+        assertTrue(defaults.hideInRecents)
+        assertFalse(defaults.privacyModeEnabled)
+        assertEquals(CoordinatePrecision.EXACT, defaults.sharedCoordinatePrecision)
         assertTrue(defaults.showShareLocationNotice)
     }
 
@@ -147,14 +265,31 @@ class SettingsRepositoryTest {
         repo.setDynamicColor(true)
         repo.setNorthMode(NorthMode.MAGNETIC_NORTH)
         repo.setDistanceUnit(DistanceUnit.MILES)
+        repo.setSpeedUnit(SpeedUnit.KNOTS)
         repo.setAltitudeUnit(AltitudeUnit.FEET)
-        repo.setCoordinateFormat(CoordinateFormat.DMS)
-        repo.setHapticsEnabled(false)
+        repo.setCoordinateFormat(CoordinateFormat.DDM)
+        repo.setTimeFormat(TimeFormat.HOUR_24)
+        repo.setHapticStrength(HapticStrength.OFF)
         repo.setKeepScreenOn(true)
+        repo.setKeepScreenOnDuringTrip(false)
+        repo.setTripMaxAccuracyMeters(40f)
         repo.setHeadingSmoothing(HeadingSmoothing.HIGH)
         repo.setVerticalMode(VerticalMode.ALWAYS_VERTICAL)
+        repo.setQiblaToleranceDegrees(5)
+        repo.setMagneticInterferenceWarningEnabled(false)
+        repo.setInterferenceSensitivity(InterferenceSensitivity.HIGH)
+        repo.setShowSensorStatusCard(false)
+        repo.setShowDeclinationCard(false)
+        repo.setShowGpsCard(false)
+        repo.setShowTripCard(false)
+        repo.setShowQiblaMarker(false)
+        repo.setShowSunMoonMarkers(false)
         repo.setAppLockEnabled(true)
-        repo.setHideInRecents(true)
+        repo.setAppLockTimeout(AppLockTimeout.MINUTES_5)
+        repo.setAppLockScope(AppLockScope.PLACES_AND_SHARING)
+        repo.setScreenshotProtection(ScreenshotProtection.SENSITIVE_ONLY)
+        repo.setPrivacyModeEnabled(true)
+        repo.setSharedCoordinatePrecision(CoordinatePrecision.APPROX_1KM)
         repo.setShowShareLocationNotice(false)
 
         val modified = repo.settingsFlow.first()
@@ -162,18 +297,59 @@ class SettingsRepositoryTest {
         assertTrue(modified.dynamicColor)
         assertEquals(NorthMode.MAGNETIC_NORTH, modified.northMode)
         assertEquals(DistanceUnit.MILES, modified.distanceUnit)
+        assertEquals(SpeedUnit.KNOTS, modified.speedUnit)
         assertEquals(AltitudeUnit.FEET, modified.altitudeUnit)
-        assertEquals(CoordinateFormat.DMS, modified.coordinateFormat)
+        assertEquals(CoordinateFormat.DDM, modified.coordinateFormat)
+        assertEquals(TimeFormat.HOUR_24, modified.timeFormat)
+        assertEquals(HapticStrength.OFF, modified.hapticStrength)
         assertFalse(modified.hapticsEnabled)
         assertTrue(modified.keepScreenOn)
+        assertFalse(modified.keepScreenOnDuringTrip)
+        assertEquals(40f, modified.tripMaxAccuracyMeters, 0.001f)
         assertEquals(HeadingSmoothing.HIGH, modified.headingSmoothing)
         assertEquals(VerticalMode.ALWAYS_VERTICAL, modified.verticalMode)
+        assertEquals(5, modified.qiblaToleranceDegrees)
+        assertFalse(modified.magneticInterferenceWarningEnabled)
+        assertEquals(InterferenceSensitivity.HIGH, modified.interferenceSensitivity)
+        assertFalse(modified.showSensorStatusCard)
+        assertFalse(modified.showDeclinationCard)
+        assertFalse(modified.showGpsCard)
+        assertFalse(modified.showTripCard)
+        assertFalse(modified.showQiblaMarker)
+        assertFalse(modified.showSunMoonMarkers)
         assertTrue(modified.appLockEnabled)
-        assertTrue(modified.hideInRecents)
+        assertEquals(AppLockTimeout.MINUTES_5, modified.appLockTimeout)
+        assertEquals(AppLockScope.PLACES_AND_SHARING, modified.appLockScope)
+        assertEquals(ScreenshotProtection.SENSITIVE_ONLY, modified.screenshotProtection)
+        assertTrue(modified.privacyModeEnabled)
+        assertEquals(CoordinatePrecision.APPROX_1KM, modified.sharedCoordinatePrecision)
         assertFalse(modified.showShareLocationNotice)
 
         repo.resetToDefaults()
         assertEquals(AppSettings(), repo.settingsFlow.first())
+    }
+
+    @Test
+    fun `eraseAllAppData resets settings, waypoints, and onboarding`() = runTest(testDispatcher) {
+        val repo = FakeSettingsRepository()
+        val waypointRepo = InMemoryWaypointRepository()
+        val viewModel = CompassViewModel(settingsRepository = repo, waypointRepository = waypointRepo)
+
+        viewModel.completeOnboarding()
+        viewModel.setAppLockEnabled(true)
+        viewModel.setScreenshotProtection(ScreenshotProtection.OFF)
+        viewModel.toggleBearingLock(90f)
+        waypointRepo.addWaypoint("Camp", 37.77, -122.42, 10.0, "Near river")
+        advanceUntilIdle()
+
+        viewModel.eraseAllAppData()
+        advanceUntilIdle()
+
+        assertEquals(AppSettings(), repo.settingsFlow.first())
+        assertFalse(repo.onboardingCompletedFlow.first())
+        assertEquals(null, viewModel.lockedBearingDegrees.value)
+        assertEquals(CompassTab.COMPASS, viewModel.selectedTab.value)
+        assertFalse(viewModel.isAppLocked.value)
     }
 
     @Test
@@ -233,7 +409,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun `selecting a target switches to Compass tab and deleting it clears target`() = runTest(testDispatcher) {
-        val waypointRepo = com.example.data.InMemoryWaypointRepository()
+        val waypointRepo = InMemoryWaypointRepository()
         val viewModel = CompassViewModel(
             settingsRepository = FakeSettingsRepository(),
             waypointRepository = waypointRepo,

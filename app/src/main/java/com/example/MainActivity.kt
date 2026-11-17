@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -18,22 +19,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.sensors.SensorAccuracy
 import com.example.ui.CompassScreen
+import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
 import com.example.ui.OnboardingScreen
 import com.example.ui.SettingsScreen
 import com.example.ui.components.AppLockGateScreen
+import com.example.ui.components.CalibrationBottomSheet
+import com.example.ui.components.DeviceCredentialBridge
+import com.example.ui.components.LocalSecureFlagPolicy
 import com.example.ui.components.canAuthenticateAppLock
 import com.example.ui.theme.CompassTheme
 import com.example.ui.theme.resolveIsDarkTheme
 import com.example.utils.AppErrorReporter
+import com.example.utils.AppLockManager
 import com.example.utils.DebugErrorBanner
 import com.example.utils.LocalPermissionRevision
 import com.example.utils.PermissionManager
@@ -50,6 +63,8 @@ class MainActivity : FragmentActivity() {
 
     private val _permissionRevision = MutableStateFlow(0)
     val permissionRevision: StateFlow<Int> = _permissionRevision.asStateFlow()
+
+    private val _resumeRevision = MutableStateFlow(0)
 
     private val viewModel: CompassViewModel by viewModels {
         CompassViewModel.Factory.fromContext(
@@ -74,9 +89,11 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val currentPermissionRevision by permissionRevision.collectAsStateWithLifecycle()
+            val currentResumeRevision by _resumeRevision.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val isSettingsInitialized by viewModel.isSettingsInitialized.collectAsStateWithLifecycle()
             val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+            val shouldAutoPromptLock by viewModel.shouldAutoPromptLock.collectAsStateWithLifecycle()
             val hasCompletedOnboarding by viewModel.hasCompletedOnboarding.collectAsStateWithLifecycle()
             val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
             val isQiblaEnabled by viewModel.isQiblaEnabled.collectAsStateWithLifecycle()
@@ -92,13 +109,54 @@ class MainActivity : FragmentActivity() {
             val showCalibrationPrompt by viewModel.showCalibrationPrompt.collectAsStateWithLifecycle()
             val calibratedConfirmationCount by viewModel.calibratedConfirmationCount.collectAsStateWithLifecycle()
 
-            // Block screenshots and conceal recent-apps preview whenever Hide in recent apps is active
-            DisposableEffect(settings.hideInRecents) {
+            val navController = rememberNavController()
+            val navBackStackEntry by navController.currentBackStackEntryAsState()
+            val isSettingsOnTop = navBackStackEntry?.destination?.route == ROUTE_SETTINGS
+
+            var isCompassSensitiveSheetOpen by remember { mutableStateOf(false) }
+            var showCalibrationFromSettings by remember { mutableStateOf(false) }
+            var latestObservedAccuracy by remember { mutableStateOf(SensorAccuracy.MEDIUM) }
+
+            val deviceCanLock = remember(currentResumeRevision) {
+                canAuthenticateAppLock(this@MainActivity)
+            }
+            val isFullLockScreen = isSettingsInitialized &&
+                AppLockManager.isFullAppLocked(
+                    appLockEnabled = settings.appLockEnabled,
+                    scope = settings.appLockScope,
+                    isLocked = isAppLocked,
+                ) &&
+                deviceCanLock
+            val isPlacesLocked = AppLockManager.isPlacesLocked(
+                appLockEnabled = settings.appLockEnabled,
+                isLocked = isAppLocked,
+            ) && deviceCanLock
+            val isShareLocked = AppLockManager.isShareLocked(
+                appLockEnabled = settings.appLockEnabled,
+                isLocked = isAppLocked,
+            ) && deviceCanLock
+
+            val isSensitiveSurfaceVisible = hasCompletedOnboarding == true && (
+                (!isSettingsOnTop && (selectedTab == CompassTab.PLACES || tripState.isRunning || tripState.hasStarted)) ||
+                    isCompassSensitiveSheetOpen
+                )
+
+            val isScreenProtectionActive = AppLockManager.shouldApplyFlagSecure(
+                protection = settings.screenshotProtection,
+                isLockScreenVisible = isFullLockScreen,
+                isSensitiveSurfaceVisible = isSensitiveSurfaceVisible,
+            )
+
+            // Apply FLAG_SECURE & recent-apps thumbnail concealment immediately whenever policy changes
+            DisposableEffect(isScreenProtectionActive) {
                 runCatching {
-                    if (settings.hideInRecents) {
+                    if (isScreenProtectionActive) {
                         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {
                         window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        setRecentsScreenshotEnabled(!isScreenProtectionActive)
                     }
                 }.onFailure { err ->
                     AppErrorReporter.recordError("WindowFlags", err)
@@ -107,9 +165,16 @@ class MainActivity : FragmentActivity() {
             }
 
             val isDarkTheme = resolveIsDarkTheme(settings.theme)
-            val navController = rememberNavController()
+            val secureFlagPolicy = if (isScreenProtectionActive) {
+                SecureFlagPolicy.SecureOn
+            } else {
+                SecureFlagPolicy.Inherit
+            }
 
-            CompositionLocalProvider(LocalPermissionRevision provides currentPermissionRevision) {
+            CompositionLocalProvider(
+                LocalPermissionRevision provides currentPermissionRevision,
+                LocalSecureFlagPolicy provides secureFlagPolicy,
+            ) {
                 CompassTheme(
                     darkTheme = isDarkTheme,
                     dynamicColor = settings.dynamicColor,
@@ -128,8 +193,10 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                                isAppLocked && settings.appLockEnabled && canAuthenticateAppLock(this@MainActivity) -> {
+                                isFullLockScreen -> {
                                     AppLockGateScreen(
+                                        shouldAutoPrompt = shouldAutoPromptLock,
+                                        onAutoPromptConsumed = viewModel::markLockPromptTriggered,
                                         onPromptActiveChanged = viewModel::setBiometricPromptActive,
                                         onUnlocked = viewModel::unlockApp,
                                     )
@@ -142,85 +209,130 @@ class MainActivity : FragmentActivity() {
                                     )
                                 }
 
-                            else -> {
-                                NavHost(
-                                    navController = navController,
-                                    startDestination = ROUTE_COMPASS,
-                                    enterTransition = { EnterTransition.None },
-                                    exitTransition = { ExitTransition.None },
-                                ) {
-                                    composable(ROUTE_COMPASS) {
-                                        CompassScreen(
-                                            selectedTab = selectedTab,
-                                            isDarkTheme = isDarkTheme,
-                                            settings = settings,
-                                            isQiblaEnabled = isQiblaEnabled,
-                                            isSunMoonEnabled = isSunMoonEnabled,
-                                            isVastuEnabled = isVastuEnabled,
-                                            markedPlotDirection = markedPlotDirection,
-                                            tripState = tripState,
-                                            declinationDegrees = declinationDegrees,
-                                            waypointsState = waypointsState,
-                                            selectedTargetId = selectedTargetId,
-                                            targetWaypoint = targetWaypoint,
-                                            lockedBearingDegrees = lockedBearingDegrees,
-                                            showCalibrationPrompt = showCalibrationPrompt,
-                                            calibratedConfirmationCount = calibratedConfirmationCount,
-                                            onSelectTab = viewModel::selectTab,
-                                            onSetNorthMode = viewModel::setNorthMode,
-                                            onToggleQibla = viewModel::toggleQibla,
-                                            onToggleSunMoon = viewModel::toggleSunMoon,
-                                            onToggleVastu = viewModel::toggleVastu,
-                                            onMarkPlotDirection = viewModel::markPlotDirection,
-                                            onClearPlotDirection = viewModel::clearPlotDirection,
-                                            onStartTrip = { viewModel.startTrip() },
-                                            onPauseTrip = { viewModel.pauseTrip() },
-                                            onResetTrip = viewModel::resetTrip,
-                                            onDismissShareLocationNoticeForever = {
-                                                viewModel.setShowShareLocationNotice(false)
-                                            },
-                                            onToggleBearingLock = viewModel::toggleBearingLock,
-                                            onClearBearingLock = viewModel::clearBearingLock,
-                                            onAddWaypoint = viewModel::addWaypoint,
-                                            onRenameWaypoint = viewModel::renameWaypoint,
-                                            onDeleteWaypoint = viewModel::deleteWaypoint,
-                                            onSelectTargetWaypoint = viewModel::selectTargetWaypoint,
-                                            onResetSavedPlaces = viewModel::resetSavedPlaces,
-                                            onOpenSettings = {
-                                                runCatching {
-                                                    if (navController.currentDestination?.route != ROUTE_SETTINGS) {
-                                                        navController.navigate(ROUTE_SETTINGS)
+                                else -> {
+                                    NavHost(
+                                        navController = navController,
+                                        startDestination = ROUTE_COMPASS,
+                                        enterTransition = { EnterTransition.None },
+                                        exitTransition = { ExitTransition.None },
+                                    ) {
+                                        composable(ROUTE_COMPASS) {
+                                            CompassScreen(
+                                                selectedTab = selectedTab,
+                                                isDarkTheme = isDarkTheme,
+                                                settings = settings,
+                                                isQiblaEnabled = isQiblaEnabled,
+                                                isSunMoonEnabled = isSunMoonEnabled,
+                                                isVastuEnabled = isVastuEnabled,
+                                                markedPlotDirection = markedPlotDirection,
+                                                tripState = tripState,
+                                                declinationDegrees = declinationDegrees,
+                                                waypointsState = waypointsState,
+                                                selectedTargetId = selectedTargetId,
+                                                targetWaypoint = targetWaypoint,
+                                                lockedBearingDegrees = lockedBearingDegrees,
+                                                showCalibrationPrompt = showCalibrationPrompt,
+                                                calibratedConfirmationCount = calibratedConfirmationCount,
+                                                onSelectTab = viewModel::selectTab,
+                                                onSetNorthMode = viewModel::setNorthMode,
+                                                onToggleQibla = viewModel::toggleQibla,
+                                                onToggleSunMoon = viewModel::toggleSunMoon,
+                                                onToggleVastu = viewModel::toggleVastu,
+                                                onMarkPlotDirection = viewModel::markPlotDirection,
+                                                onClearPlotDirection = viewModel::clearPlotDirection,
+                                                onStartTrip = { viewModel.startTrip() },
+                                                onPauseTrip = { viewModel.pauseTrip() },
+                                                onResetTrip = viewModel::resetTrip,
+                                                onTripTick = viewModel::onTripTick,
+                                                onSelectSpeedUnit = viewModel::setSpeedUnit,
+                                                onSetKeepScreenOnDuringTrip = viewModel::setKeepScreenOnDuringTrip,
+                                                onDismissShareLocationNoticeForever = {
+                                                    viewModel.setShowShareLocationNotice(false)
+                                                },
+                                                isPlacesLocked = isPlacesLocked,
+                                                isShareLocked = isShareLocked,
+                                                onPromptActiveChanged = viewModel::setBiometricPromptActive,
+                                                onUnlocked = viewModel::unlockApp,
+                                                onSensitiveSurfaceChanged = { _, isSheetOpen ->
+                                                    isCompassSensitiveSheetOpen = isSheetOpen
+                                                },
+                                                onToggleBearingLock = viewModel::toggleBearingLock,
+                                                onClearBearingLock = viewModel::clearBearingLock,
+                                                onAddWaypoint = viewModel::addWaypoint,
+                                                onRenameWaypoint = viewModel::renameWaypoint,
+                                                onDeleteWaypoint = viewModel::deleteWaypoint,
+                                                onSelectTargetWaypoint = viewModel::selectTargetWaypoint,
+                                                onResetSavedPlaces = viewModel::resetSavedPlaces,
+                                                onOpenSettings = {
+                                                    runCatching {
+                                                        if (navController.currentDestination?.route != ROUTE_SETTINGS) {
+                                                            navController.navigate(ROUTE_SETTINGS)
+                                                        }
                                                     }
-                                                }
-                                            },
-                                            onOpenCalibrationManually = viewModel::openCalibrationManually,
-                                            onDismissCalibration = viewModel::dismissCalibration,
-                                            onSensorAccuracyObserved = viewModel::onSensorAccuracyObserved,
-                                            onLocationStatusChanged = viewModel::onLocationStatusChanged,
-                                            onHeadingObserved = viewModel::onHeadingObserved,
-                                        )
+                                                },
+                                                onOpenCalibrationManually = viewModel::openCalibrationManually,
+                                                onDismissCalibration = viewModel::dismissCalibration,
+                                                onSensorAccuracyObserved = { accuracy, nowMs ->
+                                                    latestObservedAccuracy = accuracy
+                                                    viewModel.onSensorAccuracyObserved(accuracy, nowMs)
+                                                },
+                                                onLocationStatusChanged = viewModel::onLocationStatusChanged,
+                                                onHeadingObserved = viewModel::onHeadingObserved,
+                                            )
+                                        }
+
+                                        composable(ROUTE_SETTINGS) {
+                                            SettingsScreen(
+                                                settings = settings,
+                                                onNavigateBack = { runCatching { navController.popBackStack() } },
+                                                onSelectTheme = viewModel::setTheme,
+                                                onSetDynamicColor = viewModel::setDynamicColor,
+                                                onSelectNorthMode = viewModel::setNorthMode,
+                                                onSelectSmoothing = viewModel::setHeadingSmoothing,
+                                                onSelectVerticalMode = viewModel::setVerticalMode,
+                                                onSetKeepScreenOn = viewModel::setKeepScreenOn,
+                                                onSelectDistanceUnit = viewModel::setDistanceUnit,
+                                                onSelectAltitudeUnit = viewModel::setAltitudeUnit,
+                                                onSelectCoordinateFormat = viewModel::setCoordinateFormat,
+                                                onSetHapticsEnabled = viewModel::setHapticsEnabled,
+                                                onResetToDefaults = viewModel::resetSettingsToDefaults,
+                                                onSetAppLockEnabled = viewModel::setAppLockEnabled,
+                                                onSetAppLockTimeout = viewModel::setAppLockTimeout,
+                                                onSetAppLockScope = viewModel::setAppLockScope,
+                                                onSetScreenshotProtection = viewModel::setScreenshotProtection,
+                                                onSetHideInRecents = viewModel::setHideInRecents,
+                                                onSetPrivacyModeEnabled = viewModel::setPrivacyModeEnabled,
+                                                onSetSharedCoordinatePrecision = viewModel::setSharedCoordinatePrecision,
+                                                onSetShowShareLocationNotice = viewModel::setShowShareLocationNotice,
+                                                onSelectSpeedUnit = viewModel::setSpeedUnit,
+                                                onSelectTimeFormat = viewModel::setTimeFormat,
+                                                onSelectHapticStrength = viewModel::setHapticStrength,
+                                                onSetKeepScreenOnDuringTrip = viewModel::setKeepScreenOnDuringTrip,
+                                                onSetTripMaxAccuracyMeters = viewModel::setTripMaxAccuracyMeters,
+                                                onSetQiblaToleranceDegrees = viewModel::setQiblaToleranceDegrees,
+                                                onSetMagneticInterferenceWarningEnabled =
+                                                    viewModel::setMagneticInterferenceWarningEnabled,
+                                                onSelectInterferenceSensitivity = viewModel::setInterferenceSensitivity,
+                                                onSetShowSensorStatusCard = viewModel::setShowSensorStatusCard,
+                                                onSetShowDeclinationCard = viewModel::setShowDeclinationCard,
+                                                onSetShowGpsCard = viewModel::setShowGpsCard,
+                                                onSetShowTripCard = viewModel::setShowTripCard,
+                                                onSetShowQiblaMarker = viewModel::setShowQiblaMarker,
+                                                onSetShowSunMoonMarkers = viewModel::setShowSunMoonMarkers,
+                                                onPromptActiveChanged = viewModel::setBiometricPromptActive,
+                                                onDeleteAllSavedPlaces = viewModel::resetSavedPlaces,
+                                                onEraseAllAppData = viewModel::eraseAllAppData,
+                                                onCalibrateNow = { showCalibrationFromSettings = true },
+                                            )
+                                        }
                                     }
 
-                                    composable(ROUTE_SETTINGS) {
-                                        SettingsScreen(
-                                            settings = settings,
-                                            onNavigateBack = { runCatching { navController.popBackStack() } },
-                                            onSelectTheme = viewModel::setTheme,
-                                            onSetDynamicColor = viewModel::setDynamicColor,
-                                            onSelectNorthMode = viewModel::setNorthMode,
-                                            onSelectSmoothing = viewModel::setHeadingSmoothing,
-                                            onSelectVerticalMode = viewModel::setVerticalMode,
-                                            onSetKeepScreenOn = viewModel::setKeepScreenOn,
-                                            onSelectDistanceUnit = viewModel::setDistanceUnit,
-                                            onSelectAltitudeUnit = viewModel::setAltitudeUnit,
-                                            onSelectCoordinateFormat = viewModel::setCoordinateFormat,
-                                            onSetHapticsEnabled = viewModel::setHapticsEnabled,
-                                            onResetToDefaults = viewModel::resetSettingsToDefaults,
-                                            onSetAppLockEnabled = viewModel::setAppLockEnabled,
-                                            onSetHideInRecents = viewModel::setHideInRecents,
-                                            onSetShowShareLocationNotice = viewModel::setShowShareLocationNotice,
+                                    if (showCalibrationFromSettings && isSettingsOnTop) {
+                                        CalibrationBottomSheet(
+                                            accuracy = latestObservedAccuracy,
+                                            isDarkTheme = isDarkTheme,
+                                            onDismiss = { showCalibrationFromSettings = false },
                                         )
-                                    }
                                     }
                                 }
                             }
@@ -245,6 +357,13 @@ class MainActivity : FragmentActivity() {
         PermissionManager.notifyPermissionsUpdated()
     }
 
+    @Deprecated("Required for API 24-29 KeyguardManager confirm credential fallback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!DeviceCredentialBridge.onActivityResult(requestCode, resultCode)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         runCatching {
@@ -252,12 +371,18 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        _resumeRevision.update { it + 1 }
+    }
+
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) {
-            runCatching {
-                viewModel.onAppBackgrounded(SystemClock.elapsedRealtime())
-            }
+        runCatching {
+            viewModel.onAppBackgrounded(
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                isChangingConfigurations = isChangingConfigurations,
+            )
         }
     }
 

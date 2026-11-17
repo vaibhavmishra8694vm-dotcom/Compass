@@ -1,10 +1,5 @@
 package com.example.ui
 
-import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager
@@ -25,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -46,7 +40,6 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddLocationAlt
 import androidx.compose.material.icons.outlined.Adjust
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.ExploreOff
 import androidx.compose.material.icons.outlined.Gesture
@@ -55,19 +48,16 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -77,10 +67,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,6 +86,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -115,13 +106,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
-import com.example.data.AltitudeUnit
 import com.example.data.AppSettings
-import com.example.data.CoordinateFormat
-import com.example.data.DistanceUnit
-import com.example.data.HeadingSmoothing
+import com.example.data.HapticStrength
 import com.example.data.NorthMode
-import com.example.data.VerticalMode
+import com.example.data.SpeedUnit
 import com.example.data.Waypoint
 import com.example.data.WaypointsLoadState
 import com.example.location.LocationController
@@ -140,14 +128,18 @@ import com.example.ui.components.CompassDial
 import com.example.ui.components.CompassTape
 import com.example.ui.components.DeclinationModeCard
 import com.example.ui.components.GpsInfoCard
+import com.example.ui.components.LocationShareActions
 import com.example.ui.components.MagneticInterferenceBanner
 import com.example.ui.components.QiblaInfoCard
 import com.example.ui.components.SensorStatusCard
+import com.example.ui.components.ShareLocationBottomSheet
 import com.example.ui.components.ShareLocationNoticeBottomSheet
 import com.example.ui.components.SunMoonInfoCard
 import com.example.ui.components.TargetWaypointCard
 import com.example.ui.components.TripInfoCard
 import com.example.ui.components.VastuInfoCard
+import com.example.ui.components.canAuthenticateAppLock
+import com.example.ui.components.promptBiometricUnlock
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.DarkBackgroundGlow
 import com.example.ui.theme.LightBackground
@@ -156,7 +148,6 @@ import com.example.ui.theme.qiblaAccentColor
 import com.example.ui.theme.semanticGoodColors
 import com.example.utils.AppErrorReporter
 import com.example.utils.CelestialPosition
-import com.example.utils.DeclinationUtils
 import com.example.utils.DirectionUtils
 import com.example.utils.Formatters
 import com.example.utils.GeoUtils
@@ -170,6 +161,7 @@ import com.example.utils.TripState
 import com.example.utils.VastuUtils
 import com.example.utils.VastuZone
 import com.example.utils.findActivity
+import com.example.utils.findFragmentActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -183,8 +175,8 @@ private data class SunMoonSnapshot(
 )
 
 /**
- * Main Material 3 Compass screen styled after modern Google Pay (GPay):
- * - Minimalist top bar with top-right circular profile avatar opening a rounded menu sheet
+ * Main Material 3 Compass screen featuring:
+ * - Clean top bar with Compass title, Calibrate button, and Settings icon
  * - 4-column quick-action icon grid with adaptive squircle icon containers
  * - Prominent pill-shaped primary action button (ExtendedFAB) at bottom right
  * - Elevated borderless cards with generous whitespace + 4-tab NavigationBar
@@ -231,7 +223,15 @@ fun CompassScreen(
     onStartTrip: () -> Unit = {},
     onPauseTrip: () -> Unit = {},
     onResetTrip: () -> Unit = {},
+    onTripTick: (Long) -> Unit = {},
+    onSelectSpeedUnit: (SpeedUnit) -> Unit = {},
+    onSetKeepScreenOnDuringTrip: (Boolean) -> Unit = {},
     onDismissShareLocationNoticeForever: () -> Unit = {},
+    isPlacesLocked: Boolean = false,
+    isShareLocked: Boolean = false,
+    onPromptActiveChanged: (Boolean) -> Unit = {},
+    onUnlocked: () -> Unit = {},
+    onSensitiveSurfaceChanged: (isPlacesTab: Boolean, isShareOrQuickAddOpen: Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -242,32 +242,89 @@ fun CompassScreen(
     val calibratedMessage = stringResource(R.string.calibrated_confirmation)
     val locationWaitingMessage = stringResource(R.string.places_waiting_gps_hint)
     val copiedMessage = stringResource(R.string.coordinates_copied_snackbar)
+    val fullTextCopiedMessage = stringResource(R.string.full_share_text_copied_snackbar)
+    val mapsUnavailableMessage = stringResource(R.string.share_open_maps_unavailable)
     val clipboardCoordinatesLabel = stringResource(R.string.clipboard_coordinates_label)
     val shareChooserTitle = stringResource(R.string.share_location_chooser_title)
+    val authConfirmTitle = stringResource(R.string.app_lock_confirm_identity_title)
+    val authShareSubtitle = stringResource(R.string.app_lock_confirm_share_subtitle)
+    val authUnavailableMessage = stringResource(R.string.app_lock_error_unavailable)
     var latestAccuracy by remember { mutableStateOf<SensorAccuracy?>(null) }
-    var showProfileSheet by remember { mutableStateOf(false) }
     var placesAddLocationTrigger by remember { mutableIntStateOf(0) }
     var pendingQuickSaveAfterFix by remember { mutableStateOf(false) }
     var quickCapturedLocation by remember { mutableStateOf<LocationStatus.Granted?>(null) }
     var showQuickAddWaypointSheet by remember { mutableStateOf(false) }
-    var pendingShareLocation by remember { mutableStateOf<LocationStatus.Granted?>(null) }
+    var showShareLocationSheet by remember { mutableStateOf(false) }
+    var pendingShareText by remember { mutableStateOf<String?>(null) }
     var showShareNoticeSheet by remember { mutableStateOf(false) }
-    val locationController = rememberLocationState()
+    val locationController = rememberLocationState(
+        isTripActive = tripState.isRunning,
+        onLiveFix = { fix -> onLocationStatusChanged(fix) },
+    )
 
-    fun launchPlainTextLocationShare(loc: LocationStatus.Granted) {
-        val shareText = Formatters.buildLocationShareText(
-            latitude = loc.latitude,
-            longitude = loc.longitude,
-            altitudeMeters = loc.altitudeMeters,
-            coordinateFormat = settings.coordinateFormat,
-            altitudeUnit = settings.altitudeUnit,
+    LaunchedEffect(selectedTab, showQuickAddWaypointSheet, showShareNoticeSheet, showShareLocationSheet) {
+        onSensitiveSurfaceChanged(
+            selectedTab == CompassTab.PLACES,
+            showQuickAddWaypointSheet || showShareNoticeSheet || showShareLocationSheet,
         )
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, shareText)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onSensitiveSurfaceChanged(false, false)
         }
-        val chooser = Intent.createChooser(sendIntent, shareChooserTitle)
-        runCatching { context.startActivity(chooser) }
+    }
+
+    fun requireUnlockedForShare(onUnlockedAction: () -> Unit) {
+        if (isShareLocked) {
+            val fragmentActivity = context.findFragmentActivity()
+            if (fragmentActivity != null && canAuthenticateAppLock(context)) {
+                promptBiometricUnlock(
+                    activity = fragmentActivity,
+                    title = authConfirmTitle,
+                    subtitle = authShareSubtitle,
+                    unavailableMessage = authUnavailableMessage,
+                    onPromptActiveChanged = onPromptActiveChanged,
+                    onSuccess = {
+                        onUnlocked()
+                        onUnlockedAction()
+                    },
+                    onUnavailable = {
+                        onUnlocked()
+                        onUnlockedAction()
+                    },
+                    onError = { msg ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    },
+                )
+            } else {
+                onUnlocked()
+                onUnlockedAction()
+            }
+        } else {
+            onUnlockedAction()
+        }
+    }
+
+    fun proceedWithPlainTextShare(shareText: String) {
+        if (settings.showShareLocationNotice) {
+            pendingShareText = shareText
+            showShareNoticeSheet = true
+        } else {
+            LocationShareActions.sharePlainText(
+                context = context,
+                text = shareText,
+                chooserTitle = shareChooserTitle,
+            )
+        }
+    }
+
+    fun openShareMyLocationSheet() {
+        performInteractionHaptic(haptic, settings.hapticStrength)
+        requireUnlockedForShare {
+            showShareLocationSheet = true
+        }
     }
 
     val grantedLocation = locationController.status as? LocationStatus.Granted
@@ -290,12 +347,13 @@ fun CompassScreen(
     }
 
     // Apply FLAG_KEEP_SCREEN_ON strictly while the Compass screen is visible & resumed
-    DisposableEffect(settings.keepScreenOn, view, lifecycleOwner) {
+    val shouldKeepScreenOn = settings.keepScreenOn || (settings.keepScreenOnDuringTrip && tripState.isRunning)
+    DisposableEffect(shouldKeepScreenOn, view, lifecycleOwner) {
         val window = view.context.findActivity()?.window
         fun updateKeepScreenOn(isVisible: Boolean) {
             if (window == null) return
             runCatching {
-                if (settings.keepScreenOn && isVisible) {
+                if (shouldKeepScreenOn && isVisible) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -359,26 +417,53 @@ fun CompassScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.compass_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        OfflineReadyPill()
-                    }
+                    Text(
+                        text = stringResource(R.string.compass_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 actions = {
-                    ProfileAvatarButton(
-                        needsAttention = needsCalibrationAttention,
-                        onClick = { showProfileSheet = true },
-                    )
+                    TextButton(
+                        onClick = { onOpenCalibrationManually(latestAccuracy) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("calibrate_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = Icons.Outlined.Gesture,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            if (needsCalibrationAttention) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = stringResource(R.string.calibrate_button_label),
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.settings_content_description),
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
@@ -389,7 +474,9 @@ fun CompassScreen(
         },
         floatingActionButtonPosition = FabPosition.End,
         floatingActionButton = {
-            if (selectedTab != CompassTab.AR) {
+            val showFab = selectedTab != CompassTab.AR &&
+                !(selectedTab == CompassTab.PLACES && isPlacesLocked)
+            if (showFab) {
                 val fabIcon: ImageVector
                 val fabLabel: String
                 val fabTestTag: String
@@ -401,9 +488,7 @@ fun CompassScreen(
                         fabLabel = stringResource(R.string.fab_save_place)
                         fabTestTag = "compass_save_place_fab"
                         onFabClick = {
-                            if (settings.hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            performInteractionHaptic(haptic, settings.hapticStrength)
                             if (grantedLocation != null) {
                                 quickCapturedLocation = grantedLocation
                                 showQuickAddWaypointSheet = true
@@ -419,9 +504,7 @@ fun CompassScreen(
                         fabLabel = stringResource(R.string.fab_add_location)
                         fabTestTag = "add_current_location_button"
                         onFabClick = {
-                            if (settings.hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            performInteractionHaptic(haptic, settings.hapticStrength)
                             placesAddLocationTrigger++
                         }
                     }
@@ -431,9 +514,7 @@ fun CompassScreen(
                         fabLabel = stringResource(R.string.fab_calibrate)
                         fabTestTag = "level_calibrate_fab"
                         onFabClick = {
-                            if (settings.hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            performInteractionHaptic(haptic, settings.hapticStrength)
                             onOpenCalibrationManually(latestAccuracy)
                         }
                     }
@@ -577,13 +658,7 @@ fun CompassScreen(
                         CompassTabContent(
                             dialSize = dialSize,
                             isDarkTheme = isDarkTheme,
-                            northMode = settings.northMode,
-                            smoothing = settings.headingSmoothing,
-                            verticalMode = settings.verticalMode,
-                            distanceUnit = settings.distanceUnit,
-                            altitudeUnit = settings.altitudeUnit,
-                            coordinateFormat = settings.coordinateFormat,
-                            hapticsEnabled = settings.hapticsEnabled,
+                            settings = settings,
                             isQiblaEnabled = isQiblaEnabled,
                             isSunMoonEnabled = isSunMoonEnabled,
                             isVastuEnabled = isVastuEnabled,
@@ -595,83 +670,77 @@ fun CompassScreen(
                             locationController = locationController,
                             onSetNorthMode = { selected ->
                                 if (selected != settings.northMode) {
-                                    if (settings.hapticsEnabled) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
+                                    performInteractionHaptic(haptic, settings.hapticStrength)
                                     onSetNorthMode(selected)
                                 }
                             },
                             onToggleQibla = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onToggleQibla()
                             },
                             onToggleSunMoon = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onToggleSunMoon()
                             },
                             onToggleVastu = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onToggleVastu()
                             },
                             onMarkPlotDirection = { heading ->
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onMarkPlotDirection(heading)
                             },
                             onClearPlotDirection = onClearPlotDirection,
                             onStartTrip = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                performInteractionHaptic(haptic, settings.hapticStrength)
+                                if (locationController.status is LocationStatus.Idle ||
+                                    locationController.status is LocationStatus.Denied
+                                ) {
+                                    locationController.requestPermission()
                                 }
                                 onStartTrip()
                             },
                             onPauseTrip = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onPauseTrip()
                             },
                             onResetTrip = onResetTrip,
+                            onTripTick = onTripTick,
+                            onSelectSpeedUnit = { unit ->
+                                if (unit != settings.speedUnit) {
+                                    performInteractionHaptic(haptic, settings.hapticStrength)
+                                    onSelectSpeedUnit(unit)
+                                }
+                            },
+                            onSetKeepScreenOnDuringTrip = { enabled ->
+                                performInteractionHaptic(haptic, settings.hapticStrength)
+                                onSetKeepScreenOnDuringTrip(enabled)
+                            },
                             onCopyCoordinates = { loc ->
-                                val coordText = Formatters.formatCoordinatesLine(
+                                val coordText = Formatters.buildShareCoordinatesOnly(
                                     latitude = loc.latitude,
                                     longitude = loc.longitude,
-                                    format = settings.coordinateFormat,
+                                    precision = settings.sharedCoordinatePrecision,
                                 )
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText(clipboardCoordinatesLabel, coordText))
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                coroutineScope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        message = copiedMessage,
-                                        duration = SnackbarDuration.Short,
+                                if (LocationShareActions.copyPlainText(
+                                        context = context,
+                                        clipLabel = clipboardCoordinatesLabel,
+                                        text = coordText,
                                     )
+                                ) {
+                                    performInteractionHaptic(haptic, settings.hapticStrength)
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            message = copiedMessage,
+                                            duration = SnackbarDuration.Short,
+                                        )
+                                    }
                                 }
                             },
-                            onShareLocation = { loc ->
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                if (settings.showShareLocationNotice) {
-                                    pendingShareLocation = loc
-                                    showShareNoticeSheet = true
-                                } else {
-                                    launchPlainTextLocationShare(loc)
-                                }
-                            },
+                            onShareLocation = { _ -> openShareMyLocationSheet() },
+                            onOpenShareSheet = { openShareMyLocationSheet() },
                             onToggleBearingLock = { heading ->
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onToggleBearingLock(heading)
                             },
                             onClearBearingLock = onClearBearingLock,
@@ -702,6 +771,57 @@ fun CompassScreen(
                             onSelectTarget = onSelectTargetWaypoint,
                             onResetSavedPlaces = onResetSavedPlaces,
                             addLocationTrigger = placesAddLocationTrigger,
+                            privacyModeEnabled = settings.privacyModeEnabled,
+                            sharedCoordinatePrecision = settings.sharedCoordinatePrecision,
+                            isPlacesLocked = isPlacesLocked,
+                            onPromptActiveChanged = onPromptActiveChanged,
+                            onUnlocked = onUnlocked,
+                            onShareWaypoint = { waypoint ->
+                                performInteractionHaptic(haptic, settings.hapticStrength)
+                                requireUnlockedForShare {
+                                    val shareText = Formatters.buildShareText(
+                                        latitude = waypoint.latitude,
+                                        longitude = waypoint.longitude,
+                                        accuracyMeters = null,
+                                        precision = settings.sharedCoordinatePrecision,
+                                        label = waypoint.name,
+                                    )
+                                    proceedWithPlainTextShare(shareText)
+                                }
+                            },
+                            onCopyWaypointText = { text, isFullText ->
+                                if (LocationShareActions.copyPlainText(
+                                        context = context,
+                                        clipLabel = clipboardCoordinatesLabel,
+                                        text = text,
+                                    )
+                                ) {
+                                    performInteractionHaptic(haptic, settings.hapticStrength)
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            message = if (isFullText) fullTextCopiedMessage else copiedMessage,
+                                            duration = SnackbarDuration.Short,
+                                        )
+                                    }
+                                }
+                            },
+                            onOpenWaypointInMaps = { waypoint ->
+                                LocationShareActions.openInMaps(
+                                    context = context,
+                                    latitude = waypoint.latitude,
+                                    longitude = waypoint.longitude,
+                                    precision = settings.sharedCoordinatePrecision,
+                                    label = waypoint.name,
+                                    onUnavailable = {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                message = mapsUnavailableMessage,
+                                                duration = SnackbarDuration.Short,
+                                            )
+                                        }
+                                    },
+                                )
+                            },
                         )
                     }
 
@@ -733,15 +853,11 @@ fun CompassScreen(
                             locationStatus = locationController.status,
                             onRequestLocation = locationController.requestPermission,
                             onToggleQibla = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onToggleQibla()
                             },
                             onToggleSunMoon = {
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                performInteractionHaptic(haptic, settings.hapticStrength)
                                 onToggleSunMoon()
                             },
                             onAccuracyUpdated = { accuracy ->
@@ -771,6 +887,7 @@ fun CompassScreen(
             location = quickSaveLoc,
             altitudeUnit = settings.altitudeUnit,
             coordinateFormat = settings.coordinateFormat,
+            privacyModeEnabled = settings.privacyModeEnabled,
             onDismiss = { showQuickAddWaypointSheet = false },
             onSave = { name, note ->
                 onAddWaypoint(
@@ -786,34 +903,6 @@ fun CompassScreen(
         )
     }
 
-    if (showProfileSheet) {
-        ProfileAndToolsBottomSheet(
-            northMode = settings.northMode,
-            declinationDegrees = declinationDegrees,
-            needsCalibrationAttention = needsCalibrationAttention,
-            onOpenSettings = {
-                showProfileSheet = false
-                onOpenSettings()
-            },
-            onOpenCalibration = {
-                showProfileSheet = false
-                onOpenCalibrationManually(latestAccuracy)
-            },
-            onToggleNorthMode = {
-                if (settings.hapticsEnabled) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                val nextMode = if (settings.northMode == NorthMode.TRUE_NORTH) {
-                    NorthMode.MAGNETIC_NORTH
-                } else {
-                    NorthMode.TRUE_NORTH
-                }
-                onSetNorthMode(nextMode)
-            },
-            onDismiss = { showProfileSheet = false },
-        )
-    }
-
     if (showCalibrationPrompt) {
         CalibrationBottomSheet(
             accuracy = latestAccuracy ?: SensorAccuracy.LOW,
@@ -822,263 +911,91 @@ fun CompassScreen(
         )
     }
 
-    if (showShareNoticeSheet && pendingShareLocation != null) {
+    if (showShareLocationSheet) {
+        ShareLocationBottomSheet(
+            locationStatus = locationController.status,
+            coordinateFormat = settings.coordinateFormat,
+            coordinatePrecision = settings.sharedCoordinatePrecision,
+            isDarkTheme = isDarkTheme,
+            privacyModeEnabled = settings.privacyModeEnabled,
+            onRequestLocation = locationController.requestPermission,
+            onShareText = { shareText ->
+                showShareLocationSheet = false
+                proceedWithPlainTextShare(shareText)
+            },
+            onCopyCoordinatesOnly = { coordText ->
+                if (LocationShareActions.copyPlainText(
+                        context = context,
+                        clipLabel = clipboardCoordinatesLabel,
+                        text = coordText,
+                    )
+                ) {
+                    performInteractionHaptic(haptic, settings.hapticStrength)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            message = copiedMessage,
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                }
+                showShareLocationSheet = false
+            },
+            onCopyFullText = { fullText ->
+                if (LocationShareActions.copyPlainText(
+                        context = context,
+                        clipLabel = clipboardCoordinatesLabel,
+                        text = fullText,
+                    )
+                ) {
+                    performInteractionHaptic(haptic, settings.hapticStrength)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            message = fullTextCopiedMessage,
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                }
+                showShareLocationSheet = false
+            },
+            onOpenInMaps = { lat, lon ->
+                LocationShareActions.openInMaps(
+                    context = context,
+                    latitude = lat,
+                    longitude = lon,
+                    precision = settings.sharedCoordinatePrecision,
+                    onUnavailable = {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                message = mapsUnavailableMessage,
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                    },
+                )
+            },
+            onDismiss = { showShareLocationSheet = false },
+        )
+    }
+
+    if (showShareNoticeSheet && pendingShareText != null) {
         ShareLocationNoticeBottomSheet(
             onContinue = {
-                val targetLoc = pendingShareLocation
+                val targetText = pendingShareText
                 showShareNoticeSheet = false
-                pendingShareLocation = null
+                pendingShareText = null
                 onDismissShareLocationNoticeForever()
-                if (targetLoc != null) {
-                    launchPlainTextLocationShare(targetLoc)
+                if (targetText != null) {
+                    LocationShareActions.sharePlainText(
+                        context = context,
+                        text = targetText,
+                        chooserTitle = shareChooserTitle,
+                    )
                 }
             },
             onCancel = {
                 showShareNoticeSheet = false
-                pendingShareLocation = null
+                pendingShareText = null
             },
-        )
-    }
-}
-
-@Composable
-private fun ProfileAvatarButton(
-    needsAttention: Boolean,
-    onClick: () -> Unit,
-) {
-    val avatarDesc = stringResource(R.string.profile_avatar_description)
-
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .semantics { contentDescription = avatarDesc }
-            .testTag("profile_avatar_button"),
-    ) {
-        Box(contentAlignment = Alignment.TopEnd) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.profile_avatar_initials),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            if (needsAttention) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error),
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ProfileAndToolsBottomSheet(
-    northMode: NorthMode,
-    declinationDegrees: Float?,
-    needsCalibrationAttention: Boolean,
-    onOpenSettings: () -> Unit,
-    onOpenCalibration: () -> Unit,
-    onToggleNorthMode: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val declinationLabel = declinationDegrees?.let { DeclinationUtils.formatDeclination(it) }
-        ?: stringResource(R.string.gps_accuracy_pending)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = Modifier.testTag("profile_bottom_sheet"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // Identity header row styled after Google Pay's profile sheet
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Explore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(R.string.profile_sheet_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.profile_sheet_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // Rounded action list container
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.profile_sheet_settings_title),
-                                fontWeight = FontWeight.Medium,
-                            )
-                        },
-                        supportingContent = {
-                            Text(text = stringResource(R.string.profile_sheet_settings_subtitle))
-                        },
-                        leadingContent = {
-                            SheetActionIconBadge(
-                                icon = Icons.Outlined.Settings,
-                                highlighted = true,
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clickable(role = Role.Button, onClick = onOpenSettings)
-                            .testTag("settings_button"),
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    )
-
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.profile_sheet_calibrate_title),
-                                fontWeight = FontWeight.Medium,
-                            )
-                        },
-                        supportingContent = {
-                            Text(text = stringResource(R.string.profile_sheet_calibrate_subtitle))
-                        },
-                        leadingContent = {
-                            SheetActionIconBadge(
-                                icon = Icons.Outlined.Gesture,
-                                highlighted = needsCalibrationAttention,
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clickable(role = Role.Button, onClick = onOpenCalibration)
-                            .testTag("calibrate_button"),
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    )
-
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.profile_sheet_north_title),
-                                fontWeight = FontWeight.Medium,
-                            )
-                        },
-                        supportingContent = {
-                            val modeName = if (northMode == NorthMode.TRUE_NORTH) {
-                                stringResource(R.string.north_mode_true)
-                            } else {
-                                stringResource(R.string.north_mode_magnetic)
-                            }
-                            Text(text = "$modeName • $declinationLabel")
-                        },
-                        leadingContent = {
-                            SheetActionIconBadge(
-                                icon = Icons.Outlined.Explore,
-                                highlighted = northMode == NorthMode.TRUE_NORTH,
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clickable(role = Role.Button, onClick = onToggleNorthMode),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetActionIconBadge(
-    icon: ImageVector,
-    highlighted: Boolean,
-) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(
-                if (highlighted) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (highlighted) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1087,13 +1004,7 @@ private fun SheetActionIconBadge(
 private fun CompassTabContent(
     dialSize: Dp,
     isDarkTheme: Boolean,
-    northMode: NorthMode,
-    smoothing: HeadingSmoothing,
-    verticalMode: VerticalMode,
-    distanceUnit: DistanceUnit,
-    altitudeUnit: AltitudeUnit,
-    coordinateFormat: CoordinateFormat,
-    hapticsEnabled: Boolean,
+    settings: AppSettings,
     isQiblaEnabled: Boolean,
     isSunMoonEnabled: Boolean,
     isVastuEnabled: Boolean,
@@ -1112,8 +1023,12 @@ private fun CompassTabContent(
     onStartTrip: () -> Unit,
     onPauseTrip: () -> Unit,
     onResetTrip: () -> Unit,
+    onTripTick: (Long) -> Unit,
+    onSelectSpeedUnit: (SpeedUnit) -> Unit,
+    onSetKeepScreenOnDuringTrip: (Boolean) -> Unit,
     onCopyCoordinates: (LocationStatus.Granted) -> Unit,
     onShareLocation: (LocationStatus.Granted) -> Unit,
+    onOpenShareSheet: () -> Unit,
     onToggleBearingLock: (Float?) -> Unit,
     onClearBearingLock: () -> Unit,
     onClearTargetWaypoint: () -> Unit,
@@ -1123,13 +1038,15 @@ private fun CompassTabContent(
     onHeadingObserved: (Float) -> Unit,
 ) {
     val headingState = rememberCompassHeading(
-        smoothing = smoothing,
-        verticalMode = verticalMode,
+        smoothing = settings.headingSmoothing,
+        verticalMode = settings.verticalMode,
+        interferenceWarningEnabled = settings.magneticInterferenceWarningEnabled,
+        interferenceSensitivity = settings.interferenceSensitivity,
     )
     val sensorStatus = headingState.sensorStatus
     val isUpright = resolveEffectivePosture(
         detectedPosture = headingState.detectedPosture,
-        verticalMode = verticalMode,
+        verticalMode = settings.verticalMode,
     ) == PhonePosture.UPRIGHT
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
@@ -1147,7 +1064,7 @@ private fun CompassTabContent(
         }
     }
 
-    val isTrueNorthActive = northMode == NorthMode.TRUE_NORTH && declinationDegrees != null
+    val isTrueNorthActive = settings.northMode == NorthMode.TRUE_NORTH && declinationDegrees != null
     val locationGranted = locationController.status as? LocationStatus.Granted
 
     // Periodically recompute Sun/Moon positions every 30s (lifecycle-aware) and when location changes
@@ -1230,7 +1147,7 @@ private fun CompassTabContent(
     }
 
     val activeHeading = activeSensor?.let { active ->
-        if (northMode == NorthMode.TRUE_NORTH && declinationDegrees != null) {
+        if (settings.northMode == NorthMode.TRUE_NORTH && declinationDegrees != null) {
             DirectionUtils.normalizeAngle(active.headingDegrees + declinationDegrees)
         } else {
             active.headingDegrees
@@ -1252,7 +1169,7 @@ private fun CompassTabContent(
         }
 
     val currentSunMoon = sunMoonSnapshot
-    val qiblaBearingOnDial = if (isQiblaEnabled && qiblaBearingTrue != null) {
+    val qiblaBearingOnDial = if (isQiblaEnabled && settings.showQiblaMarker && qiblaBearingTrue != null) {
         toDialAzimuth(qiblaBearingTrue)
     } else {
         null
@@ -1264,27 +1181,27 @@ private fun CompassTabContent(
         null
     }
 
-    val sunAzimuthOnDial = if (isSunMoonEnabled && currentSunMoon != null) {
+    val sunAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers && currentSunMoon != null) {
         toDialAzimuth(currentSunMoon.sunPosition.azimuthDegrees)
     } else {
         null
     }
-    val moonAzimuthOnDial = if (isSunMoonEnabled && currentSunMoon != null) {
+    val moonAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers && currentSunMoon != null) {
         toDialAzimuth(currentSunMoon.moonPosition.azimuthDegrees)
     } else {
         null
     }
-    val sunriseAzimuthOnDial = if (isSunMoonEnabled) {
+    val sunriseAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers) {
         currentSunMoon?.riseSetAzimuths?.sunriseAzimuthDegrees?.let { toDialAzimuth(it) }
     } else {
         null
     }
-    val sunsetAzimuthOnDial = if (isSunMoonEnabled) {
+    val sunsetAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers) {
         currentSunMoon?.riseSetAzimuths?.sunsetAzimuthDegrees?.let { toDialAzimuth(it) }
     } else {
         null
     }
-    val solarNoonAzimuthOnDial = if (isSunMoonEnabled && currentSunMoon != null) {
+    val solarNoonAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers && currentSunMoon != null) {
         toDialAzimuth(currentSunMoon.riseSetAzimuths.solarNoonAzimuthDegrees)
     } else {
         null
@@ -1299,7 +1216,11 @@ private fun CompassTabContent(
     }
 
     val isFacingQibla = if (isQiblaEnabled && qiblaBearingTrue != null && trueNorthHeading != null) {
-        QiblaUtils.isFacingQibla(trueNorthHeading, qiblaBearingTrue)
+        QiblaUtils.isFacingQibla(
+            trueHeadingDegrees = trueNorthHeading,
+            qiblaBearingDegrees = qiblaBearingTrue,
+            toleranceDegrees = settings.qiblaToleranceDegrees.toFloat(),
+        )
     } else {
         false
     }
@@ -1310,21 +1231,27 @@ private fun CompassTabContent(
         false
     }
 
-    // Pulse haptics once when entering ±3° of Qibla, not repeatedly while aligned
+    val alignmentHapticType = when (settings.hapticStrength) {
+        HapticStrength.OFF -> null
+        HapticStrength.LIGHT -> HapticFeedbackType.TextHandleMove
+        HapticStrength.STRONG -> HapticFeedbackType.LongPress
+    }
+
+    // Pulse haptics once when entering tolerance of Qibla, not repeatedly while aligned
     var wasFacingQibla by remember { mutableStateOf(false) }
-    LaunchedEffect(isFacingQibla, isQiblaEnabled, hapticsEnabled) {
-        if (isQiblaEnabled && isFacingQibla && !wasFacingQibla && hapticsEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    LaunchedEffect(isFacingQibla, isQiblaEnabled, settings.hapticStrength) {
+        if (isQiblaEnabled && isFacingQibla && !wasFacingQibla && alignmentHapticType != null) {
+            haptic.performHapticFeedback(alignmentHapticType)
         }
         wasFacingQibla = isQiblaEnabled && isFacingQibla
     }
 
     // Pulse haptics once when entering ±3° of the active Target waypoint
     var wasFacingTarget by remember(targetWaypoint?.id) { mutableStateOf(false) }
-    LaunchedEffect(isFacingTarget, targetWaypoint?.id, hapticsEnabled) {
+    LaunchedEffect(isFacingTarget, targetWaypoint?.id, settings.hapticStrength) {
         val hasTarget = targetWaypoint != null
-        if (hasTarget && isFacingTarget && !wasFacingTarget && hapticsEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (hasTarget && isFacingTarget && !wasFacingTarget && alignmentHapticType != null) {
+            haptic.performHapticFeedback(alignmentHapticType)
         }
         wasFacingTarget = hasTarget && isFacingTarget
     }
@@ -1343,7 +1270,8 @@ private fun CompassTabContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AnimatedVisibility(
-            visible = activeSensor?.isMagneticInterference == true,
+            visible = settings.magneticInterferenceWarningEnabled &&
+                activeSensor?.isMagneticInterference == true,
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
@@ -1411,9 +1339,9 @@ private fun CompassTabContent(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Clean 4-column GPay-style Quick Actions Grid
+        // Clean 4-column Quick Actions Grid
         QuickActionsGrid(
-            northMode = northMode,
+            northMode = settings.northMode,
             isQiblaEnabled = isQiblaEnabled,
             isSunMoonEnabled = isSunMoonEnabled,
             isVastuEnabled = isVastuEnabled,
@@ -1421,7 +1349,7 @@ private fun CompassTabContent(
             canLockBearing = activeHeading != null,
             isDarkTheme = isDarkTheme,
             onToggleNorthMode = {
-                val nextMode = if (northMode == NorthMode.TRUE_NORTH) {
+                val nextMode = if (settings.northMode == NorthMode.TRUE_NORTH) {
                     NorthMode.MAGNETIC_NORTH
                 } else {
                     NorthMode.TRUE_NORTH
@@ -1430,6 +1358,7 @@ private fun CompassTabContent(
             },
             onToggleQibla = onToggleQibla,
             onToggleSunMoon = onToggleSunMoon,
+            onShareMyLocation = onOpenShareSheet,
             onToggleVastu = onToggleVastu,
             onToggleBearingLock = { onToggleBearingLock(activeHeading) },
         )
@@ -1462,7 +1391,7 @@ private fun CompassTabContent(
                 locationStatus = locationController.status,
                 targetBearingTrueDegrees = targetBearingTrue,
                 targetDistanceMeters = targetDistanceMeters,
-                distanceUnit = distanceUnit,
+                distanceUnit = settings.distanceUnit,
                 isFacingTarget = isFacingTarget,
                 isDarkTheme = isDarkTheme,
                 onClearTarget = onClearTargetWaypoint,
@@ -1476,7 +1405,7 @@ private fun CompassTabContent(
                 locationStatus = locationController.status,
                 qiblaBearingDegrees = qiblaBearingTrue,
                 qiblaDistanceKm = qiblaDistanceKm,
-                distanceUnit = distanceUnit,
+                distanceUnit = settings.distanceUnit,
                 isFacingQibla = isFacingQibla,
                 isDarkTheme = isDarkTheme,
                 onRequestLocation = locationController.requestPermission,
@@ -1493,53 +1422,79 @@ private fun CompassTabContent(
                 moonPhase = sunMoonSnapshot?.moonPhase,
                 onRequestLocation = locationController.requestPermission,
                 goldenBlueHours = sunMoonSnapshot?.goldenBlueHours,
+                timeFormat = settings.timeFormat,
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (settings.showSensorStatusCard) {
+            Spacer(modifier = Modifier.height(16.dp))
+            SensorStatusCard(
+                compassAccuracy = activeSensor?.accuracy,
+                isMagneticInterference = settings.magneticInterferenceWarningEnabled &&
+                    activeSensor?.isMagneticInterference == true,
+                fieldMagnitudeUt = activeSensor?.fieldMagnitudeUt,
+                locationStatus = locationController.status,
+                isDarkTheme = isDarkTheme,
+                interferenceSensitivity = settings.interferenceSensitivity,
+            )
+        }
 
-        SensorStatusCard(
-            compassAccuracy = activeSensor?.accuracy,
-            isMagneticInterference = activeSensor?.isMagneticInterference == true,
-            fieldMagnitudeUt = activeSensor?.fieldMagnitudeUt,
-            locationStatus = locationController.status,
-            isDarkTheme = isDarkTheme,
-        )
+        if (settings.showDeclinationCard) {
+            Spacer(modifier = Modifier.height(16.dp))
+            DeclinationModeCard(
+                northMode = settings.northMode,
+                isTrueNorthActive = isTrueNorthActive,
+                declinationDegrees = declinationDegrees,
+                fieldMagnitudeUt = activeSensor?.fieldMagnitudeUt,
+                isDarkTheme = isDarkTheme,
+                onClick = onOpenSettings,
+                interferenceSensitivity = settings.interferenceSensitivity,
+            )
+        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (settings.showGpsCard) {
+            Spacer(modifier = Modifier.height(16.dp))
+            GpsInfoCard(
+                locationStatus = locationController.status,
+                altitudeUnit = settings.altitudeUnit,
+                coordinateFormat = settings.coordinateFormat,
+                isDarkTheme = isDarkTheme,
+                onRequestLocation = locationController.requestPermission,
+                privacyModeEnabled = settings.privacyModeEnabled,
+                onCopyCoordinates = onCopyCoordinates,
+                onShareLocation = onShareLocation,
+            )
+        }
 
-        DeclinationModeCard(
-            northMode = northMode,
-            isTrueNorthActive = isTrueNorthActive,
-            declinationDegrees = declinationDegrees,
-            fieldMagnitudeUt = activeSensor?.fieldMagnitudeUt,
-            isDarkTheme = isDarkTheme,
-            onClick = onOpenSettings,
-        )
+        if (settings.showTripCard) {
+            Spacer(modifier = Modifier.height(16.dp))
+            TripInfoCard(
+                tripState = tripState,
+                locationStatus = locationController.status,
+                distanceUnit = settings.distanceUnit,
+                isDarkTheme = isDarkTheme,
+                onStartTrip = onStartTrip,
+                onPauseTrip = onPauseTrip,
+                onResetTrip = onResetTrip,
+                speedUnit = settings.speedUnit,
+                keepScreenOnDuringTrip = settings.keepScreenOnDuringTrip,
+                tripMaxAccuracyMeters = settings.tripMaxAccuracyMeters,
+                onSelectSpeedUnit = onSelectSpeedUnit,
+                onSetKeepScreenOnDuringTrip = onSetKeepScreenOnDuringTrip,
+                onTripTick = onTripTick,
+            )
+        }
+    }
+}
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        GpsInfoCard(
-            locationStatus = locationController.status,
-            altitudeUnit = altitudeUnit,
-            coordinateFormat = coordinateFormat,
-            isDarkTheme = isDarkTheme,
-            onRequestLocation = locationController.requestPermission,
-            onCopyCoordinates = onCopyCoordinates,
-            onShareLocation = onShareLocation,
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        TripInfoCard(
-            tripState = tripState,
-            locationStatus = locationController.status,
-            distanceUnit = distanceUnit,
-            isDarkTheme = isDarkTheme,
-            onStartTrip = onStartTrip,
-            onPauseTrip = onPauseTrip,
-            onResetTrip = onResetTrip,
-        )
+private fun performInteractionHaptic(
+    haptic: HapticFeedback,
+    strength: HapticStrength,
+) {
+    when (strength) {
+        HapticStrength.OFF -> Unit
+        HapticStrength.LIGHT -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        HapticStrength.STRONG -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 }
 
@@ -1559,6 +1514,7 @@ private fun QuickActionsGrid(
     onToggleNorthMode: () -> Unit,
     onToggleQibla: () -> Unit,
     onToggleSunMoon: () -> Unit,
+    onShareMyLocation: () -> Unit,
     onToggleVastu: () -> Unit,
     onToggleBearingLock: () -> Unit,
 ) {
@@ -1612,6 +1568,22 @@ private fun QuickActionsGrid(
             )
 
             QuickActionGridTile(
+                label = stringResource(R.string.quick_action_share_location),
+                icon = Icons.Outlined.Share,
+                isSelected = false,
+                isDarkTheme = isDarkTheme,
+                onClick = onShareMyLocation,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("share_my_location_chip"),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            QuickActionGridTile(
                 label = stringResource(R.string.quick_action_vastu),
                 icon = if (isVastuEnabled) Icons.Filled.HomeWork else Icons.Outlined.HomeWork,
                 isSelected = isVastuEnabled,
@@ -1621,12 +1593,7 @@ private fun QuickActionsGrid(
                     .weight(1f)
                     .testTag("vastu_toggle_chip"),
             )
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             QuickActionGridTile(
                 label = if (isBearingLocked) {
                     stringResource(R.string.quick_action_locked)
@@ -1642,7 +1609,6 @@ private fun QuickActionsGrid(
                     .weight(1f)
                     .testTag("lock_bearing_chip"),
             )
-            Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.weight(1f))
         }
@@ -1713,32 +1679,6 @@ private fun QuickActionGridTile(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-@Composable
-private fun OfflineReadyPill() {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(12.dp),
-            )
-            Text(
-                text = stringResource(R.string.offline_ready_badge),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        }
     }
 }
 

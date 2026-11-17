@@ -78,6 +78,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettings
+import com.example.data.HapticStrength
 import com.example.data.NorthMode
 import com.example.data.VerticalMode
 import com.example.data.Waypoint
@@ -276,6 +277,8 @@ fun ArCompassScreen(
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
         verticalMode = VerticalMode.ALWAYS_VERTICAL,
+        interferenceWarningEnabled = settings.magneticInterferenceWarningEnabled,
+        interferenceSensitivity = settings.interferenceSensitivity,
     )
     val activeSensor = headingState.sensorStatus as? CompassSensorStatus.Active
 
@@ -317,8 +320,14 @@ fun ArCompassScreen(
 
     // Compute Sun, Moon, and hourly solar arc positions every 30s while visible
     var celestialSnapshot by remember { mutableStateOf<ArCelestialSnapshot?>(null) }
-    LaunchedEffect(isSunMoonEnabled, locationGranted?.latitude, locationGranted?.longitude, lifecycleOwner) {
-        if (!isSunMoonEnabled || locationGranted == null) {
+    LaunchedEffect(
+        isSunMoonEnabled,
+        settings.showSunMoonMarkers,
+        locationGranted?.latitude,
+        locationGranted?.longitude,
+        lifecycleOwner,
+    ) {
+        if (!isSunMoonEnabled || !settings.showSunMoonMarkers || locationGranted == null) {
             celestialSnapshot = null
         } else {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -391,7 +400,7 @@ fun ArCompassScreen(
     }
 
     val currentCelestial = celestialSnapshot
-    val qiblaBearingOnDial = if (isQiblaEnabled && qiblaBearingTrue != null) {
+    val qiblaBearingOnDial = if (isQiblaEnabled && settings.showQiblaMarker && qiblaBearingTrue != null) {
         toDialAzimuth(qiblaBearingTrue)
     } else {
         null
@@ -401,19 +410,23 @@ fun ArCompassScreen(
     } else {
         null
     }
-    val sunAzimuthOnDial = if (isSunMoonEnabled && currentCelestial != null) {
+    val sunAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers && currentCelestial != null) {
         toDialAzimuth(currentCelestial.sunPosition.azimuthDegrees)
     } else {
         null
     }
-    val moonAzimuthOnDial = if (isSunMoonEnabled && currentCelestial != null) {
+    val moonAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers && currentCelestial != null) {
         toDialAzimuth(currentCelestial.moonPosition.azimuthDegrees)
     } else {
         null
     }
 
     val isFacingQibla = if (isQiblaEnabled && qiblaBearingTrue != null && trueNorthHeading != null) {
-        QiblaUtils.isFacingQibla(trueNorthHeading, qiblaBearingTrue)
+        QiblaUtils.isFacingQibla(
+            trueHeadingDegrees = trueNorthHeading,
+            qiblaBearingDegrees = qiblaBearingTrue,
+            toleranceDegrees = settings.qiblaToleranceDegrees.toFloat(),
+        )
     } else {
         false
     }
@@ -423,19 +436,25 @@ fun ArCompassScreen(
         false
     }
 
-    // Single haptic pulse when entering ±3° of Qibla or Target
+    val alignmentHapticType = when (settings.hapticStrength) {
+        HapticStrength.OFF -> null
+        HapticStrength.LIGHT -> HapticFeedbackType.TextHandleMove
+        HapticStrength.STRONG -> HapticFeedbackType.LongPress
+    }
+
+    // Single haptic pulse when entering tolerance of Qibla or Target
     var wasFacingQibla by remember { mutableStateOf(false) }
-    LaunchedEffect(isFacingQibla, isQiblaEnabled, settings.hapticsEnabled) {
-        if (isQiblaEnabled && isFacingQibla && !wasFacingQibla && settings.hapticsEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    LaunchedEffect(isFacingQibla, isQiblaEnabled, settings.hapticStrength) {
+        if (isQiblaEnabled && isFacingQibla && !wasFacingQibla && alignmentHapticType != null) {
+            haptic.performHapticFeedback(alignmentHapticType)
         }
         wasFacingQibla = isQiblaEnabled && isFacingQibla
     }
     var wasFacingTarget by remember(targetWaypoint?.id) { mutableStateOf(false) }
-    LaunchedEffect(isFacingTarget, targetWaypoint?.id, settings.hapticsEnabled) {
+    LaunchedEffect(isFacingTarget, targetWaypoint?.id, settings.hapticStrength) {
         val hasTarget = targetWaypoint != null
-        if (hasTarget && isFacingTarget && !wasFacingTarget && settings.hapticsEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (hasTarget && isFacingTarget && !wasFacingTarget && alignmentHapticType != null) {
+            haptic.performHapticFeedback(alignmentHapticType)
         }
         wasFacingTarget = hasTarget && isFacingTarget
     }
@@ -528,14 +547,18 @@ fun ArCompassScreen(
         }
     }
 
-    val sunArcSamples = remember(currentCelestial, isTrueNorthActive, decl) {
-        currentCelestial?.hourlySunSamples?.map { (pos, label) ->
-            ArSunArcSample(
-                azimuthOnDialDegrees = toDialAzimuth(pos.azimuthDegrees),
-                altitudeDegrees = pos.altitudeDegrees.toFloat(),
-                hourLabel = label,
-            )
-        } ?: emptyList()
+    val sunArcSamples = remember(currentCelestial, settings.showSunMoonMarkers, isTrueNorthActive, decl) {
+        if (!settings.showSunMoonMarkers) {
+            emptyList()
+        } else {
+            currentCelestial?.hourlySunSamples?.map { (pos, label) ->
+                ArSunArcSample(
+                    azimuthOnDialDegrees = toDialAzimuth(pos.azimuthDegrees),
+                    altitudeDegrees = pos.altitudeDegrees.toFloat(),
+                    hourLabel = label,
+                )
+            } ?: emptyList()
+        }
     }
 
     var horizontalFovDeg by remember { mutableFloatStateOf(ArProjectionUtils.DEFAULT_HORIZONTAL_FOV_DEG) }

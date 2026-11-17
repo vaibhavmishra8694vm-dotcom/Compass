@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
@@ -40,27 +43,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AltitudeUnit
+import com.example.data.CoordinateFormat
+import com.example.data.DistanceUnit
+import com.example.data.InterferenceSensitivity
+import com.example.data.NorthMode
+import com.example.data.TimeFormat
 import com.example.location.LocationStatus
 import com.example.sensors.MagneticFieldStatus
 import com.example.sensors.OverallCompassStatus
 import com.example.sensors.SensorAccuracy
 import com.example.sensors.classifyMagneticFieldUt
 import com.example.sensors.combineCompassStatus
-import com.example.data.AltitudeUnit
-import com.example.data.CoordinateFormat
-import com.example.data.DistanceUnit
-import com.example.data.NorthMode
 import com.example.ui.theme.qiblaAccentColor
 import com.example.ui.theme.semanticErrorColors
 import com.example.ui.theme.semanticGoodColors
@@ -72,9 +82,6 @@ import com.example.utils.GoldenBlueHourTimes
 import com.example.utils.MoonPhaseInfo
 import com.example.utils.SunMoonUtils
 import com.example.utils.SunTimes
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private val CardCornerRadius = 22.dp
@@ -135,8 +142,8 @@ fun SunMoonInfoCard(
     onRequestLocation: () -> Unit,
     modifier: Modifier = Modifier,
     goldenBlueHours: GoldenBlueHourTimes? = null,
+    timeFormat: TimeFormat = TimeFormat.HOUR_12,
 ) {
-    val timeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
     Surface(
         modifier = modifier
@@ -210,8 +217,9 @@ fun SunMoonInfoCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = sunTimes.sunriseMillis?.let { timeFormatter.format(Date(it)) }
-                                    ?: stringResource(R.string.polar_time_unavailable),
+                                text = sunTimes.sunriseMillis?.let {
+                                    Formatters.formatClockTime(it, timeFormat)
+                                } ?: stringResource(R.string.polar_time_unavailable),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.testTag("sunrise_time_text"),
@@ -224,8 +232,9 @@ fun SunMoonInfoCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = sunTimes.sunsetMillis?.let { timeFormatter.format(Date(it)) }
-                                    ?: stringResource(R.string.polar_time_unavailable),
+                                text = sunTimes.sunsetMillis?.let {
+                                    Formatters.formatClockTime(it, timeFormat)
+                                } ?: stringResource(R.string.polar_time_unavailable),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.testTag("sunset_time_text"),
@@ -290,7 +299,7 @@ fun SunMoonInfoCard(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     GoldenBlueHoursSection(
                         times = goldenBlueHours,
-                        timeFormatter = timeFormatter,
+                        timeFormat = timeFormat,
                     )
                 }
             } else {
@@ -353,12 +362,12 @@ fun SunMoonInfoCard(
 @Composable
 private fun GoldenBlueHoursSection(
     times: GoldenBlueHourTimes,
-    timeFormatter: SimpleDateFormat,
+    timeFormat: TimeFormat,
 ) {
     val polar = stringResource(R.string.polar_time_unavailable)
     fun formatWindow(startMs: Long?, endMs: Long?): String {
         if (startMs == null || endMs == null) return polar
-        return "${timeFormatter.format(Date(startMs))} – ${timeFormatter.format(Date(endMs))}"
+        return "${Formatters.formatClockTime(startMs, timeFormat)} – ${Formatters.formatClockTime(endMs, timeFormat)}"
     }
 
     val goldenMorning = formatWindow(times.morningGoldenStartMillis, times.morningGoldenEndMillis)
@@ -435,6 +444,7 @@ fun SensorStatusCard(
     locationStatus: LocationStatus,
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
+    interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
 ) {
     val overallStatus = combineCompassStatus(
         accuracy = compassAccuracy ?: SensorAccuracy.MEDIUM,
@@ -550,6 +560,7 @@ fun SensorStatusCard(
                     MagneticFieldChip(
                         fieldMagnitudeUt = fieldMagnitudeUt,
                         isDarkTheme = isDarkTheme,
+                        interferenceSensitivity = interferenceSensitivity,
                     )
                 }
             }
@@ -746,6 +757,7 @@ fun DeclinationModeCard(
     isDarkTheme: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
 ) {
     val declinationText = if (declinationDegrees != null) {
         stringResource(
@@ -829,6 +841,7 @@ fun DeclinationModeCard(
                 MagneticFieldChip(
                     fieldMagnitudeUt = fieldMagnitudeUt,
                     isDarkTheme = isDarkTheme,
+                    interferenceSensitivity = interferenceSensitivity,
                 )
             }
         }
@@ -839,8 +852,9 @@ fun DeclinationModeCard(
 private fun MagneticFieldChip(
     fieldMagnitudeUt: Float,
     isDarkTheme: Boolean,
+    interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
 ) {
-    val status = classifyMagneticFieldUt(fieldMagnitudeUt)
+    val status = classifyMagneticFieldUt(fieldMagnitudeUt, interferenceSensitivity)
     val (bgColor, fgColor) = when (status) {
         MagneticFieldStatus.GOOD -> semanticGoodColors(isDarkTheme)
         MagneticFieldStatus.INTERFERENCE -> semanticWarningColors(isDarkTheme)
@@ -872,6 +886,7 @@ fun GpsInfoCard(
     isDarkTheme: Boolean,
     onRequestLocation: () -> Unit,
     modifier: Modifier = Modifier,
+    privacyModeEnabled: Boolean = false,
     onCopyCoordinates: ((LocationStatus.Granted) -> Unit)? = null,
     onShareLocation: ((LocationStatus.Granted) -> Unit)? = null,
 ) {
@@ -895,6 +910,7 @@ fun GpsInfoCard(
                         altitudeUnit = altitudeUnit,
                         coordinateFormat = coordinateFormat,
                         isDarkTheme = isDarkTheme,
+                        privacyModeEnabled = privacyModeEnabled,
                         onCopyCoordinates = onCopyCoordinates,
                         onShareLocation = onShareLocation,
                     )
@@ -963,14 +979,25 @@ private fun GrantedLocationContent(
     altitudeUnit: AltitudeUnit,
     coordinateFormat: CoordinateFormat,
     isDarkTheme: Boolean,
+    privacyModeEnabled: Boolean,
     onCopyCoordinates: ((LocationStatus.Granted) -> Unit)?,
     onShareLocation: ((LocationStatus.Granted) -> Unit)?,
 ) {
-    val (latText, lonText) = Formatters.formatCoordinates(
-        latitude = location.latitude,
-        longitude = location.longitude,
-        format = coordinateFormat,
-    )
+    var isRevealed by remember { mutableStateOf(false) }
+    LaunchedEffect(privacyModeEnabled) {
+        isRevealed = false
+    }
+
+    val isMasked = privacyModeEnabled && !isRevealed
+    val (latText, lonText) = if (isMasked) {
+        Formatters.MASKED_COORDINATE_PLACEHOLDER to Formatters.MASKED_COORDINATE_PLACEHOLDER
+    } else {
+        Formatters.formatCoordinates(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            format = coordinateFormat,
+        )
+    }
     val altText = location.altitudeMeters?.let {
         Formatters.formatAltitude(it, altitudeUnit)
     } ?: stringResource(R.string.altitude_unavailable)
@@ -1009,7 +1036,19 @@ private fun GrantedLocationContent(
     Spacer(modifier = Modifier.height(16.dp))
 
     FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (privacyModeEnabled) {
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button) { isRevealed = !isRevealed }
+                        .padding(vertical = 4.dp)
+                } else {
+                    Modifier
+                }
+            ),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1028,6 +1067,38 @@ private fun GrantedLocationContent(
             value = altText,
             modifier = Modifier.testTag("gps_altitude_text"),
         )
+    }
+
+    if (privacyModeEnabled) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+            onClick = { isRevealed = !isRevealed },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("gps_privacy_reveal_button"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = if (isRevealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(
+                        if (isRevealed) R.string.privacy_tap_to_hide else R.string.privacy_tap_to_reveal,
+                    ),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 
     if (onCopyCoordinates != null || onShareLocation != null) {

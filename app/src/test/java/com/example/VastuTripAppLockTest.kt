@@ -68,7 +68,7 @@ class VastuTripAppLockTest {
     // ---- Trip Tracker Tests ----
 
     @Test
-    fun `trip ignores fixes with missing or poor accuracy over 30m`() {
+    fun `trip ignores fixes with missing or poor accuracy over default 25m`() {
         var state = TripTracker.start(TripState(), nowMs = 1_000L)
 
         // First good fix anchors trip
@@ -85,18 +85,18 @@ class VastuTripAppLockTest {
         )
         assertEquals(0.0, state.distanceMeters, 1e-6)
 
-        // > 30 m accuracy rejected
+        // > 25 m accuracy rejected by default
         state = TripTracker.onLocationUpdate(
             state,
-            TripFix(latitude = 28.6149, longitude = 77.2090, accuracyMeters = 30.5f, timestampMillis = 6_000L),
+            TripFix(latitude = 28.6149, longitude = 77.2090, accuracyMeters = 25.5f, timestampMillis = 6_000L),
         )
         assertEquals(0.0, state.distanceMeters, 1e-6)
-        assertEquals(30.5f, state.lastRejectedAccuracyMeters)
+        assertEquals(25.5f, state.lastRejectedAccuracyMeters)
 
-        // <= 30 m accuracy accepted (~111 m north)
+        // <= 25 m accuracy accepted (~111 m north)
         state = TripTracker.onLocationUpdate(
             state,
-            TripFix(latitude = 28.6149, longitude = 77.2090, accuracyMeters = 30f, speedMetersPerSecond = 5f, timestampMillis = 26_000L),
+            TripFix(latitude = 28.6149, longitude = 77.2090, accuracyMeters = 25f, speedMetersPerSecond = 5f, timestampMillis = 26_000L),
         )
         assertTrue(state.distanceMeters in 105.0..118.0)
         assertEquals(5f, state.currentSpeedMps, 0.001f)

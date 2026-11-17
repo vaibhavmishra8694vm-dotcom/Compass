@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -14,10 +15,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.core.location.LocationRequestCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,6 +47,7 @@ sealed interface LocationStatus {
         val accuracyMeters: Float?,
         val timestampMillis: Long,
         val speedMetersPerSecond: Float? = null,
+        val speedAccuracyMetersPerSecond: Float? = null,
     ) : LocationStatus
     data object Denied : LocationStatus
     data object Unavailable : LocationStatus
@@ -57,9 +63,15 @@ data class LocationController(
  * Reusable Compose hook (mirroring a location watcher) that monitors GPS updates offline
  * using [LocationManager] when foreground location permission is granted, and cleans up
  * location listeners automatically on unmount or lifecycle pause.
+ *
+ * When [isTripActive] is true, requests high-accuracy updates at 1,000 ms interval and 0 m minDistance.
  */
 @Composable
-fun rememberLocationState(): LocationController {
+fun rememberLocationState(
+    isTripActive: Boolean = false,
+    onLiveFix: ((LocationStatus.Granted) -> Unit)? = null,
+): LocationController {
+    val currentOnLiveFix by rememberUpdatedState(onLiveFix)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = remember(context) { context.applicationContext }
@@ -150,7 +162,7 @@ fun rememberLocationState(): LocationController {
 
     // Register offline LocationManager updates only after PermissionManager confirms Granted
     val isLocationPermitted = permissionState is PermissionState.Granted
-    DisposableEffect(isLocationPermitted, appContext) {
+    DisposableEffect(isLocationPermitted, isTripActive, appContext) {
         if (!isLocationPermitted || !PermissionManager.isAnyLocationGranted(appContext)) {
             onDispose { }
         } else {
@@ -183,27 +195,32 @@ fun rememberLocationState(): LocationController {
                         status = grantedFix
                     }
 
-                    fun createProviderListener(): LocationListener = object : LocationListener {
+                    val intervalMs = if (isTripActive) TRIP_LOCATION_INTERVAL_MS else DEFAULT_MIN_TIME_MS
+                    val minDistanceM = if (isTripActive) TRIP_LOCATION_MIN_DISTANCE_M else DEFAULT_MIN_DISTANCE_M
+                    val locationRequest = LocationRequestCompat.Builder(intervalMs)
+                        .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+                        .setMinUpdateIntervalMillis(intervalMs)
+                        .setMinUpdateDistanceMeters(minDistanceM)
+                        .build()
+
+                    fun createProviderListener(): LocationListenerCompat = object : LocationListenerCompat {
                         override fun onLocationChanged(location: Location) {
                             location.toGrantedStatusOrNull()?.let { grantedFix ->
                                 status = grantedFix
+                                currentOnLiveFix?.invoke(grantedFix)
                             }
                         }
 
                         override fun onLocationChanged(locations: MutableList<Location>) {
-                            locations.lastOrNull()?.toGrantedStatusOrNull()?.let { grantedFix ->
-                                status = grantedFix
+                            locations.forEach { loc ->
+                                loc.toGrantedStatusOrNull()?.let { grantedFix ->
+                                    status = grantedFix
+                                    currentOnLiveFix?.invoke(grantedFix)
+                                }
                             }
                         }
 
                         override fun onProviderEnabled(provider: String) = Unit
-
-                        @Deprecated("Deprecated in Java")
-                        override fun onStatusChanged(
-                            provider: String?,
-                            providerStatus: Int,
-                            extras: android.os.Bundle?,
-                        ) = Unit
 
                         override fun onProviderDisabled(provider: String) {
                             val anyStillEnabled = permissionManager.canTriggerGpsLocationHardware() ||
@@ -216,15 +233,15 @@ fun rememberLocationState(): LocationController {
 
                     // Register distinct LocationListener instances per provider so the same
                     // listener instance is never registered twice.
-                    val registeredListeners = mutableListOf<LocationListener>()
+                    val registeredListeners = mutableListOf<LocationListenerCompat>()
 
                     if (gpsEnabled && fineGranted) {
                         val gpsListener = createProviderListener()
                         try {
-                            locationManager.requestLocationUpdates(
+                            LocationManagerCompat.requestLocationUpdates(
+                                locationManager,
                                 LocationManager.GPS_PROVIDER,
-                                MIN_TIME_MS,
-                                MIN_DISTANCE_M,
+                                locationRequest,
                                 gpsListener,
                                 Looper.getMainLooper(),
                             )
@@ -232,17 +249,28 @@ fun rememberLocationState(): LocationController {
                         } catch (sec: SecurityException) {
                             AppErrorReporter.recordError("LocationGpsPerm", sec)
                         } catch (err: Throwable) {
-                            AppErrorReporter.recordError("LocationGpsReg", err)
+                            try {
+                                locationManager.requestLocationUpdates(
+                                    LocationManager.GPS_PROVIDER,
+                                    intervalMs,
+                                    minDistanceM,
+                                    gpsListener as LocationListener,
+                                    Looper.getMainLooper(),
+                                )
+                                registeredListeners.add(gpsListener)
+                            } catch (inner: Throwable) {
+                                AppErrorReporter.recordError("LocationGpsReg", inner)
+                            }
                         }
                     }
 
                     if (networkEnabled && (fineGranted || coarseGranted)) {
                         val networkListener = createProviderListener()
                         try {
-                            locationManager.requestLocationUpdates(
+                            LocationManagerCompat.requestLocationUpdates(
+                                locationManager,
                                 LocationManager.NETWORK_PROVIDER,
-                                MIN_TIME_MS,
-                                MIN_DISTANCE_M,
+                                locationRequest,
                                 networkListener,
                                 Looper.getMainLooper(),
                             )
@@ -250,7 +278,18 @@ fun rememberLocationState(): LocationController {
                         } catch (sec: SecurityException) {
                             AppErrorReporter.recordError("LocationNetPerm", sec)
                         } catch (err: Throwable) {
-                            AppErrorReporter.recordError("LocationNetReg", err)
+                            try {
+                                locationManager.requestLocationUpdates(
+                                    LocationManager.NETWORK_PROVIDER,
+                                    intervalMs,
+                                    minDistanceM,
+                                    networkListener as LocationListener,
+                                    Looper.getMainLooper(),
+                                )
+                                registeredListeners.add(networkListener)
+                            } catch (inner: Throwable) {
+                                AppErrorReporter.recordError("LocationNetReg", inner)
+                            }
                         }
                     }
 
@@ -261,7 +300,7 @@ fun rememberLocationState(): LocationController {
                     onDispose {
                         registeredListeners.forEach { listener ->
                             try {
-                                locationManager.removeUpdates(listener)
+                                LocationManagerCompat.removeUpdates(locationManager, listener)
                             } catch (err: Throwable) {
                                 AppErrorReporter.recordError("LocationUnregister", err)
                             }
@@ -364,6 +403,16 @@ private fun Location.toGrantedStatusOrNull(): LocationStatus.Granted? {
     val alt = if (hasAltitude() && altitude.isFinite()) altitude else null
     val acc = if (hasAccuracy() && accuracy.isFinite()) accuracy else null
     val spd = if (hasSpeed() && speed.isFinite()) speed else null
+    val spdAcc = if (
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        hasSpeedAccuracy() &&
+        speedAccuracyMetersPerSecond.isFinite() &&
+        speedAccuracyMetersPerSecond >= 0f
+    ) {
+        speedAccuracyMetersPerSecond
+    } else {
+        null
+    }
     return LocationStatus.Granted(
         latitude = lat,
         longitude = lon,
@@ -371,8 +420,11 @@ private fun Location.toGrantedStatusOrNull(): LocationStatus.Granted? {
         accuracyMeters = acc,
         timestampMillis = time,
         speedMetersPerSecond = spd,
+        speedAccuracyMetersPerSecond = spdAcc,
     )
 }
 
-private const val MIN_TIME_MS = 2_000L
-private const val MIN_DISTANCE_M = 2f
+const val TRIP_LOCATION_INTERVAL_MS = 1_000L
+const val TRIP_LOCATION_MIN_DISTANCE_M = 0f
+private const val DEFAULT_MIN_TIME_MS = 1_000L
+private const val DEFAULT_MIN_DISTANCE_M = 0f

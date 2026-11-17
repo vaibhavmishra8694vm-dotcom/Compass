@@ -5,16 +5,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AltitudeUnit
+import com.example.data.AppLockScope
+import com.example.data.AppLockTimeout
 import com.example.data.AppSettings
 import com.example.data.CoordinateFormat
+import com.example.data.CoordinatePrecision
 import com.example.data.DataStoreSettingsRepository
 import com.example.data.DistanceUnit
 import com.example.data.EncryptedFileWaypointRepository
+import com.example.data.HapticStrength
 import com.example.data.HeadingSmoothing
 import com.example.data.InMemoryWaypointRepository
+import com.example.data.InterferenceSensitivity
 import com.example.data.NorthMode
+import com.example.data.ScreenshotProtection
 import com.example.data.SettingsRepository
+import com.example.data.SpeedUnit
 import com.example.data.ThemePreference
+import com.example.data.TimeFormat
 import com.example.data.VerticalMode
 import com.example.data.Waypoint
 import com.example.data.WaypointRepository
@@ -24,7 +32,8 @@ import com.example.location.LocationStatus
 import com.example.sensors.SensorAccuracy
 import com.example.sensors.roundedDegrees
 import com.example.utils.AppErrorReporter
-import com.example.utils.AppLockPolicy
+import com.example.utils.AppLockManager
+import com.example.utils.AppLockSessionState
 import com.example.utils.DeclinationTracker
 import com.example.utils.DirectionUtils
 import com.example.utils.TripFix
@@ -37,6 +46,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -101,8 +111,21 @@ class CompassViewModel(
     private val _isSettingsInitialized = MutableStateFlow(false)
     val isSettingsInitialized: StateFlow<Boolean> = _isSettingsInitialized.asStateFlow()
 
-    private val _isAppLocked = MutableStateFlow(false)
-    val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
+    private val _lockSessionState = MutableStateFlow(AppLockSessionState())
+    val isAppLocked: StateFlow<Boolean> = _lockSessionState
+        .map { it.isLocked }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false,
+        )
+    val shouldAutoPromptLock: StateFlow<Boolean> = _lockSessionState
+        .map { AppLockManager.shouldAutoPrompt(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false,
+        )
 
     private val _declinationDegrees = MutableStateFlow<Float?>(null)
     val declinationDegrees: StateFlow<Float?> = _declinationDegrees.asStateFlow()
@@ -140,7 +163,6 @@ class CompassViewModel(
     private var suppressedUntilMs: Long = 0L
     private var sawLowAccuracyWhilePromptOpen: Boolean = false
     private var lastWidgetHeadingPersistMs: Long = 0L
-    private var backgroundedAtElapsedMs: Long? = null
     private var isBiometricPromptInFlight: Boolean = false
 
     init {
@@ -149,11 +171,9 @@ class CompassViewModel(
                 val wasInitialized = _isSettingsInitialized.value
                 if (!wasInitialized) {
                     _isSettingsInitialized.value = true
-                    if (AppLockPolicy.shouldLockOnColdStart(loaded.appLockEnabled)) {
-                        _isAppLocked.value = true
-                    }
+                    _lockSessionState.value = AppLockManager.onColdStart(loaded.appLockEnabled)
                 } else if (!loaded.appLockEnabled) {
-                    _isAppLocked.value = false
+                    _lockSessionState.value = AppLockManager.onAppLockDisabled()
                 }
             }
         }
@@ -190,12 +210,24 @@ class CompassViewModel(
         viewModelScope.launch { runCatching { settingsRepository.setDistanceUnit(unit) } }
     }
 
+    fun setSpeedUnit(unit: SpeedUnit) {
+        viewModelScope.launch { runCatching { settingsRepository.setSpeedUnit(unit) } }
+    }
+
     fun setAltitudeUnit(unit: AltitudeUnit) {
         viewModelScope.launch { runCatching { settingsRepository.setAltitudeUnit(unit) } }
     }
 
     fun setCoordinateFormat(format: CoordinateFormat) {
         viewModelScope.launch { runCatching { settingsRepository.setCoordinateFormat(format) } }
+    }
+
+    fun setTimeFormat(format: TimeFormat) {
+        viewModelScope.launch { runCatching { settingsRepository.setTimeFormat(format) } }
+    }
+
+    fun setHapticStrength(strength: HapticStrength) {
+        viewModelScope.launch { runCatching { settingsRepository.setHapticStrength(strength) } }
     }
 
     fun setHapticsEnabled(enabled: Boolean) {
@@ -206,6 +238,14 @@ class CompassViewModel(
         viewModelScope.launch { runCatching { settingsRepository.setKeepScreenOn(enabled) } }
     }
 
+    fun setKeepScreenOnDuringTrip(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setKeepScreenOnDuringTrip(enabled) } }
+    }
+
+    fun setTripMaxAccuracyMeters(meters: Float) {
+        viewModelScope.launch { runCatching { settingsRepository.setTripMaxAccuracyMeters(meters) } }
+    }
+
     fun setHeadingSmoothing(smoothing: HeadingSmoothing) {
         viewModelScope.launch { runCatching { settingsRepository.setHeadingSmoothing(smoothing) } }
     }
@@ -214,16 +254,73 @@ class CompassViewModel(
         viewModelScope.launch { runCatching { settingsRepository.setVerticalMode(mode) } }
     }
 
+    fun setQiblaToleranceDegrees(degrees: Int) {
+        viewModelScope.launch { runCatching { settingsRepository.setQiblaToleranceDegrees(degrees) } }
+    }
+
+    fun setMagneticInterferenceWarningEnabled(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setMagneticInterferenceWarningEnabled(enabled) } }
+    }
+
+    fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) {
+        viewModelScope.launch { runCatching { settingsRepository.setInterferenceSensitivity(sensitivity) } }
+    }
+
+    fun setShowSensorStatusCard(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowSensorStatusCard(visible) } }
+    }
+
+    fun setShowDeclinationCard(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowDeclinationCard(visible) } }
+    }
+
+    fun setShowGpsCard(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowGpsCard(visible) } }
+    }
+
+    fun setShowTripCard(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowTripCard(visible) } }
+    }
+
+    fun setShowQiblaMarker(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowQiblaMarker(visible) } }
+    }
+
+    fun setShowSunMoonMarkers(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowSunMoonMarkers(visible) } }
+    }
+
     fun setAppLockEnabled(enabled: Boolean) {
         if (!enabled) {
-            _isAppLocked.value = false
-            backgroundedAtElapsedMs = null
+            _lockSessionState.value = AppLockManager.onAppLockDisabled()
+        } else {
+            _lockSessionState.update { AppLockManager.onAppLockEnabledAlreadyAuthenticated(it) }
         }
         viewModelScope.launch { runCatching { settingsRepository.setAppLockEnabled(enabled) } }
     }
 
+    fun setAppLockTimeout(timeout: AppLockTimeout) {
+        viewModelScope.launch { runCatching { settingsRepository.setAppLockTimeout(timeout) } }
+    }
+
+    fun setAppLockScope(scope: AppLockScope) {
+        viewModelScope.launch { runCatching { settingsRepository.setAppLockScope(scope) } }
+    }
+
+    fun setScreenshotProtection(protection: ScreenshotProtection) {
+        viewModelScope.launch { runCatching { settingsRepository.setScreenshotProtection(protection) } }
+    }
+
     fun setHideInRecents(enabled: Boolean) {
         viewModelScope.launch { runCatching { settingsRepository.setHideInRecents(enabled) } }
+    }
+
+    fun setPrivacyModeEnabled(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setPrivacyModeEnabled(enabled) } }
+    }
+
+    fun setSharedCoordinatePrecision(precision: CoordinatePrecision) {
+        viewModelScope.launch { runCatching { settingsRepository.setSharedCoordinatePrecision(precision) } }
     }
 
     fun setShowShareLocationNotice(enabled: Boolean) {
@@ -231,9 +328,25 @@ class CompassViewModel(
     }
 
     fun resetSettingsToDefaults() {
-        _isAppLocked.value = false
-        backgroundedAtElapsedMs = null
+        _lockSessionState.value = AppLockManager.onAppLockDisabled()
         viewModelScope.launch { runCatching { settingsRepository.resetToDefaults() } }
+    }
+
+    fun eraseAllAppData() {
+        _selectedTargetId.value = null
+        _lockedBearingDegrees.value = null
+        _markedPlotDirection.value = null
+        _tripState.value = TripTracker.reset()
+        _declinationDegrees.value = null
+        _isQiblaEnabled.value = false
+        _isSunMoonEnabled.value = false
+        _isVastuEnabled.value = false
+        _selectedTab.value = CompassTab.COMPASS
+        _lockSessionState.value = AppLockManager.onAppLockDisabled()
+        viewModelScope.launch {
+            runCatching { waypointRepository.resetSavedPlaces() }
+            runCatching { settingsRepository.eraseAllAppData() }
+        }
     }
 
     fun completeOnboarding() {
@@ -278,18 +391,34 @@ class CompassViewModel(
         _tripState.value = TripTracker.reset()
     }
 
-    fun onAppBackgrounded(nowElapsedMs: Long) {
-        if (!isBiometricPromptInFlight && settings.value.appLockEnabled) {
-            backgroundedAtElapsedMs = nowElapsedMs
+    fun onTripTick(nowMs: Long = System.currentTimeMillis()) {
+        if (_tripState.value.isRunning) {
+            _tripState.update { TripTracker.onTick(it, nowMs) }
+        }
+    }
+
+    fun onAppBackgrounded(nowElapsedMs: Long, isChangingConfigurations: Boolean = false) {
+        _lockSessionState.update { state ->
+            AppLockManager.onBackgrounded(
+                state = state,
+                appLockEnabled = settings.value.appLockEnabled,
+                timeout = settings.value.appLockTimeout,
+                nowElapsedMs = nowElapsedMs,
+                isBiometricPromptInFlight = isBiometricPromptInFlight,
+                isChangingConfigurations = isChangingConfigurations,
+            )
         }
     }
 
     fun onAppForegrounded(nowElapsedMs: Long) {
-        if (isBiometricPromptInFlight) return
-        val bgAt = backgroundedAtElapsedMs
-        backgroundedAtElapsedMs = null
-        if (AppLockPolicy.shouldLockAfterBackground(settings.value.appLockEnabled, bgAt, nowElapsedMs)) {
-            _isAppLocked.value = true
+        _lockSessionState.update { state ->
+            AppLockManager.onForegrounded(
+                state = state,
+                appLockEnabled = settings.value.appLockEnabled,
+                timeout = settings.value.appLockTimeout,
+                nowElapsedMs = nowElapsedMs,
+                isBiometricPromptInFlight = isBiometricPromptInFlight,
+            )
         }
     }
 
@@ -297,9 +426,12 @@ class CompassViewModel(
         isBiometricPromptInFlight = active
     }
 
+    fun markLockPromptTriggered() {
+        _lockSessionState.update { AppLockManager.markPromptTriggered(it) }
+    }
+
     fun unlockApp() {
-        _isAppLocked.value = false
-        backgroundedAtElapsedMs = null
+        _lockSessionState.update { AppLockManager.onUnlocked(it) }
     }
 
     fun toggleBearingLock(currentHeadingDegrees: Float?) {
@@ -427,7 +559,7 @@ class CompassViewModel(
 
     /**
      * Updates cached offline magnetic declination whenever GPS provides coordinates,
-     * and feeds active in-memory Trip metrics with accuracy filtering (> 30 m ignored).
+     * and feeds active in-memory Trip metrics with accuracy filtering (default 25 m).
      */
     fun onLocationStatusChanged(status: LocationStatus) {
         if (status is LocationStatus.Granted) {
@@ -440,6 +572,7 @@ class CompassViewModel(
                 _declinationDegrees.value = computed
 
                 if (_tripState.value.isRunning) {
+                    val maxAcc = settings.value.tripMaxAccuracyMeters
                     _tripState.update { current ->
                         TripTracker.onLocationUpdate(
                             state = current,
@@ -448,8 +581,10 @@ class CompassViewModel(
                                 longitude = status.longitude,
                                 accuracyMeters = status.accuracyMeters,
                                 speedMetersPerSecond = status.speedMetersPerSecond,
+                                speedAccuracyMetersPerSecond = status.speedAccuracyMetersPerSecond,
                                 timestampMillis = status.timestampMillis,
                             ),
+                            maxAccuracyMeters = maxAcc,
                         )
                     }
                 }

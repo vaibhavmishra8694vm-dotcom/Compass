@@ -24,6 +24,9 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,8 +35,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -49,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DistanceUnit
+import com.example.data.SpeedUnit
 import com.example.location.LocationStatus
 import com.example.sensors.roundedDegrees
 import com.example.ui.PlotDirectionMark
@@ -66,6 +73,7 @@ import com.example.utils.TripState
 import com.example.utils.TripTracker
 import com.example.utils.VastuUtils
 import com.example.utils.VastuZone
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -296,8 +304,10 @@ private fun vastuZoneCopy(zone: VastuZone): VastuZoneCopy = when (zone) {
 }
 
 /**
- * In-memory Speed & Trip info card showing live speed (km/h or mph), distance traveled,
- * elapsed time, max speed, and Start / Pause / Reset controls.
+ * In-memory Speed & Trip info card showing live speed (km/h, mph, m/s, or knots),
+ * current GPS accuracy next to speed, "Waiting for GPS" until the first good fix,
+ * distance traveled, elapsed time, max speed, "Keep screen on during trip" toggle,
+ * and Start / Pause / Reset controls.
  */
 @Composable
 fun TripInfoCard(
@@ -309,12 +319,20 @@ fun TripInfoCard(
     onPauseTrip: () -> Unit,
     onResetTrip: () -> Unit,
     modifier: Modifier = Modifier,
+    speedUnit: SpeedUnit = if (distanceUnit == DistanceUnit.MILES) SpeedUnit.MPH else SpeedUnit.KMH,
+    keepScreenOnDuringTrip: Boolean = true,
+    tripMaxAccuracyMeters: Float = TripTracker.DEFAULT_MAX_ACCURACY_METERS,
+    onSelectSpeedUnit: (SpeedUnit) -> Unit = {},
+    onSetKeepScreenOnDuringTrip: (Boolean) -> Unit = {},
+    onTripTick: (Long) -> Unit = {},
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(tripState.isRunning) {
         if (tripState.isRunning) {
             while (true) {
-                nowMs = System.currentTimeMillis()
+                val tick = System.currentTimeMillis()
+                nowMs = tick
+                onTripTick(tick)
                 delay(1_000L)
             }
         } else {
@@ -322,9 +340,23 @@ fun TripInfoCard(
         }
     }
 
+    val grantedLocation = locationStatus as? LocationStatus.Granted
+    val currentAccuracyMeters = tripState.latestAccuracyMeters ?: grantedLocation?.accuracyMeters
+    val accuracyBadgeText = Formatters.formatAccuracyMeters(currentAccuracyMeters)
+    val hasGoodFixAvailable = tripState.hasReceivedGoodFix || (
+        !tripState.hasStarted &&
+            grantedLocation?.accuracyMeters != null &&
+            grantedLocation.accuracyMeters > 0f &&
+            grantedLocation.accuracyMeters <= tripMaxAccuracyMeters
+        )
+
     val elapsedMs = TripTracker.elapsedMillis(tripState, nowMs)
-    val speedText = Formatters.formatSpeed(tripState.currentSpeedMps, distanceUnit)
-    val maxSpeedText = Formatters.formatSpeed(tripState.maxSpeedMps, distanceUnit)
+    val speedText = if (!hasGoodFixAvailable) {
+        stringResource(R.string.trip_waiting_for_gps)
+    } else {
+        Formatters.formatSpeed(tripState.currentSpeedMps, speedUnit)
+    }
+    val maxSpeedText = Formatters.formatSpeed(tripState.maxSpeedMps, speedUnit)
     val distanceText = Formatters.formatWaypointDistance(tripState.distanceMeters, distanceUnit)
     val elapsedText = Formatters.formatElapsedTime(elapsedMs)
 
@@ -342,8 +374,8 @@ fun TripInfoCard(
     }
 
     val poorAccuracyVisible = tripState.isRunning && (
-        (locationStatus as? LocationStatus.Granted)?.accuracyMeters?.let {
-            it > TripTracker.MAX_ACCEPTED_ACCURACY_METERS
+        grantedLocation?.accuracyMeters?.let {
+            it > tripMaxAccuracyMeters
         } == true || tripState.lastRejectedAccuracyMeters != null
     )
 
@@ -399,13 +431,63 @@ fun TripInfoCard(
                 }
             }
 
+            // Speed unit selector pills (km/h, mph, m/s, knots)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("trip_speed_unit_selector"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val unitOptions = listOf(
+                    SpeedUnit.KMH to stringResource(R.string.trip_speed_unit_kmh),
+                    SpeedUnit.MPH to stringResource(R.string.trip_speed_unit_mph),
+                    SpeedUnit.MPS to stringResource(R.string.trip_speed_unit_mps),
+                    SpeedUnit.KNOTS to stringResource(R.string.trip_speed_unit_knots),
+                )
+                unitOptions.forEach { (unit, label) ->
+                    val isSelected = unit == speedUnit
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .clickable(role = Role.RadioButton) { onSelectSpeedUnit(unit) }
+                            .testTag("trip_speed_unit_${unit.name.lowercase()}"),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TripMetricCell(
+                TripSpeedMetricCell(
                     label = stringResource(R.string.trip_speed_label),
                     value = speedText,
+                    accuracyText = accuracyBadgeText,
+                    isAccuracyGood = currentAccuracyMeters != null && currentAccuracyMeters <= tripMaxAccuracyMeters,
+                    isDarkTheme = isDarkTheme,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("trip_speed_text"),
@@ -441,9 +523,13 @@ fun TripInfoCard(
 
             if (poorAccuracyVisible) {
                 Text(
-                    text = stringResource(R.string.trip_poor_accuracy_note),
+                    text = stringResource(
+                        R.string.trip_poor_accuracy_format,
+                        tripMaxAccuracyMeters.roundToInt(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = warnFg,
+                    modifier = Modifier.testTag("trip_poor_accuracy_text"),
                 )
             }
 
@@ -529,6 +615,122 @@ fun TripInfoCard(
                     )
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Keep screen on during trip toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Switch) {
+                        onSetKeepScreenOnDuringTrip(!keepScreenOnDuringTrip)
+                    }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ScreenLockPortrait,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.trip_keep_screen_on_label),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Switch(
+                    checked = keepScreenOnDuringTrip,
+                    onCheckedChange = onSetKeepScreenOnDuringTrip,
+                    modifier = Modifier.testTag("trip_keep_screen_on_switch"),
+                )
+            }
+
+            // Note that trip tracking works while the app is open
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("trip_app_open_note"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = stringResource(R.string.trip_while_app_open_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripSpeedMetricCell(
+    label: String,
+    value: String,
+    accuracyText: String?,
+    isAccuracyGood: Boolean,
+    isDarkTheme: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val (goodBg, goodFg) = semanticGoodColors(isDarkTheme)
+    val (warnBg, warnFg) = semanticWarningColors(isDarkTheme)
+    Surface(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (accuracyText != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isAccuracyGood) goodBg else warnBg,
+                        modifier = Modifier.testTag("trip_speed_accuracy_badge"),
+                    ) {
+                        Text(
+                            text = accuracyText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isAccuracyGood) goodFg else warnFg,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -577,6 +779,7 @@ fun ShareLocationNoticeBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onCancel,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(securePolicy = LocalSecureFlagPolicy.current),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = Modifier.testTag("share_location_notice_sheet"),

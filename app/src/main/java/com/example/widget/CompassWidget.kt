@@ -47,16 +47,16 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.MainActivity
 import com.example.R
+import com.example.data.AppSettings
 import com.example.data.DataStoreSettingsRepository
 import com.example.data.LastKnownHeading
+import com.example.data.TimeFormat
 import com.example.sensors.roundedDegrees
 import com.example.ui.theme.CompassDarkColorScheme
 import com.example.ui.theme.CompassLightColorScheme
 import com.example.utils.DirectionUtils
+import com.example.utils.Formatters
 import kotlinx.coroutines.flow.first
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private object CompassWidgetColorScheme {
@@ -75,15 +75,18 @@ class CompassWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = DataStoreSettingsRepository.getInstance(context)
         val initialHeading = repository.lastHeadingFlow.first()
+        val initialSettings = repository.settingsFlow.first()
 
         provideContent {
             val latestHeading by repository.lastHeadingFlow.collectAsState(initial = initialHeading)
+            val currentSettings by repository.settingsFlow.collectAsState(initial = initialSettings)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 GlanceTheme {
                     CompassWidgetContent(
                         context = context,
                         lastHeading = latestHeading,
+                        timeFormat = currentSettings.timeFormat,
                     )
                 }
             } else {
@@ -91,6 +94,7 @@ class CompassWidget : GlanceAppWidget() {
                     CompassWidgetContent(
                         context = context,
                         lastHeading = latestHeading,
+                        timeFormat = currentSettings.timeFormat,
                     )
                 }
             }
@@ -101,6 +105,7 @@ class CompassWidget : GlanceAppWidget() {
     private fun CompassWidgetContent(
         context: Context,
         lastHeading: LastKnownHeading,
+        timeFormat: TimeFormat,
     ) {
         val nowMs = System.currentTimeMillis()
         val heading = lastHeading.headingDegrees
@@ -119,6 +124,7 @@ class CompassWidget : GlanceAppWidget() {
             context = context,
             timestampMillis = if (isRecent) updatedAt else null,
             nowMillis = nowMs,
+            timeFormat = timeFormat,
         )
 
         val cornerModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -212,6 +218,7 @@ class CompassWidget : GlanceAppWidget() {
         context: Context,
         timestampMillis: Long?,
         nowMillis: Long,
+        timeFormat: TimeFormat,
     ): String {
         if (timestampMillis == null) {
             return context.getString(R.string.widget_open_app_prompt)
@@ -228,7 +235,7 @@ class CompassWidget : GlanceAppWidget() {
                 context.getString(R.string.widget_updated_hours_ago, hours)
             }
             else -> {
-                val formatted = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestampMillis))
+                val formatted = Formatters.formatClockTime(timestampMillis, timeFormat)
                 context.getString(R.string.widget_updated_at, formatted)
             }
         }

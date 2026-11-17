@@ -1,68 +1,57 @@
 package com.example.ui
 
 import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Adjust
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,45 +60,60 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
-import com.example.ui.components.canAuthenticateAppLock
-import kotlinx.coroutines.launch
 import com.example.data.AltitudeUnit
+import com.example.data.AppLockScope
+import com.example.data.AppLockTimeout
 import com.example.data.AppSettings
 import com.example.data.CoordinateFormat
+import com.example.data.CoordinatePrecision
 import com.example.data.DistanceUnit
+import com.example.data.HapticStrength
 import com.example.data.HeadingSmoothing
+import com.example.data.InterferenceSensitivity
 import com.example.data.NorthMode
+import com.example.data.ScreenshotProtection
+import com.example.data.SpeedUnit
 import com.example.data.ThemePreference
+import com.example.data.TimeFormat
 import com.example.data.VerticalMode
+import com.example.ui.components.ClickableSettingItem
+import com.example.ui.components.DestructiveConfirmationDialog
+import com.example.ui.components.NoScreenLockDialog
+import com.example.ui.components.RadioSelectionBottomSheet
+import com.example.ui.components.ResetSettingsBottomSheet
+import com.example.ui.components.SectionDivider
+import com.example.ui.components.SegmentedSettingItem
+import com.example.ui.components.SettingIconBadge
+import com.example.ui.components.SettingsSectionCard
+import com.example.ui.components.SwitchSettingItem
+import com.example.ui.components.canAuthenticateAppLock
+import com.example.ui.components.openSystemSecuritySettings
+import com.example.ui.components.promptBiometricUnlock
+import com.example.utils.findFragmentActivity
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private enum class ActiveChoiceSheet {
     THEME,
     SMOOTHING,
     VERTICAL_MODE,
+    TRIP_ACCURACY,
+    APP_LOCK_TIMEOUT,
+    SCREENSHOT_PROTECTION,
+    SHARED_PRECISION,
 }
 
-/**
- * Full Material 3 Settings screen inspired by Google Pay:
- * - Clean elevated white/slate section cards with 22dp rounded corners and no harsh borders
- * - Soft circular icon badges per row
- * - Rounded modal bottom sheets for option selection and reset confirmation
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -124,26 +128,87 @@ fun SettingsScreen(
     onSelectDistanceUnit: (DistanceUnit) -> Unit,
     onSelectAltitudeUnit: (AltitudeUnit) -> Unit,
     onSelectCoordinateFormat: (CoordinateFormat) -> Unit,
-    onSetHapticsEnabled: (Boolean) -> Unit,
+    onSetHapticsEnabled: (Boolean) -> Unit = {},
     onResetToDefaults: () -> Unit,
     modifier: Modifier = Modifier,
     onSetAppLockEnabled: (Boolean) -> Unit = {},
+    onSetAppLockTimeout: (AppLockTimeout) -> Unit = {},
+    onSetAppLockScope: (AppLockScope) -> Unit = {},
+    onSetScreenshotProtection: (ScreenshotProtection) -> Unit = {},
     onSetHideInRecents: (Boolean) -> Unit = {},
+    onSetPrivacyModeEnabled: (Boolean) -> Unit = {},
+    onSetSharedCoordinatePrecision: (CoordinatePrecision) -> Unit = {},
     onSetShowShareLocationNotice: (Boolean) -> Unit = {},
+    onSelectSpeedUnit: (SpeedUnit) -> Unit = {},
+    onSelectTimeFormat: (TimeFormat) -> Unit = {},
+    onSelectHapticStrength: (HapticStrength) -> Unit = {},
+    onSetKeepScreenOnDuringTrip: (Boolean) -> Unit = {},
+    onSetTripMaxAccuracyMeters: (Float) -> Unit = {},
+    onSetQiblaToleranceDegrees: (Int) -> Unit = {},
+    onSetMagneticInterferenceWarningEnabled: (Boolean) -> Unit = {},
+    onSelectInterferenceSensitivity: (InterferenceSensitivity) -> Unit = {},
+    onSetShowSensorStatusCard: (Boolean) -> Unit = {},
+    onSetShowDeclinationCard: (Boolean) -> Unit = {},
+    onSetShowGpsCard: (Boolean) -> Unit = {},
+    onSetShowTripCard: (Boolean) -> Unit = {},
+    onSetShowQiblaMarker: (Boolean) -> Unit = {},
+    onSetShowSunMoonMarkers: (Boolean) -> Unit = {},
+    onPromptActiveChanged: (Boolean) -> Unit = {},
+    onDeleteAllSavedPlaces: () -> Unit = {},
+    onEraseAllAppData: () -> Unit = {},
+    onCalibrateNow: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val fragmentActivity = remember(context) { context.findFragmentActivity() }
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val appLockUnavailableMessage = stringResource(R.string.settings_app_lock_unavailable)
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    var activeSheet by remember { mutableStateOf<ActiveChoiceSheet?>(null) }
-    var showResetConfirmation by remember { mutableStateOf(false) }
 
-    fun pulseIfEnabled() {
-        if (settings.hapticsEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    var activeSheet by remember { mutableStateOf<ActiveChoiceSheet?>(null) }
+    var showNoScreenLockDialog by remember { mutableStateOf(false) }
+    var showResetConfirmation by remember { mutableStateOf(false) }
+    var showDeleteAllPlacesDialog by remember { mutableStateOf(false) }
+    var showEraseAllDataDialog by remember { mutableStateOf(false) }
+
+    val authTitle = stringResource(R.string.app_lock_confirm_identity_title)
+    val authEnableSubtitle = stringResource(R.string.app_lock_confirm_enable_subtitle)
+    val authDisableSubtitle = stringResource(R.string.app_lock_confirm_disable_subtitle)
+    val authDeletePlacesSubtitle = stringResource(R.string.app_lock_confirm_delete_places_subtitle)
+    val authEraseDataSubtitle = stringResource(R.string.app_lock_confirm_erase_data_subtitle)
+    val authUnavailableMessage = stringResource(R.string.app_lock_error_unavailable)
+    val deletedPlacesMessage = stringResource(R.string.settings_delete_all_places_done)
+
+    fun pulseIfEnabled(overrideStrength: HapticStrength? = null) {
+        val strength = overrideStrength ?: settings.hapticStrength
+        when (strength) {
+            HapticStrength.OFF -> Unit
+            HapticStrength.LIGHT -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            HapticStrength.STRONG -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
+    }
+
+    fun authenticateThen(subtitle: String, action: () -> Unit) {
+        val activity = fragmentActivity
+        if (activity == null) {
+            coroutineScope.launch { snackbarHostState.showSnackbar(authUnavailableMessage) }
+            return
+        }
+        promptBiometricUnlock(
+            activity = activity,
+            title = authTitle,
+            subtitle = subtitle,
+            unavailableMessage = authUnavailableMessage,
+            onPromptActiveChanged = onPromptActiveChanged,
+            onSuccess = action,
+            onCancelled = {},
+            onUnavailable = {
+                coroutineScope.launch { snackbarHostState.showSnackbar(authUnavailableMessage) }
+            },
+            onError = { msg ->
+                coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+            },
+        )
     }
 
     Scaffold(
@@ -194,7 +259,178 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // 1. Appearance
+                // 1. Privacy & Security
+                item {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_privacy),
+                        isDarkTheme = isDarkTheme,
+                    ) {
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_app_lock_title),
+                            supporting = stringResource(R.string.settings_app_lock_subtitle),
+                            icon = Icons.Outlined.Lock,
+                            checked = settings.appLockEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled) {
+                                    if (!canAuthenticateAppLock(context)) {
+                                        showNoScreenLockDialog = true
+                                    } else {
+                                        authenticateThen(authEnableSubtitle) {
+                                            pulseIfEnabled()
+                                            onSetAppLockEnabled(true)
+                                        }
+                                    }
+                                } else {
+                                    if (!canAuthenticateAppLock(context)) {
+                                        pulseIfEnabled()
+                                        onSetAppLockEnabled(false)
+                                    } else {
+                                        authenticateThen(authDisableSubtitle) {
+                                            pulseIfEnabled()
+                                            onSetAppLockEnabled(false)
+                                        }
+                                    }
+                                }
+                            },
+                            testTag = "setting_app_lock_switch",
+                        )
+
+                        SectionDivider()
+
+                        val timeoutLabel = when (settings.appLockTimeout) {
+                            AppLockTimeout.IMMEDIATELY -> stringResource(R.string.app_lock_timeout_immediately)
+                            AppLockTimeout.SECONDS_30 -> stringResource(R.string.app_lock_timeout_30s)
+                            AppLockTimeout.MINUTE_1 -> stringResource(R.string.app_lock_timeout_1m)
+                            AppLockTimeout.MINUTES_5 -> stringResource(R.string.app_lock_timeout_5m)
+                        }
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_app_lock_timeout_title),
+                            supporting = timeoutLabel,
+                            icon = Icons.Outlined.Timer,
+                            onClick = { activeSheet = ActiveChoiceSheet.APP_LOCK_TIMEOUT },
+                            testTag = "setting_app_lock_timeout_item",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_app_lock_scope_title),
+                            icon = Icons.Outlined.Security,
+                            options = listOf(
+                                AppLockScope.ENTIRE_APP to stringResource(R.string.app_lock_scope_entire_app),
+                                AppLockScope.PLACES_AND_SHARING to stringResource(R.string.app_lock_scope_places_sharing),
+                            ),
+                            selected = settings.appLockScope,
+                            onSelect = { scope ->
+                                if (scope != settings.appLockScope) {
+                                    pulseIfEnabled()
+                                    onSetAppLockScope(scope)
+                                }
+                            },
+                            testTagPrefix = "setting_app_lock_scope",
+                        )
+
+                        SectionDivider()
+
+                        val protectionLabel = when (settings.screenshotProtection) {
+                            ScreenshotProtection.OFF -> stringResource(R.string.screenshot_protection_off)
+                            ScreenshotProtection.SENSITIVE_ONLY -> stringResource(R.string.screenshot_protection_sensitive)
+                            ScreenshotProtection.ENTIRE_APP -> stringResource(R.string.screenshot_protection_entire_app)
+                        }
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_screenshot_protection_title),
+                            supporting = "$protectionLabel • ${stringResource(R.string.settings_screenshot_protection_description)}",
+                            icon = Icons.Outlined.VisibilityOff,
+                            onClick = { activeSheet = ActiveChoiceSheet.SCREENSHOT_PROTECTION },
+                            testTag = "setting_screenshot_protection_item",
+                            highlighted = settings.screenshotProtection != ScreenshotProtection.OFF,
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_privacy_mode_title),
+                            supporting = stringResource(R.string.settings_privacy_mode_subtitle),
+                            icon = Icons.Outlined.PrivacyTip,
+                            checked = settings.privacyModeEnabled,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetPrivacyModeEnabled(enabled)
+                            },
+                            testTag = "setting_privacy_mode_switch",
+                        )
+
+                        SectionDivider()
+
+                        val precisionLabel = when (settings.sharedCoordinatePrecision) {
+                            CoordinatePrecision.EXACT -> stringResource(R.string.precision_exact)
+                            CoordinatePrecision.APPROX_11M -> stringResource(R.string.precision_11m)
+                            CoordinatePrecision.APPROX_110M -> stringResource(R.string.precision_110m)
+                            CoordinatePrecision.APPROX_1KM -> stringResource(R.string.precision_1km)
+                        }
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_shared_precision_title),
+                            supporting = precisionLabel,
+                            icon = Icons.Outlined.LocationOn,
+                            onClick = { activeSheet = ActiveChoiceSheet.SHARED_PRECISION },
+                            testTag = "setting_shared_precision_item",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_share_notice_title),
+                            supporting = stringResource(R.string.settings_share_notice_subtitle),
+                            icon = Icons.Outlined.PrivacyTip,
+                            checked = settings.showShareLocationNotice,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetShowShareLocationNotice(enabled)
+                            },
+                            testTag = "setting_share_notice_switch",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_delete_all_places_title),
+                            supporting = stringResource(R.string.settings_delete_all_places_subtitle),
+                            icon = Icons.Outlined.DeleteSweep,
+                            onClick = {
+                                if (settings.appLockEnabled && canAuthenticateAppLock(context)) {
+                                    authenticateThen(authDeletePlacesSubtitle) {
+                                        showDeleteAllPlacesDialog = true
+                                    }
+                                } else {
+                                    showDeleteAllPlacesDialog = true
+                                }
+                            },
+                            testTag = "setting_delete_all_places_item",
+                            destructive = true,
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_erase_all_data_title),
+                            supporting = stringResource(R.string.settings_erase_all_data_subtitle),
+                            icon = Icons.Outlined.DeleteForever,
+                            onClick = {
+                                if (settings.appLockEnabled && canAuthenticateAppLock(context)) {
+                                    authenticateThen(authEraseDataSubtitle) {
+                                        showEraseAllDataDialog = true
+                                    }
+                                } else {
+                                    showEraseAllDataDialog = true
+                                }
+                            },
+                            testTag = "setting_erase_all_data_item",
+                            destructive = true,
+                        )
+                    }
+                }
+
+                // 2. Appearance
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_appearance),
@@ -230,7 +466,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 2. Compass
+                // 3. Compass
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_compass),
@@ -285,6 +521,164 @@ fun SettingsScreen(
 
                         SectionDivider()
 
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_qibla_tolerance_title),
+                            icon = Icons.Outlined.Mosque,
+                            options = listOf(
+                                1 to stringResource(R.string.qibla_tolerance_format, 1),
+                                3 to stringResource(R.string.qibla_tolerance_format, 3),
+                                5 to stringResource(R.string.qibla_tolerance_format, 5),
+                            ),
+                            selected = settings.qiblaToleranceDegrees,
+                            onSelect = { deg ->
+                                if (deg != settings.qiblaToleranceDegrees) {
+                                    pulseIfEnabled()
+                                    onSetQiblaToleranceDegrees(deg)
+                                }
+                            },
+                            testTagPrefix = "setting_qibla_tolerance",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_interference_warning_title),
+                            supporting = stringResource(R.string.settings_interference_warning_subtitle),
+                            icon = Icons.Outlined.WarningAmber,
+                            checked = settings.magneticInterferenceWarningEnabled,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetMagneticInterferenceWarningEnabled(enabled)
+                            },
+                            testTag = "setting_interference_warning_switch",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_interference_sensitivity_title),
+                            icon = Icons.Outlined.Sensors,
+                            options = listOf(
+                                InterferenceSensitivity.LOW to stringResource(R.string.sensitivity_low),
+                                InterferenceSensitivity.NORMAL to stringResource(R.string.sensitivity_normal),
+                                InterferenceSensitivity.HIGH to stringResource(R.string.sensitivity_high),
+                            ),
+                            selected = settings.interferenceSensitivity,
+                            onSelect = { sensitivity ->
+                                if (sensitivity != settings.interferenceSensitivity) {
+                                    pulseIfEnabled()
+                                    onSelectInterferenceSensitivity(sensitivity)
+                                }
+                            },
+                            testTagPrefix = "setting_interference_sensitivity",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_haptic_strength_title),
+                            icon = Icons.Outlined.Vibration,
+                            options = listOf(
+                                HapticStrength.OFF to stringResource(R.string.haptic_strength_off),
+                                HapticStrength.LIGHT to stringResource(R.string.haptic_strength_light),
+                                HapticStrength.STRONG to stringResource(R.string.haptic_strength_strong),
+                            ),
+                            selected = settings.hapticStrength,
+                            onSelect = { strength ->
+                                if (strength != settings.hapticStrength) {
+                                    pulseIfEnabled(strength)
+                                    onSelectHapticStrength(strength)
+                                }
+                            },
+                            testTagPrefix = "setting_haptic_strength",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_sensor_card_title),
+                            supporting = stringResource(R.string.settings_show_sensor_card_subtitle),
+                            icon = Icons.Outlined.Sensors,
+                            checked = settings.showSensorStatusCard,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowSensorStatusCard(visible)
+                            },
+                            testTag = "setting_show_sensor_card_switch",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_declination_card_title),
+                            supporting = stringResource(R.string.settings_show_declination_card_subtitle),
+                            icon = Icons.Outlined.Explore,
+                            checked = settings.showDeclinationCard,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowDeclinationCard(visible)
+                            },
+                            testTag = "setting_show_declination_card_switch",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_gps_card_title),
+                            supporting = stringResource(R.string.settings_show_gps_card_subtitle),
+                            icon = Icons.Outlined.LocationOn,
+                            checked = settings.showGpsCard,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowGpsCard(visible)
+                            },
+                            testTag = "setting_show_gps_card_switch",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_trip_card_title),
+                            supporting = stringResource(R.string.settings_show_trip_card_subtitle),
+                            icon = Icons.Outlined.Route,
+                            checked = settings.showTripCard,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowTripCard(visible)
+                            },
+                            testTag = "setting_show_trip_card_switch",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_qibla_marker_title),
+                            supporting = stringResource(R.string.settings_show_qibla_marker_subtitle),
+                            icon = Icons.Outlined.Mosque,
+                            checked = settings.showQiblaMarker,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowQiblaMarker(visible)
+                            },
+                            testTag = "setting_show_qibla_marker_switch",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_sun_moon_markers_title),
+                            supporting = stringResource(R.string.settings_show_sun_moon_markers_subtitle),
+                            icon = Icons.Outlined.WbSunny,
+                            checked = settings.showSunMoonMarkers,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowSunMoonMarkers(visible)
+                            },
+                            testTag = "setting_show_sun_moon_markers_switch",
+                        )
+
+                        SectionDivider()
+
                         SwitchSettingItem(
                             headline = stringResource(R.string.settings_keep_screen_on_title),
                             supporting = stringResource(R.string.settings_keep_screen_on_subtitle),
@@ -296,10 +690,24 @@ fun SettingsScreen(
                             },
                             testTag = "setting_keep_screen_on_switch",
                         )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_calibrate_now_title),
+                            supporting = stringResource(R.string.settings_calibrate_now_subtitle),
+                            icon = Icons.Outlined.Adjust,
+                            onClick = {
+                                pulseIfEnabled()
+                                onCalibrateNow()
+                            },
+                            testTag = "setting_calibrate_now_item",
+                            highlighted = true,
+                        )
                     }
                 }
 
-                // 3. Units
+                // 4. Units
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_units),
@@ -349,6 +757,7 @@ fun SettingsScreen(
                             options = listOf(
                                 CoordinateFormat.DECIMAL to stringResource(R.string.coord_decimal),
                                 CoordinateFormat.DMS to stringResource(R.string.coord_dms),
+                                CoordinateFormat.DDM to stringResource(R.string.coord_ddm),
                             ),
                             selected = settings.coordinateFormat,
                             onSelect = { format ->
@@ -359,81 +768,78 @@ fun SettingsScreen(
                             },
                             testTagPrefix = "setting_coord",
                         )
-                    }
-                }
 
-                // 4. Privacy
-                item {
-                    SettingsSectionCard(
-                        title = stringResource(R.string.settings_section_privacy),
-                        isDarkTheme = isDarkTheme,
-                    ) {
-                        SwitchSettingItem(
-                            headline = stringResource(R.string.settings_app_lock_title),
-                            supporting = stringResource(R.string.settings_app_lock_subtitle),
-                            icon = Icons.Outlined.Lock,
-                            checked = settings.appLockEnabled,
-                            onCheckedChange = { enabled ->
-                                if (enabled && !canAuthenticateAppLock(context)) {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(appLockUnavailableMessage)
-                                    }
-                                } else {
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_time_format_title),
+                            icon = Icons.Outlined.Schedule,
+                            options = listOf(
+                                TimeFormat.HOUR_12 to stringResource(R.string.time_format_12h),
+                                TimeFormat.HOUR_24 to stringResource(R.string.time_format_24h),
+                            ),
+                            selected = settings.timeFormat,
+                            onSelect = { format ->
+                                if (format != settings.timeFormat) {
                                     pulseIfEnabled()
-                                    onSetAppLockEnabled(enabled)
+                                    onSelectTimeFormat(format)
                                 }
                             },
-                            testTag = "setting_app_lock_switch",
+                            testTagPrefix = "setting_time_format",
                         )
 
                         SectionDivider()
 
-                        SwitchSettingItem(
-                            headline = stringResource(R.string.settings_hide_recents_title),
-                            supporting = stringResource(R.string.settings_hide_recents_subtitle),
-                            icon = Icons.Outlined.VisibilityOff,
-                            checked = settings.hideInRecents,
-                            onCheckedChange = { enabled ->
-                                pulseIfEnabled()
-                                onSetHideInRecents(enabled)
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_speed_unit_title),
+                            icon = Icons.Outlined.Speed,
+                            options = listOf(
+                                SpeedUnit.KMH to stringResource(R.string.unit_speed_kmh),
+                                SpeedUnit.MPH to stringResource(R.string.unit_speed_mph),
+                                SpeedUnit.MPS to stringResource(R.string.unit_speed_mps),
+                                SpeedUnit.KNOTS to stringResource(R.string.unit_speed_knots),
+                            ),
+                            selected = settings.speedUnit,
+                            onSelect = { unit ->
+                                if (unit != settings.speedUnit) {
+                                    pulseIfEnabled()
+                                    onSelectSpeedUnit(unit)
+                                }
                             },
-                            testTag = "setting_hide_recents_switch",
-                        )
-
-                        SectionDivider()
-
-                        SwitchSettingItem(
-                            headline = stringResource(R.string.settings_share_notice_title),
-                            supporting = stringResource(R.string.settings_share_notice_subtitle),
-                            icon = Icons.Outlined.PrivacyTip,
-                            checked = settings.showShareLocationNotice,
-                            onCheckedChange = { enabled ->
-                                pulseIfEnabled()
-                                onSetShowShareLocationNotice(enabled)
-                            },
-                            testTag = "setting_share_notice_switch",
+                            testTagPrefix = "setting_speed",
                         )
                     }
                 }
 
-                // 5. Feedback
+                // 5. Trip
                 item {
                     SettingsSectionCard(
-                        title = stringResource(R.string.settings_section_feedback),
+                        title = stringResource(R.string.settings_section_trip),
                         isDarkTheme = isDarkTheme,
                     ) {
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_trip_accuracy_title),
+                            supporting = stringResource(
+                                R.string.settings_trip_accuracy_value,
+                                settings.tripMaxAccuracyMeters.roundToInt(),
+                            ),
+                            icon = Icons.Outlined.Tune,
+                            onClick = { activeSheet = ActiveChoiceSheet.TRIP_ACCURACY },
+                            testTag = "setting_trip_accuracy_item",
+                        )
+
+                        SectionDivider()
+
                         SwitchSettingItem(
-                            headline = stringResource(R.string.settings_haptics_title),
-                            supporting = stringResource(R.string.settings_haptics_subtitle),
-                            icon = Icons.Outlined.Vibration,
-                            checked = settings.hapticsEnabled,
+                            headline = stringResource(R.string.settings_keep_screen_on_trip_title),
+                            supporting = stringResource(R.string.settings_keep_screen_on_trip_subtitle),
+                            icon = Icons.Outlined.ScreenLockPortrait,
+                            checked = settings.keepScreenOnDuringTrip,
                             onCheckedChange = { enabled ->
-                                if (enabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                onSetHapticsEnabled(enabled)
+                                pulseIfEnabled()
+                                onSetKeepScreenOnDuringTrip(enabled)
                             },
-                            testTag = "setting_haptics_switch",
+                            testTag = "setting_keep_screen_on_trip_switch",
                         )
                     }
                 }
@@ -488,41 +894,13 @@ fun SettingsScreen(
 
                         SectionDivider()
 
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    text = stringResource(R.string.settings_reset_title),
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            },
-                            supportingContent = {
-                                Text(text = stringResource(R.string.settings_reset_subtitle))
-                            },
-                            leadingContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.errorContainer),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.RestartAlt,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .clickable(role = Role.Button) {
-                                    showResetConfirmation = true
-                                }
-                                .testTag("setting_reset_defaults_item"),
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_reset_title),
+                            supporting = stringResource(R.string.settings_reset_subtitle),
+                            icon = Icons.Outlined.RestartAlt,
+                            onClick = { showResetConfirmation = true },
+                            testTag = "setting_reset_defaults_item",
+                            destructive = true,
                         )
                     }
                 }
@@ -585,7 +963,92 @@ fun SettingsScreen(
             )
         }
 
+        ActiveChoiceSheet.TRIP_ACCURACY -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_trip_accuracy_title),
+                options = listOf(
+                    15f to stringResource(R.string.settings_trip_accuracy_15m),
+                    25f to stringResource(R.string.settings_trip_accuracy_25m),
+                    40f to stringResource(R.string.settings_trip_accuracy_40m),
+                ),
+                selected = settings.tripMaxAccuracyMeters,
+                onSelect = { maxAccuracy ->
+                    pulseIfEnabled()
+                    onSetTripMaxAccuracyMeters(maxAccuracy)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.APP_LOCK_TIMEOUT -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_app_lock_timeout_title),
+                options = listOf(
+                    AppLockTimeout.IMMEDIATELY to stringResource(R.string.app_lock_timeout_immediately),
+                    AppLockTimeout.SECONDS_30 to stringResource(R.string.app_lock_timeout_30s),
+                    AppLockTimeout.MINUTE_1 to stringResource(R.string.app_lock_timeout_1m),
+                    AppLockTimeout.MINUTES_5 to stringResource(R.string.app_lock_timeout_5m),
+                ),
+                selected = settings.appLockTimeout,
+                onSelect = { timeout ->
+                    pulseIfEnabled()
+                    onSetAppLockTimeout(timeout)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.SCREENSHOT_PROTECTION -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_screenshot_protection_title),
+                description = stringResource(R.string.settings_screenshot_protection_description),
+                options = listOf(
+                    ScreenshotProtection.OFF to stringResource(R.string.screenshot_protection_off),
+                    ScreenshotProtection.SENSITIVE_ONLY to stringResource(R.string.screenshot_protection_sensitive),
+                    ScreenshotProtection.ENTIRE_APP to stringResource(R.string.screenshot_protection_entire_app),
+                ),
+                selected = settings.screenshotProtection,
+                onSelect = { protection ->
+                    pulseIfEnabled()
+                    onSetScreenshotProtection(protection)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.SHARED_PRECISION -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_shared_precision_title),
+                options = listOf(
+                    CoordinatePrecision.EXACT to stringResource(R.string.precision_exact),
+                    CoordinatePrecision.APPROX_11M to stringResource(R.string.precision_11m),
+                    CoordinatePrecision.APPROX_110M to stringResource(R.string.precision_110m),
+                    CoordinatePrecision.APPROX_1KM to stringResource(R.string.precision_1km),
+                ),
+                selected = settings.sharedCoordinatePrecision,
+                onSelect = { precision ->
+                    pulseIfEnabled()
+                    onSetSharedCoordinatePrecision(precision)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
         null -> Unit
+    }
+
+    if (showNoScreenLockDialog) {
+        NoScreenLockDialog(
+            onOpenSecuritySettings = {
+                showNoScreenLockDialog = false
+                openSystemSecuritySettings(context)
+            },
+            onDismiss = { showNoScreenLockDialog = false },
+        )
     }
 
     if (showResetConfirmation) {
@@ -598,340 +1061,36 @@ fun SettingsScreen(
             onDismiss = { showResetConfirmation = false },
         )
     }
-}
 
-@Composable
-private fun SettingsSectionCard(
-    title: String,
-    isDarkTheme: Boolean,
-    content: @Composable () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = if (isDarkTheme) 0.dp else 2.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingIconBadge(
-    icon: ImageVector,
-    highlighted: Boolean = false,
-) {
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(
-                if (highlighted) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (highlighted) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+    if (showDeleteAllPlacesDialog) {
+        DestructiveConfirmationDialog(
+            title = stringResource(R.string.settings_delete_all_places_dialog_title),
+            message = stringResource(R.string.settings_delete_all_places_dialog_message),
+            confirmLabel = stringResource(R.string.settings_delete_all_places_confirm),
+            confirmTag = "confirm_delete_all_places_button",
+            onConfirm = {
+                pulseIfEnabled()
+                onDeleteAllSavedPlaces()
+                showDeleteAllPlacesDialog = false
+                coroutineScope.launch { snackbarHostState.showSnackbar(deletedPlacesMessage) }
             },
-            modifier = Modifier.size(20.dp),
+            onDismiss = { showDeleteAllPlacesDialog = false },
         )
     }
-}
 
-@Composable
-private fun SectionDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 18.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-    )
-}
-
-@Composable
-private fun ClickableSettingItem(
-    headline: String,
-    supporting: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    ListItem(
-        headlineContent = {
-            Text(text = headline, fontWeight = FontWeight.Medium)
-        },
-        supportingContent = {
-            Text(text = supporting)
-        },
-        leadingContent = {
-            SettingIconBadge(icon = icon)
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag(testTag),
-    )
-}
-
-@Composable
-private fun SwitchSettingItem(
-    headline: String,
-    supporting: String,
-    icon: ImageVector,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String,
-) {
-    ListItem(
-        headlineContent = {
-            Text(text = headline, fontWeight = FontWeight.Medium)
-        },
-        supportingContent = {
-            Text(text = supporting)
-        },
-        leadingContent = {
-            SettingIconBadge(icon = icon, highlighted = checked)
-        },
-        trailingContent = {
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier.testTag(testTag),
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) },
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> SegmentedSettingItem(
-    headline: String,
-    icon: ImageVector,
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    testTagPrefix: String,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SettingIconBadge(icon = icon)
-            Text(
-                text = headline,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, (value, label) ->
-                SegmentedButton(
-                    selected = value == selected,
-                    onClick = { onSelect(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        activeBorderColor = Color.Transparent,
-                        inactiveBorderColor = Color.Transparent,
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("${testTagPrefix}_$index"),
-                ) {
-                    Text(
-                        text = label,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> RadioSelectionBottomSheet(
-    title: String,
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    options.forEachIndexed { index, (value, label) ->
-                        val isSelected = value == selected
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .clickable(role = Role.RadioButton) { onSelect(value) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = null,
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                        }
-                        if (index < options.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            )
-                        }
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize(),
-                shape = CircleShape,
-            ) {
-                Text(text = stringResource(R.string.dialog_cancel))
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ResetSettingsBottomSheet(
-    onConfirmReset: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_reset_dialog_title),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(R.string.settings_reset_dialog_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-                onClick = onConfirmReset,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("confirm_reset_button"),
-            ) {
-                Text(text = stringResource(R.string.settings_reset_confirm))
-            }
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("cancel_reset_button"),
-            ) {
-                Text(text = stringResource(R.string.dialog_cancel))
-            }
-        }
+    if (showEraseAllDataDialog) {
+        DestructiveConfirmationDialog(
+            title = stringResource(R.string.settings_erase_all_data_dialog_title),
+            message = stringResource(R.string.settings_erase_all_data_dialog_message),
+            confirmLabel = stringResource(R.string.settings_erase_all_data_confirm),
+            confirmTag = "confirm_erase_all_data_button",
+            onConfirm = {
+                pulseIfEnabled()
+                showEraseAllDataDialog = false
+                onEraseAllAppData()
+                onNavigateBack()
+            },
+            onDismiss = { showEraseAllDataDialog = false },
+        )
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HeadingSmoothing
+import com.example.data.InterferenceSensitivity
 import com.example.data.VerticalMode
 import com.example.utils.AppErrorReporter
 import com.example.utils.DirectionUtils
@@ -46,7 +47,7 @@ enum class SensorAccuracy {
 
 /**
  * Classification of the measured ambient magnetic field strength in microtesla (uT).
- * Normal Earth magnetic field typically ranges between 25 uT and 65 uT.
+ * Normal Earth magnetic field typically ranges between 25 uT and 65 uT at Normal sensitivity.
  */
 enum class MagneticFieldStatus {
     GOOD,
@@ -81,29 +82,47 @@ fun computeFieldMagnitudeUt(x: Float, y: Float, z: Float): Float =
     sqrt(x * x + y * y + z * z)
 
 /**
- * Pure classifier for magnetic field strength: 25..65 uT is Good; outside is Interference.
+ * Pure classifier for magnetic field strength: within [sensitivity] range (default 25..65 uT) is Good;
+ * outside is Interference.
  */
-fun classifyMagneticFieldUt(magnitudeUt: Float): MagneticFieldStatus =
-    if (magnitudeUt in 25f..65f) MagneticFieldStatus.GOOD else MagneticFieldStatus.INTERFERENCE
+fun classifyMagneticFieldUt(
+    magnitudeUt: Float,
+    sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
+): MagneticFieldStatus =
+    if (magnitudeUt in sensitivity.minNormalUt..sensitivity.maxNormalUt) {
+        MagneticFieldStatus.GOOD
+    } else {
+        MagneticFieldStatus.INTERFERENCE
+    }
 
 /**
- * Pure stateful debouncer ensuring abnormal magnetic readings persist for [thresholdMs] (~1.5s)
+ * Pure stateful debouncer ensuring abnormal magnetic readings persist for the threshold duration
  * before triggering a warning, preventing UI flicker from transient spikes.
  */
 class InterferenceDebouncer(
-    private val thresholdMs: Long = INTERFERENCE_DEBOUNCE_MS,
+    private val thresholdMs: Long? = null,
 ) {
     private var abnormalSinceMs: Long? = null
 
-    fun update(magnitudeUt: Float, nowMs: Long): Boolean {
-        return when (classifyMagneticFieldUt(magnitudeUt)) {
+    fun update(
+        magnitudeUt: Float,
+        nowMs: Long,
+        sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
+        enabled: Boolean = true,
+    ): Boolean {
+        if (!enabled) {
+            abnormalSinceMs = null
+            return false
+        }
+        val effectiveThresholdMs = thresholdMs ?: sensitivity.debounceMs
+        return when (classifyMagneticFieldUt(magnitudeUt, sensitivity)) {
             MagneticFieldStatus.GOOD -> {
                 abnormalSinceMs = null
                 false
             }
             MagneticFieldStatus.INTERFERENCE -> {
                 val start = abnormalSinceMs ?: nowMs.also { abnormalSinceMs = it }
-                (nowMs - start) >= thresholdMs
+                (nowMs - start) >= effectiveThresholdMs
             }
         }
     }
@@ -340,6 +359,8 @@ class CompassHeadingMonitor(context: Context) {
     fun observeHeading(
         stillAlphaFlow: StateFlow<Float>? = null,
         verticalModeFlow: StateFlow<VerticalMode>? = null,
+        interferenceWarningEnabledFlow: StateFlow<Boolean>? = null,
+        interferenceSensitivityFlow: StateFlow<InterferenceSensitivity>? = null,
     ): Flow<CompassSensorStatus> = callbackFlow {
         if (PermissionManager.getSensorPermissionState(appContext) != PermissionState.Granted ||
             !PermissionManager.canAccessCompassSensors(appContext)
@@ -573,6 +594,8 @@ class CompassHeadingMonitor(context: Context) {
                             isInterferenceActive = interferenceDebouncer.update(
                                 magnitudeUt = filteredUt,
                                 nowMs = SystemClock.elapsedRealtime(),
+                                sensitivity = interferenceSensitivityFlow?.value ?: InterferenceSensitivity.NORMAL,
+                                enabled = interferenceWarningEnabledFlow?.value ?: true,
                             )
 
                             if (!useRotationVector && hasGravity &&
@@ -686,25 +709,38 @@ class CompassHeadingMonitor(context: Context) {
 fun rememberCompassHeading(
     smoothing: HeadingSmoothing = HeadingSmoothing.MEDIUM,
     verticalMode: VerticalMode = VerticalMode.AUTO,
+    interferenceWarningEnabled: Boolean = true,
+    interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
 ): CompassHeadingState {
     val appContext = LocalContext.current.applicationContext
     val stillAlphaFlow = remember { MutableStateFlow(smoothing.stillAlpha) }
     val verticalModeFlow = remember { MutableStateFlow(verticalMode) }
+    val interferenceWarningFlow = remember { MutableStateFlow(interferenceWarningEnabled) }
+    val interferenceSensitivityFlow = remember { MutableStateFlow(interferenceSensitivity) }
     SideEffect {
         stillAlphaFlow.value = smoothing.stillAlpha
         verticalModeFlow.value = verticalMode
+        interferenceWarningFlow.value = interferenceWarningEnabled
+        interferenceSensitivityFlow.value = interferenceSensitivity
     }
     val monitor = remember(appContext) { CompassHeadingMonitor(appContext) }
     val headingFlow = remember(monitor) {
         monitor.observeHeading(
             stillAlphaFlow = stillAlphaFlow,
             verticalModeFlow = verticalModeFlow,
+            interferenceWarningEnabledFlow = interferenceWarningFlow,
+            interferenceSensitivityFlow = interferenceSensitivityFlow,
         )
     }
-    val sensorStatus = headingFlow.collectAsStateWithLifecycle(
+    val rawStatus = headingFlow.collectAsStateWithLifecycle(
         initialValue = CompassSensorStatus.WaitingForSensor,
         minActiveState = Lifecycle.State.STARTED,
     ).value
+    val sensorStatus = if (rawStatus is CompassSensorStatus.Active && !interferenceWarningEnabled) {
+        rawStatus.copy(isMagneticInterference = false)
+    } else {
+        rawStatus
+    }
     val detectedPosture = monitor.posture.collectAsStateWithLifecycle(
         initialValue = PhonePosture.FLAT,
         minActiveState = Lifecycle.State.STARTED,
