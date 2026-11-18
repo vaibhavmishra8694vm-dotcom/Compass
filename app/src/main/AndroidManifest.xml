@@ -13,6 +13,12 @@
     <!-- Haptic feedback permission for cardinal ticks and Qibla/Target alignment pulses -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Foreground location service & ongoing notification for offline Backtrack recording -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Enforce 100% offline guarantee even against transitive library manifest merges -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
@@ -56,6 +62,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/compass_widget_info" />
         </receiver>
+
+        <service
+            android:name=".location.BacktrackService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
     </application>
 
 </manifest>

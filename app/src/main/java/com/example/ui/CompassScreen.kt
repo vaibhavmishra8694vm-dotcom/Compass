@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WbSunny
@@ -88,6 +89,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -107,13 +110,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.data.AppSettings
+import com.example.data.BacktrackLoadState
+import com.example.data.BacktrackPath
 import com.example.data.HapticStrength
 import com.example.data.NorthMode
 import com.example.data.SpeedUnit
 import com.example.data.Waypoint
 import com.example.data.WaypointsLoadState
+import com.example.location.BacktrackRecordingSnapshot
+import com.example.location.BacktrackService
+import com.example.location.BacktrackSessionManager
 import com.example.location.LocationController
 import com.example.location.LocationStatus
+import com.example.location.StoppedBacktrackSession
 import com.example.location.rememberLocationState
 import com.example.sensors.CompassSensorStatus
 import com.example.sensors.PhonePosture
@@ -121,12 +130,19 @@ import com.example.sensors.SensorAccuracy
 import com.example.sensors.rememberCompassHeading
 import com.example.sensors.resolveEffectivePosture
 import com.example.sensors.roundedDegrees
+import com.example.ui.components.BacktrackCard
+import com.example.ui.components.BacktrackGpsWarningDialog
+import com.example.ui.components.BacktrackGuideCard
+import com.example.ui.components.BacktrackNotificationRationaleSheet
+import com.example.ui.components.BacktrackStorageFullSheet
+import com.example.ui.components.BacktrackTrailPreviewSheet
 import com.example.ui.components.BearingDeviationCard
 import com.example.ui.components.BubbleLevelSection
 import com.example.ui.components.CalibrationBottomSheet
 import com.example.ui.components.CompassDial
 import com.example.ui.components.CompassTape
 import com.example.ui.components.DeclinationModeCard
+import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.GpsInfoCard
 import com.example.ui.components.LocationShareActions
 import com.example.ui.components.MagneticInterferenceBanner
@@ -147,12 +163,17 @@ import com.example.ui.theme.LightBackgroundGlow
 import com.example.ui.theme.qiblaAccentColor
 import com.example.ui.theme.semanticGoodColors
 import com.example.utils.AppErrorReporter
+import com.example.utils.BacktrackGuide
+import com.example.utils.BacktrackPoint
+import com.example.utils.BacktrackReturnMode
 import com.example.utils.CelestialPosition
 import com.example.utils.DirectionUtils
 import com.example.utils.Formatters
 import com.example.utils.GeoUtils
 import com.example.utils.GoldenBlueHourTimes
+import com.example.utils.LocalPermissionRevision
 import com.example.utils.MoonPhaseInfo
+import com.example.utils.PermissionManager
 import com.example.utils.QiblaUtils
 import com.example.utils.SunMoonUtils
 import com.example.utils.SunRiseSetAzimuths
@@ -162,8 +183,19 @@ import com.example.utils.VastuUtils
 import com.example.utils.VastuZone
 import com.example.utils.findActivity
 import com.example.utils.findFragmentActivity
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private data class BacktrackPreviewPayload(
+    val title: String,
+    val points: List<BacktrackPoint>,
+    val distanceMeters: Double,
+    val durationMillis: Long,
+    val targetIndex: Int?,
+    val hasArrived: Boolean,
+    val sourcePath: BacktrackPath?,
+)
 
 private data class SunMoonSnapshot(
     val sunPosition: CelestialPosition,
@@ -232,11 +264,30 @@ fun CompassScreen(
     onPromptActiveChanged: (Boolean) -> Unit = {},
     onUnlocked: () -> Unit = {},
     onSensitiveSurfaceChanged: (isPlacesTab: Boolean, isShareOrQuickAddOpen: Boolean) -> Unit = { _, _ -> },
+    backtrackPathsState: BacktrackLoadState = BacktrackLoadState.Ready(emptyList()),
+    backtrackRecordingSnapshot: BacktrackRecordingSnapshot = BacktrackRecordingSnapshot(),
+    stoppedBacktrackSession: StoppedBacktrackSession? = null,
+    backtrackGuideState: BacktrackGuideSessionState? = null,
+    backtrackSaveFullPrompt: BacktrackPendingSaveFullPrompt? = null,
+    onMarkBacktrackWarningShown: () -> Unit = {},
+    onSetShowBacktrackCard: (Boolean) -> Unit = {},
+    onStartBacktrackGuideFromPath: (BacktrackPath) -> Unit = {},
+    onStartBacktrackGuideFromUnkept: (String) -> Unit = {},
+    onSetBacktrackReturnMode: (BacktrackReturnMode) -> Unit = {},
+    onStopBacktrackGuide: () -> Unit = {},
+    onSaveUnkeptBacktrackPath: (String) -> Unit = {},
+    onConfirmReplaceOldestBacktrackPath: () -> Unit = {},
+    onDismissBacktrackSaveFullPrompt: () -> Unit = {},
+    onDiscardUnkeptBacktrackSession: () -> Unit = {},
+    onDismissBacktrackStopReason: () -> Unit = {},
+    onDeleteBacktrackPath: (String) -> Unit = {},
+    onDeleteAllBacktrackPaths: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val localPermissionRevision = LocalPermissionRevision.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val calibratedMessage = stringResource(R.string.calibrated_confirmation)
@@ -248,8 +299,14 @@ fun CompassScreen(
     val shareChooserTitle = stringResource(R.string.share_location_chooser_title)
     val authConfirmTitle = stringResource(R.string.app_lock_confirm_identity_title)
     val authShareSubtitle = stringResource(R.string.app_lock_confirm_share_subtitle)
+    val authDeleteBacktrackSubtitle = stringResource(R.string.app_lock_confirm_delete_backtrack_subtitle)
+    val authUnlockPathsSubtitle = stringResource(R.string.backtrack_saved_paths_locked_subtitle)
     val authUnavailableMessage = stringResource(R.string.app_lock_error_unavailable)
+    val backtrackServiceUnavailableMessage = stringResource(R.string.backtrack_stop_reason_unavailable)
+    val backtrackDefaultGuideLabel = stringResource(R.string.backtrack_preview_title)
+    val backtrackAllDeletedMessage = stringResource(R.string.settings_delete_all_backtrack_done)
     var latestAccuracy by remember { mutableStateOf<SensorAccuracy?>(null) }
+    var latestObservedHeading by remember { mutableStateOf<Float?>(null) }
     var placesAddLocationTrigger by remember { mutableIntStateOf(0) }
     var pendingQuickSaveAfterFix by remember { mutableStateOf(false) }
     var quickCapturedLocation by remember { mutableStateOf<LocationStatus.Granted?>(null) }
@@ -257,15 +314,43 @@ fun CompassScreen(
     var showShareLocationSheet by remember { mutableStateOf(false) }
     var pendingShareText by remember { mutableStateOf<String?>(null) }
     var showShareNoticeSheet by remember { mutableStateOf(false) }
+
+    var showBacktrackNotificationRationale by remember { mutableStateOf(false) }
+    var pendingBacktrackAfterWarning by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingStartAfterLocation by remember { mutableStateOf(false) }
+    var pendingStartAfterNotification by remember { mutableStateOf(false) }
+    var previewTrailPayload by remember { mutableStateOf<BacktrackPreviewPayload?>(null) }
+    var pathPendingDelete by remember { mutableStateOf<BacktrackPath?>(null) }
+    var showDeleteAllBacktrackDialog by remember { mutableStateOf(false) }
+
     val locationController = rememberLocationState(
-        isTripActive = tripState.isRunning,
+        isTripActive = tripState.isRunning || backtrackRecordingSnapshot.isRecording || backtrackGuideState != null,
         onLiveFix = { fix -> onLocationStatusChanged(fix) },
     )
 
-    LaunchedEffect(selectedTab, showQuickAddWaypointSheet, showShareNoticeSheet, showShareLocationSheet) {
+    LaunchedEffect(
+        selectedTab,
+        showQuickAddWaypointSheet,
+        showShareNoticeSheet,
+        showShareLocationSheet,
+        showBacktrackNotificationRationale,
+        pendingBacktrackAfterWarning != null,
+        previewTrailPayload != null,
+        backtrackSaveFullPrompt != null,
+        pathPendingDelete != null,
+        showDeleteAllBacktrackDialog,
+    ) {
         onSensitiveSurfaceChanged(
             selectedTab == CompassTab.PLACES,
-            showQuickAddWaypointSheet || showShareNoticeSheet || showShareLocationSheet,
+            showQuickAddWaypointSheet ||
+                showShareNoticeSheet ||
+                showShareLocationSheet ||
+                showBacktrackNotificationRationale ||
+                pendingBacktrackAfterWarning != null ||
+                previewTrailPayload != null ||
+                backtrackSaveFullPrompt != null ||
+                pathPendingDelete != null ||
+                showDeleteAllBacktrackDialog,
         )
     }
     DisposableEffect(Unit) {
@@ -274,36 +359,123 @@ fun CompassScreen(
         }
     }
 
+    fun authenticateWithPrompt(subtitle: String, onVerified: () -> Unit) {
+        val fragmentActivity = context.findFragmentActivity()
+        if (fragmentActivity != null && canAuthenticateAppLock(context)) {
+            promptBiometricUnlock(
+                activity = fragmentActivity,
+                title = authConfirmTitle,
+                subtitle = subtitle,
+                unavailableMessage = authUnavailableMessage,
+                onPromptActiveChanged = onPromptActiveChanged,
+                onSuccess = {
+                    onUnlocked()
+                    onVerified()
+                },
+                onUnavailable = {
+                    onUnlocked()
+                    onVerified()
+                },
+                onError = { msg ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                },
+            )
+        } else {
+            onUnlocked()
+            onVerified()
+        }
+    }
+
     fun requireUnlockedForShare(onUnlockedAction: () -> Unit) {
         if (isShareLocked) {
-            val fragmentActivity = context.findFragmentActivity()
-            if (fragmentActivity != null && canAuthenticateAppLock(context)) {
-                promptBiometricUnlock(
-                    activity = fragmentActivity,
-                    title = authConfirmTitle,
-                    subtitle = authShareSubtitle,
-                    unavailableMessage = authUnavailableMessage,
-                    onPromptActiveChanged = onPromptActiveChanged,
-                    onSuccess = {
-                        onUnlocked()
-                        onUnlockedAction()
-                    },
-                    onUnavailable = {
-                        onUnlocked()
-                        onUnlockedAction()
-                    },
-                    onError = { msg ->
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(msg)
-                        }
-                    },
-                )
-            } else {
-                onUnlocked()
-                onUnlockedAction()
-            }
+            authenticateWithPrompt(authShareSubtitle, onUnlockedAction)
         } else {
             onUnlockedAction()
+        }
+    }
+
+    fun launchBacktrackServiceNow() {
+        val started = BacktrackService.start(context)
+        if (!started) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    message = backtrackServiceUnavailableMessage,
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
+
+    fun continueStartAfterWarning() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !PermissionManager.isNotificationPermissionGranted(context)
+        ) {
+            showBacktrackNotificationRationale = true
+        } else {
+            launchBacktrackServiceNow()
+        }
+    }
+
+    fun onStartBacktrackRequested() {
+        performInteractionHaptic(haptic, settings.hapticStrength)
+        if (!PermissionManager.isAnyLocationGranted(context)) {
+            pendingStartAfterLocation = true
+            locationController.requestPermission()
+            return
+        }
+        if (!settings.hasShownBacktrackWarning) {
+            pendingBacktrackAfterWarning = { continueStartAfterWarning() }
+        } else {
+            continueStartAfterWarning()
+        }
+    }
+
+    fun onGuideSavedPathRequested(path: BacktrackPath) {
+        performInteractionHaptic(haptic, settings.hapticStrength)
+        val launchGuide = {
+            if (!PermissionManager.isAnyLocationGranted(context)) {
+                locationController.requestPermission()
+            }
+            onStartBacktrackGuideFromPath(path)
+        }
+        if (!settings.hasShownBacktrackWarning) {
+            pendingBacktrackAfterWarning = launchGuide
+        } else {
+            launchGuide()
+        }
+    }
+
+    fun onGuideUnkeptRequested() {
+        performInteractionHaptic(haptic, settings.hapticStrength)
+        val launchGuide = {
+            if (!PermissionManager.isAnyLocationGranted(context)) {
+                locationController.requestPermission()
+            }
+            onStartBacktrackGuideFromUnkept(backtrackDefaultGuideLabel)
+        }
+        if (!settings.hasShownBacktrackWarning) {
+            pendingBacktrackAfterWarning = launchGuide
+        } else {
+            launchGuide()
+        }
+    }
+
+    LaunchedEffect(localPermissionRevision) {
+        if (pendingStartAfterLocation) {
+            if (PermissionManager.isAnyLocationGranted(context)) {
+                pendingStartAfterLocation = false
+                if (!settings.hasShownBacktrackWarning) {
+                    pendingBacktrackAfterWarning = { continueStartAfterWarning() }
+                } else {
+                    continueStartAfterWarning()
+                }
+            }
+        }
+        if (pendingStartAfterNotification) {
+            pendingStartAfterNotification = false
+            launchBacktrackServiceNow()
         }
     }
 
@@ -751,7 +923,63 @@ fun CompassScreen(
                                 latestAccuracy = accuracy
                                 onSensorAccuracyObserved(accuracy, SystemClock.elapsedRealtime())
                             },
-                            onHeadingObserved = onHeadingObserved,
+                            onHeadingObserved = { heading ->
+                                latestObservedHeading = heading
+                                onHeadingObserved(heading)
+                            },
+                            isPlacesLocked = isPlacesLocked,
+                            backtrackPathsState = backtrackPathsState,
+                            backtrackRecordingSnapshot = backtrackRecordingSnapshot,
+                            stoppedBacktrackSession = stoppedBacktrackSession,
+                            backtrackGuideState = backtrackGuideState,
+                            onShowBacktrackCard = { onSetShowBacktrackCard(true) },
+                            onStartBacktrackRecording = ::onStartBacktrackRequested,
+                            onStopBacktrackRecording = {
+                                performInteractionHaptic(haptic, settings.hapticStrength)
+                                BacktrackService.stop(context)
+                            },
+                            onDismissBacktrackStopReason = onDismissBacktrackStopReason,
+                            onSaveUnkeptBacktrackPath = onSaveUnkeptBacktrackPath,
+                            onDiscardUnkeptBacktrackSession = onDiscardUnkeptBacktrackSession,
+                            onGuideUnkeptBacktrackSession = ::onGuideUnkeptRequested,
+                            onGuideSavedBacktrackPath = ::onGuideSavedPathRequested,
+                            onPreviewSavedBacktrackPath = { path ->
+                                previewTrailPayload = BacktrackPreviewPayload(
+                                    title = path.name,
+                                    points = path.points,
+                                    distanceMeters = path.distanceMeters,
+                                    durationMillis = path.durationMillis,
+                                    targetIndex = null,
+                                    hasArrived = false,
+                                    sourcePath = path,
+                                )
+                            },
+                            onOpenActiveGuidePreview = { activeGuide ->
+                                previewTrailPayload = BacktrackPreviewPayload(
+                                    title = activeGuide.name,
+                                    points = activeGuide.points,
+                                    distanceMeters = com.example.utils.BacktrackRecorder.computePathDistance(activeGuide.points),
+                                    durationMillis = 0L,
+                                    targetIndex = activeGuide.guidance?.targetIndex ?: activeGuide.currentTargetIndex,
+                                    hasArrived = activeGuide.guidance?.hasArrived == true,
+                                    sourcePath = null,
+                                )
+                            },
+                            onSetBacktrackReturnMode = onSetBacktrackReturnMode,
+                            onStopBacktrackGuide = onStopBacktrackGuide,
+                            onRequestDeleteBacktrackPath = { path -> pathPendingDelete = path },
+                            onRequestDeleteAllBacktrackPaths = {
+                                if (settings.appLockEnabled && canAuthenticateAppLock(context)) {
+                                    authenticateWithPrompt(authDeleteBacktrackSubtitle) {
+                                        showDeleteAllBacktrackDialog = true
+                                    }
+                                } else {
+                                    showDeleteAllBacktrackDialog = true
+                                }
+                            },
+                            onUnlockSavedPaths = {
+                                authenticateWithPrompt(authUnlockPathsSubtitle) {}
+                            },
                         )
                     }
 
@@ -851,6 +1079,7 @@ fun CompassScreen(
                             targetWaypoint = targetWaypoint,
                             lockedBearingDegrees = lockedBearingDegrees,
                             locationStatus = locationController.status,
+                            backtrackGuideState = backtrackGuideState,
                             onRequestLocation = locationController.requestPermission,
                             onToggleQibla = {
                                 performInteractionHaptic(haptic, settings.hapticStrength)
@@ -864,7 +1093,10 @@ fun CompassScreen(
                                 latestAccuracy = accuracy
                                 onSensorAccuracyObserved(accuracy, SystemClock.elapsedRealtime())
                             },
-                            onHeadingObserved = onHeadingObserved,
+                            onHeadingObserved = { heading ->
+                                latestObservedHeading = heading
+                                onHeadingObserved(heading)
+                            },
                         )
                     }
                 }
@@ -998,6 +1230,114 @@ fun CompassScreen(
             },
         )
     }
+
+    if (showBacktrackNotificationRationale) {
+        BacktrackNotificationRationaleSheet(
+            onContinue = {
+                showBacktrackNotificationRationale = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !PermissionManager.isNotificationPermissionGranted(context)
+                ) {
+                    val requested = PermissionManager.requestPermissionsSafely(
+                        activity = context.findActivity(),
+                        permissions = arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                        requestCode = PermissionManager.REQUEST_CODE_NOTIFICATIONS,
+                    )
+                    if (requested) {
+                        pendingStartAfterNotification = true
+                    } else {
+                        launchBacktrackServiceNow()
+                    }
+                } else {
+                    launchBacktrackServiceNow()
+                }
+            },
+            onDismiss = {
+                showBacktrackNotificationRationale = false
+            },
+        )
+    }
+
+    val pendingWarningAction = pendingBacktrackAfterWarning
+    if (pendingWarningAction != null) {
+        BacktrackGpsWarningDialog(
+            onConfirm = {
+                pendingBacktrackAfterWarning = null
+                onMarkBacktrackWarningShown()
+                pendingWarningAction()
+            },
+            onDismiss = {
+                pendingBacktrackAfterWarning = null
+            },
+        )
+    }
+
+    val previewData = previewTrailPayload
+    if (previewData != null) {
+        BacktrackTrailPreviewSheet(
+            title = previewData.title,
+            points = previewData.points,
+            distanceMeters = previewData.distanceMeters,
+            durationMillis = previewData.durationMillis,
+            currentLatitude = grantedLocation?.latitude,
+            currentLongitude = grantedLocation?.longitude,
+            headingDegrees = latestObservedHeading,
+            targetIndex = previewData.targetIndex,
+            hasArrived = previewData.hasArrived,
+            distanceUnit = settings.distanceUnit,
+            isDarkTheme = isDarkTheme,
+            onGuidePath = previewData.sourcePath?.let { path ->
+                {
+                    previewTrailPayload = null
+                    onGuideSavedPathRequested(path)
+                }
+            },
+            onDismiss = { previewTrailPayload = null },
+        )
+    }
+
+    if (backtrackSaveFullPrompt != null) {
+        BacktrackStorageFullSheet(
+            prompt = backtrackSaveFullPrompt,
+            onConfirmReplaceOldest = {
+                performInteractionHaptic(haptic, settings.hapticStrength)
+                onConfirmReplaceOldestBacktrackPath()
+            },
+            onDismiss = onDismissBacktrackSaveFullPrompt,
+        )
+    }
+
+    val deleteCandidate = pathPendingDelete
+    if (deleteCandidate != null) {
+        DestructiveConfirmationDialog(
+            title = stringResource(R.string.backtrack_delete_path_dialog_title),
+            message = stringResource(R.string.backtrack_delete_path_dialog_message, deleteCandidate.name),
+            confirmLabel = stringResource(R.string.waypoint_delete_button),
+            confirmTag = "confirm_delete_backtrack_path_button",
+            onConfirm = {
+                performInteractionHaptic(haptic, settings.hapticStrength)
+                onDeleteBacktrackPath(deleteCandidate.id)
+                pathPendingDelete = null
+            },
+            onDismiss = { pathPendingDelete = null },
+        )
+    }
+
+    if (showDeleteAllBacktrackDialog) {
+        DestructiveConfirmationDialog(
+            title = stringResource(R.string.backtrack_delete_all_dialog_title),
+            message = stringResource(R.string.backtrack_delete_all_dialog_message),
+            confirmLabel = stringResource(R.string.settings_delete_all_places_confirm),
+            confirmTag = "confirm_delete_all_backtrack_button",
+            onConfirm = {
+                performInteractionHaptic(haptic, settings.hapticStrength)
+                onDeleteAllBacktrackPaths()
+                showDeleteAllBacktrackDialog = false
+                coroutineScope.launch { snackbarHostState.showSnackbar(backtrackAllDeletedMessage) }
+            },
+            onDismiss = { showDeleteAllBacktrackDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -1036,6 +1376,26 @@ private fun CompassTabContent(
     onOpenCalibration: () -> Unit,
     onAccuracyUpdated: (SensorAccuracy) -> Unit,
     onHeadingObserved: (Float) -> Unit,
+    isPlacesLocked: Boolean = false,
+    backtrackPathsState: BacktrackLoadState = BacktrackLoadState.Ready(emptyList()),
+    backtrackRecordingSnapshot: BacktrackRecordingSnapshot = BacktrackRecordingSnapshot(),
+    stoppedBacktrackSession: StoppedBacktrackSession? = null,
+    backtrackGuideState: BacktrackGuideSessionState? = null,
+    onShowBacktrackCard: () -> Unit = {},
+    onStartBacktrackRecording: () -> Unit = {},
+    onStopBacktrackRecording: () -> Unit = {},
+    onDismissBacktrackStopReason: () -> Unit = {},
+    onSaveUnkeptBacktrackPath: (String) -> Unit = {},
+    onDiscardUnkeptBacktrackSession: () -> Unit = {},
+    onGuideUnkeptBacktrackSession: () -> Unit = {},
+    onGuideSavedBacktrackPath: (BacktrackPath) -> Unit = {},
+    onPreviewSavedBacktrackPath: (BacktrackPath) -> Unit = {},
+    onOpenActiveGuidePreview: (BacktrackGuideSessionState) -> Unit = {},
+    onSetBacktrackReturnMode: (BacktrackReturnMode) -> Unit = {},
+    onStopBacktrackGuide: () -> Unit = {},
+    onRequestDeleteBacktrackPath: (BacktrackPath) -> Unit = {},
+    onRequestDeleteAllBacktrackPaths: () -> Unit = {},
+    onUnlockSavedPaths: () -> Unit = {},
 ) {
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
@@ -1231,6 +1591,15 @@ private fun CompassTabContent(
         false
     }
 
+    val backtrackGuidance = backtrackGuideState?.guidance
+    val backtrackBearingTrue = backtrackGuidance?.takeIf { !it.hasArrived }?.bearingDegrees
+    val backtrackBearingOnDial = backtrackBearingTrue?.let { toDialAzimuth(it) }
+    val isFacingBacktrack = if (backtrackBearingTrue != null && trueNorthHeading != null) {
+        BacktrackGuide.isFacingTarget(trueNorthHeading, backtrackBearingTrue)
+    } else {
+        false
+    }
+
     val alignmentHapticType = when (settings.hapticStrength) {
         HapticStrength.OFF -> null
         HapticStrength.LIGHT -> HapticFeedbackType.TextHandleMove
@@ -1256,16 +1625,55 @@ private fun CompassTabContent(
         wasFacingTarget = hasTarget && isFacingTarget
     }
 
+    // Pulse haptics once when entering ±3° of the active Backtrack breadcrumb, and pulse distinctly when advancing
+    var wasFacingBacktrack by remember(backtrackGuideState?.currentTargetIndex) { mutableStateOf(false) }
+    LaunchedEffect(
+        isFacingBacktrack,
+        backtrackBearingTrue != null,
+        settings.backtrackWaypointHapticsEnabled,
+        settings.hapticStrength,
+    ) {
+        val hasBacktrack = backtrackBearingTrue != null
+        if (hasBacktrack && isFacingBacktrack && !wasFacingBacktrack &&
+            settings.backtrackWaypointHapticsEnabled && alignmentHapticType != null
+        ) {
+            haptic.performHapticFeedback(alignmentHapticType)
+        }
+        wasFacingBacktrack = hasBacktrack && isFacingBacktrack
+    }
+    val backtrackReachedCount = backtrackGuideState?.waypointReachedEventCount ?: 0
+    val backtrackArrivedCount = backtrackGuideState?.arrivedEventCount ?: 0
+    var lastBacktrackEventTotal by remember { mutableIntStateOf(backtrackReachedCount + backtrackArrivedCount) }
+    LaunchedEffect(backtrackReachedCount, backtrackArrivedCount, settings.backtrackWaypointHapticsEnabled, settings.hapticStrength) {
+        val total = backtrackReachedCount + backtrackArrivedCount
+        if (total > lastBacktrackEventTotal &&
+            settings.backtrackWaypointHapticsEnabled &&
+            settings.hapticStrength != HapticStrength.OFF
+        ) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        lastBacktrackEventTotal = total
+    }
+
     val targetColor = if (isFacingTarget) {
         semanticGoodColors(isDarkTheme).second
     } else {
         MaterialTheme.colorScheme.tertiary
     }
+    val backtrackColor = if (isFacingBacktrack) {
+        semanticGoodColors(isDarkTheme).second
+    } else {
+        Color(0xFFF59E0B)
+    }
+
+    val compassScrollState = rememberScrollState()
+    val scrollScope = rememberCoroutineScope()
+    var backtrackCardY by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(compassScrollState)
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1300,6 +1708,9 @@ private fun CompassTabContent(
                     targetBearingOnDialDegrees = targetBearingOnDial,
                     isFacingTarget = isFacingTarget,
                     targetMarkerColor = targetColor,
+                    backtrackBearingOnDialDegrees = backtrackBearingOnDial,
+                    isFacingBacktrack = isFacingBacktrack,
+                    backtrackMarkerColor = backtrackColor,
                     lockedBearingDegrees = lockedBearingDegrees,
                     showVastuZones = isVastuEnabled,
                     activeVastuZone = if (isVastuEnabled) VastuUtils.zoneForHeading(heading) else null,
@@ -1347,6 +1758,7 @@ private fun CompassTabContent(
             isVastuEnabled = isVastuEnabled,
             isBearingLocked = lockedBearingDegrees != null,
             canLockBearing = activeHeading != null,
+            isBacktrackActive = backtrackRecordingSnapshot.isRecording || backtrackGuideState != null,
             isDarkTheme = isDarkTheme,
             onToggleNorthMode = {
                 val nextMode = if (settings.northMode == NorthMode.TRUE_NORTH) {
@@ -1361,7 +1773,33 @@ private fun CompassTabContent(
             onShareMyLocation = onOpenShareSheet,
             onToggleVastu = onToggleVastu,
             onToggleBearingLock = { onToggleBearingLock(activeHeading) },
+            onBacktrackTileClick = {
+                performInteractionHaptic(haptic, settings.hapticStrength)
+                if (!settings.showBacktrackCard) {
+                    onShowBacktrackCard()
+                }
+                scrollScope.launch {
+                    delay(40L)
+                    compassScrollState.animateScrollTo(backtrackCardY.coerceAtLeast(0))
+                }
+            },
         )
+
+        if (backtrackGuideState != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            BacktrackGuideCard(
+                guideState = backtrackGuideState,
+                locationStatus = locationController.status,
+                headingDegrees = activeHeading,
+                distanceUnit = settings.distanceUnit,
+                isFacingTarget = isFacingBacktrack,
+                isDarkTheme = isDarkTheme,
+                onSelectReturnMode = onSetBacktrackReturnMode,
+                onOpenPreviewSheet = { onOpenActiveGuidePreview(backtrackGuideState) },
+                onStopGuide = onStopBacktrackGuide,
+                onRequestLocation = locationController.requestPermission,
+            )
+        }
 
         if (lockedBearingDegrees != null) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -1484,6 +1922,37 @@ private fun CompassTabContent(
                 onTripTick = onTripTick,
             )
         }
+
+        if (settings.showBacktrackCard) {
+            Spacer(modifier = Modifier.height(16.dp))
+            BacktrackCard(
+                recordingSnapshot = backtrackRecordingSnapshot,
+                stoppedSession = stoppedBacktrackSession,
+                pathsState = backtrackPathsState,
+                guideState = backtrackGuideState,
+                locationStatus = locationController.status,
+                minAccuracyMeters = settings.backtrackMinAccuracyMeters,
+                distanceUnit = settings.distanceUnit,
+                timeFormat = settings.timeFormat,
+                isPlacesLocked = isPlacesLocked,
+                isDarkTheme = isDarkTheme,
+                onStartRecording = onStartBacktrackRecording,
+                onStopRecording = onStopBacktrackRecording,
+                onDismissStopReason = onDismissBacktrackStopReason,
+                onSaveUnkeptPath = onSaveUnkeptBacktrackPath,
+                onDiscardUnkeptSession = onDiscardUnkeptBacktrackSession,
+                onGuideUnkeptSession = onGuideUnkeptBacktrackSession,
+                onGuideSavedPath = onGuideSavedBacktrackPath,
+                onPreviewSavedPath = onPreviewSavedBacktrackPath,
+                onRequestDeletePath = onRequestDeleteBacktrackPath,
+                onRequestDeleteAllPaths = onRequestDeleteAllBacktrackPaths,
+                onUnlockSavedPaths = onUnlockSavedPaths,
+                onTickRecording = { BacktrackSessionManager.onTick() },
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    backtrackCardY = coords.positionInParent().y.roundToInt()
+                },
+            )
+        }
     }
 }
 
@@ -1510,6 +1979,7 @@ private fun QuickActionsGrid(
     isVastuEnabled: Boolean,
     isBearingLocked: Boolean,
     canLockBearing: Boolean,
+    isBacktrackActive: Boolean,
     isDarkTheme: Boolean,
     onToggleNorthMode: () -> Unit,
     onToggleQibla: () -> Unit,
@@ -1517,6 +1987,7 @@ private fun QuickActionsGrid(
     onShareMyLocation: () -> Unit,
     onToggleVastu: () -> Unit,
     onToggleBearingLock: () -> Unit,
+    onBacktrackTileClick: () -> Unit,
 ) {
     val isTrueNorth = northMode == NorthMode.TRUE_NORTH
 
@@ -1609,7 +2080,17 @@ private fun QuickActionsGrid(
                     .weight(1f)
                     .testTag("lock_bearing_chip"),
             )
-            Spacer(modifier = Modifier.weight(1f))
+
+            QuickActionGridTile(
+                label = stringResource(R.string.quick_action_backtrack),
+                icon = Icons.Outlined.Route,
+                isSelected = isBacktrackActive,
+                isDarkTheme = isDarkTheme,
+                onClick = onBacktrackTileClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("backtrack_quick_tile"),
+            )
             Spacer(modifier = Modifier.weight(1f))
         }
     }
@@ -1699,6 +2180,9 @@ private fun ActiveCompassSection(
     targetBearingOnDialDegrees: Float?,
     isFacingTarget: Boolean,
     targetMarkerColor: Color,
+    backtrackBearingOnDialDegrees: Float?,
+    isFacingBacktrack: Boolean,
+    backtrackMarkerColor: Color,
     lockedBearingDegrees: Float?,
     showVastuZones: Boolean,
     activeVastuZone: VastuZone?,
@@ -1743,6 +2227,9 @@ private fun ActiveCompassSection(
                         targetBearingDegrees = targetBearingOnDialDegrees,
                         isFacingTarget = isFacingTarget,
                         targetMarkerColor = targetMarkerColor,
+                        backtrackBearingDegrees = backtrackBearingOnDialDegrees,
+                        isFacingBacktrack = isFacingBacktrack,
+                        backtrackMarkerColor = backtrackMarkerColor,
                         lockedBearingDegrees = lockedBearingDegrees,
                     )
 
@@ -1782,6 +2269,9 @@ private fun ActiveCompassSection(
                         targetBearingOnDialDegrees = targetBearingOnDialDegrees,
                         isFacingTarget = isFacingTarget,
                         targetMarkerColor = targetMarkerColor,
+                        backtrackBearingOnDialDegrees = backtrackBearingOnDialDegrees,
+                        isFacingBacktrack = isFacingBacktrack,
+                        backtrackMarkerColor = backtrackMarkerColor,
                         lockedBearingDegrees = lockedBearingDegrees,
                         showVastuZones = showVastuZones,
                         activeVastuZone = activeVastuZone,

@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,6 +71,9 @@ fun CompassTape(
     targetBearingDegrees: Float? = null,
     isFacingTarget: Boolean = false,
     targetMarkerColor: Color = Color.Unspecified,
+    backtrackBearingDegrees: Float? = null,
+    isFacingBacktrack: Boolean = false,
+    backtrackMarkerColor: Color = Color.Unspecified,
     lockedBearingDegrees: Float? = null,
 ) {
     var unwrappedHeading by remember { mutableFloatStateOf(headingDegrees) }
@@ -163,6 +167,25 @@ fun CompassTape(
         label = "tape_target_angle",
     )
 
+    val targetBacktrack = backtrackBearingDegrees ?: 0f
+    var unwrappedBacktrack by remember { mutableFloatStateOf(targetBacktrack) }
+    unwrappedBacktrack = remember(backtrackBearingDegrees) {
+        if (backtrackBearingDegrees != null) {
+            DirectionUtils.unwrapAngle(unwrappedBacktrack, backtrackBearingDegrees)
+        } else {
+            unwrappedBacktrack
+        }
+    }
+    val animatedBacktrackAngle by animateFloatAsState(
+        targetValue = unwrappedBacktrack,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        visibilityThreshold = 0.05f,
+        label = "tape_backtrack_angle",
+    )
+
     val targetLocked = lockedBearingDegrees ?: 0f
     var unwrappedLocked by remember { mutableFloatStateOf(targetLocked) }
     unwrappedLocked = remember(lockedBearingDegrees) {
@@ -197,6 +220,11 @@ fun CompassTape(
         MaterialTheme.colorScheme.tertiary
     } else {
         targetMarkerColor
+    }
+    val resolvedBacktrackColor = if (backtrackMarkerColor == Color.Unspecified) {
+        Color(0xFFF59E0B)
+    } else {
+        backtrackMarkerColor
     }
     val lockedColor = Color(0xFF38BDF8)
     val sunColor = Color(0xFFFBBF24)
@@ -394,6 +422,19 @@ fun CompassTape(
                     }
                 }
 
+                if (backtrackBearingDegrees != null) {
+                    val deltaDeg = DirectionUtils.shortestAngleDelta(animatedHeading, animatedBacktrackAngle)
+                    if (abs(deltaDeg) <= TAPE_HALF_SPAN_DEG - 4f) {
+                        drawTapeBacktrackMarker(
+                            center = Offset(centerX + deltaDeg * pxPerDeg, markerLaneY),
+                            baselineY = baselineY,
+                            markerColor = resolvedBacktrackColor,
+                            isAligned = isFacingBacktrack,
+                            fillColor = surfaceColor,
+                        )
+                    }
+                }
+
                 // Soft edge fades so scrolling scale transitions smoothly at both sides
                 val fadeWidth = 28.dp.toPx()
                 drawRect(
@@ -418,6 +459,7 @@ fun CompassTape(
                 // Fixed top-center marker (triangle pointer + lubber hairline)
                 val centerColor = when {
                     !isActive -> onSurfaceVariantColor
+                    backtrackBearingDegrees != null && isFacingBacktrack -> resolvedBacktrackColor
                     targetBearingDegrees != null && isFacingTarget -> resolvedTargetColor
                     qiblaBearingDegrees != null && isFacingQibla -> resolvedQiblaColor
                     else -> primaryColor
@@ -605,4 +647,46 @@ private fun DrawScope.drawTapeLockedBearingMarker(
     }
     drawPath(path = diamond, color = markerColor)
 }
+
+private fun DrawScope.drawTapeBacktrackMarker(
+    center: Offset,
+    baselineY: Float,
+    markerColor: Color,
+    isAligned: Boolean,
+    fillColor: Color,
+) {
+    if (isAligned) {
+        drawCircle(
+            color = markerColor.copy(alpha = 0.25f),
+            radius = 14.dp.toPx(),
+            center = center,
+        )
+    }
+    drawLine(
+        color = markerColor.copy(alpha = if (isAligned) 0.95f else 0.65f),
+        start = Offset(center.x, center.y + 6.5.dp.toPx()),
+        end = Offset(center.x, baselineY),
+        strokeWidth = if (isAligned) 2.2.dp.toPx() else 1.6.dp.toPx(),
+        cap = StrokeCap.Round,
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+    )
+
+    val ringRadius = 6.5.dp.toPx()
+    drawCircle(color = fillColor, radius = ringRadius, center = center)
+    drawCircle(
+        color = markerColor,
+        radius = ringRadius,
+        center = center,
+        style = Stroke(width = 2.dp.toPx()),
+    )
+    val chev = Path().apply {
+        moveTo(center.x, center.y - 2.8.dp.toPx())
+        lineTo(center.x + 2.8.dp.toPx(), center.y + 2.dp.toPx())
+        lineTo(center.x, center.y + 0.5.dp.toPx())
+        lineTo(center.x - 2.8.dp.toPx(), center.y + 2.dp.toPx())
+        close()
+    }
+    drawPath(path = chev, color = markerColor)
+}
+
 

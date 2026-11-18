@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.NoPhotography
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,6 +94,7 @@ import com.example.ui.theme.qiblaAccentColor
 import com.example.ui.theme.semanticGoodColors
 import com.example.utils.AppErrorReporter
 import com.example.utils.ArProjectionUtils
+import com.example.utils.BacktrackGuide
 import com.example.utils.CelestialPosition
 import com.example.utils.DirectionUtils
 import com.example.utils.Formatters
@@ -130,6 +132,7 @@ fun ArCompassScreen(
     targetWaypoint: Waypoint?,
     lockedBearingDegrees: Float?,
     locationStatus: LocationStatus,
+    backtrackGuideState: BacktrackGuideSessionState? = null,
     onRequestLocation: () -> Unit,
     onToggleQibla: () -> Unit,
     onToggleSunMoon: () -> Unit,
@@ -410,6 +413,9 @@ fun ArCompassScreen(
     } else {
         null
     }
+    val backtrackGuidance = backtrackGuideState?.guidance
+    val backtrackBearingTrue = backtrackGuidance?.takeIf { !it.hasArrived }?.bearingDegrees
+    val backtrackBearingOnDial = backtrackBearingTrue?.let { toDialAzimuth(it) }
     val sunAzimuthOnDial = if (isSunMoonEnabled && settings.showSunMoonMarkers && currentCelestial != null) {
         toDialAzimuth(currentCelestial.sunPosition.azimuthDegrees)
     } else {
@@ -435,6 +441,11 @@ fun ArCompassScreen(
     } else {
         false
     }
+    val isFacingBacktrack = if (backtrackBearingTrue != null && trueNorthHeading != null) {
+        BacktrackGuide.isFacingTarget(trueNorthHeading, backtrackBearingTrue)
+    } else {
+        false
+    }
 
     val alignmentHapticType = when (settings.hapticStrength) {
         HapticStrength.OFF -> null
@@ -442,7 +453,7 @@ fun ArCompassScreen(
         HapticStrength.STRONG -> HapticFeedbackType.LongPress
     }
 
-    // Single haptic pulse when entering tolerance of Qibla or Target
+    // Single haptic pulse when entering tolerance of Qibla, Target, or Backtrack target
     var wasFacingQibla by remember { mutableStateOf(false) }
     LaunchedEffect(isFacingQibla, isQiblaEnabled, settings.hapticStrength) {
         if (isQiblaEnabled && isFacingQibla && !wasFacingQibla && alignmentHapticType != null) {
@@ -458,10 +469,37 @@ fun ArCompassScreen(
         }
         wasFacingTarget = hasTarget && isFacingTarget
     }
+    var wasFacingBacktrack by remember(backtrackGuideState?.currentTargetIndex) { mutableStateOf(false) }
+    LaunchedEffect(
+        isFacingBacktrack,
+        backtrackBearingTrue != null,
+        settings.backtrackWaypointHapticsEnabled,
+        settings.hapticStrength,
+    ) {
+        val hasBacktrack = backtrackBearingTrue != null
+        if (hasBacktrack && isFacingBacktrack && !wasFacingBacktrack &&
+            settings.backtrackWaypointHapticsEnabled && alignmentHapticType != null
+        ) {
+            haptic.performHapticFeedback(alignmentHapticType)
+        }
+        wasFacingBacktrack = hasBacktrack && isFacingBacktrack
+    }
+    val backtrackReachedCount = backtrackGuideState?.waypointReachedEventCount ?: 0
+    val backtrackArrivedCount = backtrackGuideState?.arrivedEventCount ?: 0
+    var lastBacktrackPulseCount by remember { mutableIntStateOf(backtrackReachedCount + backtrackArrivedCount) }
+    LaunchedEffect(backtrackReachedCount, backtrackArrivedCount, settings.backtrackWaypointHapticsEnabled, settings.hapticStrength) {
+        val total = backtrackReachedCount + backtrackArrivedCount
+        if (total > lastBacktrackPulseCount && settings.backtrackWaypointHapticsEnabled && settings.hapticStrength != HapticStrength.OFF) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        lastBacktrackPulseCount = total
+    }
 
     val qiblaColor = qiblaAccentColor(isDarkTheme = true, isAligned = isFacingQibla)
     val targetColor = if (isFacingTarget) semanticGoodColors(true).second else Color(0xFF38BDF8)
+    val backtrackColor = if (isFacingBacktrack) semanticGoodColors(true).second else Color(0xFFF59E0B)
     val qiblaLabel = stringResource(R.string.qibla_toggle_label)
+    val backtrackLabel = stringResource(R.string.backtrack_ar_marker_label)
     val sunLabel = stringResource(R.string.sun_label)
     val moonLabel = stringResource(R.string.moon_label)
 
@@ -478,12 +516,34 @@ fun ArCompassScreen(
         targetDistanceMeters,
         isFacingTarget,
         targetColor,
+        backtrackGuidance,
+        backtrackBearingOnDial,
+        isFacingBacktrack,
+        backtrackColor,
+        backtrackLabel,
         settings.distanceUnit,
         qiblaLabel,
         sunLabel,
         moonLabel,
     ) {
         buildList {
+            if (backtrackGuidance != null && !backtrackGuidance.hasArrived && backtrackBearingOnDial != null) {
+                add(
+                    ArMarkerItem(
+                        id = "backtrack",
+                        label = backtrackLabel,
+                        subtitle = Formatters.formatWaypointDistance(
+                            backtrackGuidance.distanceToTargetMeters,
+                            settings.distanceUnit,
+                        ),
+                        bearingOnDialDegrees = backtrackBearingOnDial,
+                        altitudeDegrees = null,
+                        color = backtrackColor,
+                        icon = Icons.Outlined.Route,
+                        isAligned = isFacingBacktrack,
+                    )
+                )
+            }
             if (targetWaypoint != null && targetBearingOnDial != null) {
                 val distLabel = targetDistanceMeters?.let {
                     Formatters.formatWaypointDistance(it, settings.distanceUnit)
@@ -624,7 +684,7 @@ fun ArCompassScreen(
         }
 
         val needsLocation = locationGranted == null &&
-            (isQiblaEnabled || isSunMoonEnabled || targetWaypoint != null)
+            (isQiblaEnabled || isSunMoonEnabled || targetWaypoint != null || backtrackGuideState != null)
 
         ArOverlayHud(
             headingDegrees = activeHeading,
@@ -644,6 +704,9 @@ fun ArCompassScreen(
             targetBearingOnDialDegrees = targetBearingOnDial,
             isFacingTarget = isFacingTarget,
             targetMarkerColor = targetColor,
+            backtrackBearingOnDialDegrees = backtrackBearingOnDial,
+            isFacingBacktrack = isFacingBacktrack,
+            backtrackMarkerColor = backtrackColor,
             lockedBearingDegrees = lockedBearingDegrees,
             markers = markers,
             sunArcSamples = sunArcSamples,

@@ -122,6 +122,9 @@ fun ArOverlayHud(
     targetBearingOnDialDegrees: Float?,
     isFacingTarget: Boolean,
     targetMarkerColor: Color,
+    backtrackBearingOnDialDegrees: Float? = null,
+    isFacingBacktrack: Boolean = false,
+    backtrackMarkerColor: Color = Color.Unspecified,
     lockedBearingDegrees: Float?,
     markers: List<ArMarkerItem>,
     sunArcSamples: List<ArSunArcSample>,
@@ -152,7 +155,7 @@ fun ArOverlayHud(
         val bottomSafePx = (heightPx - with(density) { 125.dp.toPx() }).coerceAtLeast(topSafePx + 40f)
         val centerBandY = ((topSafePx + bottomSafePx) * 0.5f).coerceIn(topSafePx, bottomSafePx)
 
-        val anyAligned = isFacingQibla || isFacingTarget
+        val anyAligned = isFacingQibla || isFacingTarget || isFacingBacktrack
         val reticleColor = if (anyAligned) AccuracyGoodDark else Color.White
 
         // Edge scrims so white HUD typography remains high-contrast against bright sky or foliage
@@ -318,6 +321,9 @@ fun ArOverlayHud(
                 targetBearingDegrees = targetBearingOnDialDegrees,
                 isFacingTarget = isFacingTarget,
                 targetMarkerColor = targetMarkerColor,
+                backtrackBearingDegrees = backtrackBearingOnDialDegrees,
+                isFacingBacktrack = isFacingBacktrack,
+                backtrackMarkerColor = backtrackMarkerColor,
                 lockedBearingDegrees = lockedBearingDegrees,
                 modifier = Modifier.testTag("ar_compass_tape"),
             )

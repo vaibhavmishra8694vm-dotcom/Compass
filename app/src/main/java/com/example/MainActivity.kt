@@ -108,6 +108,11 @@ class MainActivity : FragmentActivity() {
             val lockedBearingDegrees by viewModel.lockedBearingDegrees.collectAsStateWithLifecycle()
             val showCalibrationPrompt by viewModel.showCalibrationPrompt.collectAsStateWithLifecycle()
             val calibratedConfirmationCount by viewModel.calibratedConfirmationCount.collectAsStateWithLifecycle()
+            val backtrackPathsState by viewModel.backtrackPathsState.collectAsStateWithLifecycle()
+            val backtrackRecordingSnapshot by viewModel.backtrackRecordingSnapshot.collectAsStateWithLifecycle()
+            val stoppedBacktrackSession by viewModel.stoppedBacktrackSession.collectAsStateWithLifecycle()
+            val backtrackGuideState by viewModel.backtrackGuideState.collectAsStateWithLifecycle()
+            val backtrackSaveFullPrompt by viewModel.backtrackSaveFullPrompt.collectAsStateWithLifecycle()
 
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -137,7 +142,14 @@ class MainActivity : FragmentActivity() {
             ) && deviceCanLock
 
             val isSensitiveSurfaceVisible = hasCompletedOnboarding == true && (
-                (!isSettingsOnTop && (selectedTab == CompassTab.PLACES || tripState.isRunning || tripState.hasStarted)) ||
+                (!isSettingsOnTop && (
+                    selectedTab == CompassTab.PLACES ||
+                        tripState.isRunning ||
+                        tripState.hasStarted ||
+                        backtrackRecordingSnapshot.isRecording ||
+                        stoppedBacktrackSession != null ||
+                        backtrackGuideState != null
+                    )) ||
                     isCompassSensitiveSheetOpen
                 )
 
@@ -278,6 +290,24 @@ class MainActivity : FragmentActivity() {
                                                 },
                                                 onLocationStatusChanged = viewModel::onLocationStatusChanged,
                                                 onHeadingObserved = viewModel::onHeadingObserved,
+                                                backtrackPathsState = backtrackPathsState,
+                                                backtrackRecordingSnapshot = backtrackRecordingSnapshot,
+                                                stoppedBacktrackSession = stoppedBacktrackSession,
+                                                backtrackGuideState = backtrackGuideState,
+                                                backtrackSaveFullPrompt = backtrackSaveFullPrompt,
+                                                onMarkBacktrackWarningShown = viewModel::markBacktrackWarningShown,
+                                                onSetShowBacktrackCard = viewModel::setShowBacktrackCard,
+                                                onStartBacktrackGuideFromPath = viewModel::startBacktrackGuideFromPath,
+                                                onStartBacktrackGuideFromUnkept = viewModel::startBacktrackGuideFromUnkept,
+                                                onSetBacktrackReturnMode = viewModel::setBacktrackReturnMode,
+                                                onStopBacktrackGuide = viewModel::stopBacktrackGuide,
+                                                onSaveUnkeptBacktrackPath = viewModel::saveUnkeptBacktrackPath,
+                                                onConfirmReplaceOldestBacktrackPath = viewModel::confirmReplaceOldestBacktrackPath,
+                                                onDismissBacktrackSaveFullPrompt = viewModel::dismissBacktrackSaveFullPrompt,
+                                                onDiscardUnkeptBacktrackSession = viewModel::discardUnkeptBacktrackSession,
+                                                onDismissBacktrackStopReason = viewModel::dismissBacktrackStopReason,
+                                                onDeleteBacktrackPath = viewModel::deleteBacktrackPath,
+                                                onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
                                             )
                                         }
 
@@ -323,6 +353,13 @@ class MainActivity : FragmentActivity() {
                                                 onDeleteAllSavedPlaces = viewModel::resetSavedPlaces,
                                                 onEraseAllAppData = viewModel::eraseAllAppData,
                                                 onCalibrateNow = { showCalibrationFromSettings = true },
+                                                onSetBacktrackSpacingMeters = viewModel::setBacktrackSpacingMeters,
+                                                onSetBacktrackMinAccuracyMeters = viewModel::setBacktrackMinAccuracyMeters,
+                                                onSetBacktrackDefaultReturnMode = viewModel::setBacktrackDefaultReturnMode,
+                                                onSetBacktrackAutoStop = viewModel::setBacktrackAutoStop,
+                                                onSetBacktrackWaypointHapticsEnabled = viewModel::setBacktrackWaypointHapticsEnabled,
+                                                onSetShowBacktrackCard = viewModel::setShowBacktrackCard,
+                                                onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
                                             )
                                         }
                                     }

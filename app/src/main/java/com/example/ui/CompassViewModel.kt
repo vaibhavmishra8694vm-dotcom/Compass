@@ -8,16 +8,23 @@ import com.example.data.AltitudeUnit
 import com.example.data.AppLockScope
 import com.example.data.AppLockTimeout
 import com.example.data.AppSettings
+import com.example.data.BacktrackLoadState
+import com.example.data.BacktrackPath
+import com.example.data.BacktrackPathValidator
+import com.example.data.BacktrackRepository
 import com.example.data.CoordinateFormat
 import com.example.data.CoordinatePrecision
 import com.example.data.DataStoreSettingsRepository
 import com.example.data.DistanceUnit
+import com.example.data.EncryptedFileBacktrackRepository
 import com.example.data.EncryptedFileWaypointRepository
 import com.example.data.HapticStrength
 import com.example.data.HeadingSmoothing
+import com.example.data.InMemoryBacktrackRepository
 import com.example.data.InMemoryWaypointRepository
 import com.example.data.InterferenceSensitivity
 import com.example.data.NorthMode
+import com.example.data.SaveBacktrackPathResult
 import com.example.data.ScreenshotProtection
 import com.example.data.SettingsRepository
 import com.example.data.SpeedUnit
@@ -28,12 +35,21 @@ import com.example.data.Waypoint
 import com.example.data.WaypointRepository
 import com.example.data.WaypointValidator
 import com.example.data.WaypointsLoadState
+import com.example.location.BacktrackRecordingSnapshot
+import com.example.location.BacktrackSessionManager
+import com.example.location.BacktrackStopReason
 import com.example.location.LocationStatus
+import com.example.location.StoppedBacktrackSession
 import com.example.sensors.SensorAccuracy
 import com.example.sensors.roundedDegrees
 import com.example.utils.AppErrorReporter
 import com.example.utils.AppLockManager
 import com.example.utils.AppLockSessionState
+import com.example.utils.BacktrackAutoStop
+import com.example.utils.BacktrackGuidance
+import com.example.utils.BacktrackGuide
+import com.example.utils.BacktrackPoint
+import com.example.utils.BacktrackReturnMode
 import com.example.utils.DeclinationTracker
 import com.example.utils.DirectionUtils
 import com.example.utils.TripFix
@@ -64,14 +80,31 @@ data class PlotDirectionMark(
     val zone: VastuZone,
 )
 
+data class BacktrackGuideSessionState(
+    val sourceId: String?,
+    val name: String,
+    val points: List<BacktrackPoint>,
+    val returnMode: BacktrackReturnMode,
+    val currentTargetIndex: Int,
+    val guidance: BacktrackGuidance?,
+    val waypointReachedEventCount: Int = 0,
+    val arrivedEventCount: Int = 0,
+)
+
+data class BacktrackPendingSaveFullPrompt(
+    val proposedName: String,
+    val oldestExistingPath: BacktrackPath,
+)
+
 /**
  * Holds UI preferences (via DataStore), active navigation tab, Qibla / Sun-Moon toggles,
- * encrypted offline waypoints + active target, locked bearing, cached offline magnetic
- * declination, figure-8 calibration prompt state, and throttled heading persistence.
+ * encrypted offline waypoints + active target, encrypted Backtrack paths + live return guidance,
+ * locked bearing, cached offline magnetic declination, calibration prompt, and throttled widget updates.
  */
 class CompassViewModel(
     private val settingsRepository: SettingsRepository,
     private val waypointRepository: WaypointRepository = InMemoryWaypointRepository(),
+    private val backtrackRepository: BacktrackRepository = InMemoryBacktrackRepository(),
     private val onWidgetHeadingSaved: (suspend () -> Unit)? = null,
 ) : ViewModel() {
 
@@ -132,6 +165,21 @@ class CompassViewModel(
 
     val waypointsState: StateFlow<WaypointsLoadState> = waypointRepository.waypointsState
 
+    val backtrackPathsState: StateFlow<BacktrackLoadState> = backtrackRepository.pathsState
+    val backtrackRecordingSnapshot: StateFlow<BacktrackRecordingSnapshot> =
+        BacktrackSessionManager.recordingSnapshot
+    val stoppedBacktrackSession: StateFlow<StoppedBacktrackSession?> =
+        BacktrackSessionManager.stoppedUnkeptSession
+
+    private val _backtrackGuideState = MutableStateFlow<BacktrackGuideSessionState?>(null)
+    val backtrackGuideState: StateFlow<BacktrackGuideSessionState?> = _backtrackGuideState.asStateFlow()
+
+    private val _backtrackSaveFullPrompt = MutableStateFlow<BacktrackPendingSaveFullPrompt?>(null)
+    val backtrackSaveFullPrompt: StateFlow<BacktrackPendingSaveFullPrompt?> =
+        _backtrackSaveFullPrompt.asStateFlow()
+
+    private var latestGrantedLocation: LocationStatus.Granted? = null
+
     private val _selectedTargetId = MutableStateFlow<String?>(null)
     val selectedTargetId: StateFlow<String?> = _selectedTargetId.asStateFlow()
 
@@ -168,6 +216,11 @@ class CompassViewModel(
     init {
         viewModelScope.launch {
             settingsRepository.settingsFlow.collect { loaded ->
+                BacktrackSessionManager.updateSettings(
+                    spacingMeters = loaded.backtrackSpacingMeters,
+                    minAccuracyMeters = loaded.backtrackMinAccuracyMeters,
+                    autoStop = loaded.backtrackAutoStop,
+                )
                 val wasInitialized = _isSettingsInitialized.value
                 if (!wasInitialized) {
                     _isSettingsInitialized.value = true
@@ -327,6 +380,34 @@ class CompassViewModel(
         viewModelScope.launch { runCatching { settingsRepository.setShowShareLocationNotice(enabled) } }
     }
 
+    fun setBacktrackSpacingMeters(meters: Float) {
+        viewModelScope.launch { runCatching { settingsRepository.setBacktrackSpacingMeters(meters) } }
+    }
+
+    fun setBacktrackMinAccuracyMeters(meters: Float) {
+        viewModelScope.launch { runCatching { settingsRepository.setBacktrackMinAccuracyMeters(meters) } }
+    }
+
+    fun setBacktrackDefaultReturnMode(mode: BacktrackReturnMode) {
+        viewModelScope.launch { runCatching { settingsRepository.setBacktrackDefaultReturnMode(mode) } }
+    }
+
+    fun setBacktrackAutoStop(autoStop: BacktrackAutoStop) {
+        viewModelScope.launch { runCatching { settingsRepository.setBacktrackAutoStop(autoStop) } }
+    }
+
+    fun setBacktrackWaypointHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setBacktrackWaypointHapticsEnabled(enabled) } }
+    }
+
+    fun setShowBacktrackCard(visible: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setShowBacktrackCard(visible) } }
+    }
+
+    fun markBacktrackWarningShown() {
+        viewModelScope.launch { runCatching { settingsRepository.setHasShownBacktrackWarning(true) } }
+    }
+
     fun resetSettingsToDefaults() {
         _lockSessionState.value = AppLockManager.onAppLockDisabled()
         viewModelScope.launch { runCatching { settingsRepository.resetToDefaults() } }
@@ -337,6 +418,9 @@ class CompassViewModel(
         _lockedBearingDegrees.value = null
         _markedPlotDirection.value = null
         _tripState.value = TripTracker.reset()
+        _backtrackGuideState.value = null
+        _backtrackSaveFullPrompt.value = null
+        BacktrackSessionManager.clearAllInMemoryState()
         _declinationDegrees.value = null
         _isQiblaEnabled.value = false
         _isSunMoonEnabled.value = false
@@ -345,6 +429,7 @@ class CompassViewModel(
         _lockSessionState.value = AppLockManager.onAppLockDisabled()
         viewModelScope.launch {
             runCatching { waypointRepository.resetSavedPlaces() }
+            runCatching { backtrackRepository.deleteAllPaths() }
             runCatching { settingsRepository.eraseAllAppData() }
         }
     }
@@ -502,6 +587,175 @@ class CompassViewModel(
         }
     }
 
+    // ---- Backtrack Guidance & Encrypted Path Management ----
+
+    fun startBacktrackGuide(
+        points: List<BacktrackPoint>,
+        pathName: String,
+        sourceId: String? = null,
+        returnMode: BacktrackReturnMode = settings.value.backtrackDefaultReturnMode,
+    ) {
+        if (points.isEmpty()) return
+        val bounded = points.take(BacktrackPathValidator.MAX_POINTS_PER_PATH)
+        val initialIdx = BacktrackGuide.initialTargetIndex(bounded, returnMode)
+        val loc = latestGrantedLocation
+        val initialGuidance = if (loc != null) {
+            BacktrackGuide.computeGuidance(
+                currentLatitude = loc.latitude,
+                currentLongitude = loc.longitude,
+                currentAccuracyMeters = loc.accuracyMeters,
+                breadcrumbs = bounded,
+                currentTargetIndex = initialIdx,
+                returnMode = returnMode,
+            )
+        } else {
+            null
+        }
+        _backtrackGuideState.value = BacktrackGuideSessionState(
+            sourceId = sourceId,
+            name = BacktrackPathValidator.sanitizeName(pathName).ifEmpty { "Trail" },
+            points = bounded,
+            returnMode = returnMode,
+            currentTargetIndex = initialGuidance?.targetIndex ?: initialIdx,
+            guidance = initialGuidance,
+        )
+    }
+
+    fun startBacktrackGuideFromPath(
+        path: BacktrackPath,
+        returnMode: BacktrackReturnMode = settings.value.backtrackDefaultReturnMode,
+    ) {
+        startBacktrackGuide(
+            points = path.points,
+            pathName = path.name,
+            sourceId = path.id,
+            returnMode = returnMode,
+        )
+    }
+
+    fun startBacktrackGuideFromUnkept(
+        defaultLabel: String = "Current trail",
+        returnMode: BacktrackReturnMode = settings.value.backtrackDefaultReturnMode,
+    ) {
+        val unkept = BacktrackSessionManager.stoppedUnkeptSession.value ?: return
+        startBacktrackGuide(
+            points = unkept.points,
+            pathName = defaultLabel,
+            sourceId = null,
+            returnMode = returnMode,
+        )
+    }
+
+    fun setBacktrackReturnMode(mode: BacktrackReturnMode) {
+        val current = _backtrackGuideState.value ?: return
+        if (current.returnMode == mode) return
+        val newTargetIdx = BacktrackGuide.initialTargetIndex(current.points, mode)
+        val loc = latestGrantedLocation
+        val updatedGuidance = if (loc != null) {
+            BacktrackGuide.computeGuidance(
+                currentLatitude = loc.latitude,
+                currentLongitude = loc.longitude,
+                currentAccuracyMeters = loc.accuracyMeters,
+                breadcrumbs = current.points,
+                currentTargetIndex = newTargetIdx,
+                returnMode = mode,
+            )
+        } else {
+            null
+        }
+        _backtrackGuideState.value = current.copy(
+            returnMode = mode,
+            currentTargetIndex = updatedGuidance?.targetIndex ?: newTargetIdx,
+            guidance = updatedGuidance,
+        )
+    }
+
+    fun stopBacktrackGuide() {
+        _backtrackGuideState.value = null
+    }
+
+    fun saveUnkeptBacktrackPath(
+        name: String,
+        replaceOldestIfFull: Boolean = false,
+    ) {
+        val session = BacktrackSessionManager.stoppedUnkeptSession.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                when (
+                    val result = backtrackRepository.savePath(
+                        name = name,
+                        createdAtMillis = session.createdAtWallMillis,
+                        durationMillis = session.durationMillis,
+                        distanceMeters = session.distanceMeters,
+                        points = session.points,
+                        replaceOldestIfFull = replaceOldestIfFull,
+                    )
+                ) {
+                    is SaveBacktrackPathResult.Success -> {
+                        _backtrackSaveFullPrompt.value = null
+                        BacktrackSessionManager.clearUnkeptSession()
+                        _backtrackGuideState.update { guide ->
+                            if (guide != null && guide.sourceId == null) {
+                                guide.copy(sourceId = result.path.id, name = result.path.name)
+                            } else {
+                                guide
+                            }
+                        }
+                    }
+
+                    is SaveBacktrackPathResult.StorageFull -> {
+                        _backtrackSaveFullPrompt.value = BacktrackPendingSaveFullPrompt(
+                            proposedName = BacktrackPathValidator.sanitizeName(name).ifEmpty { "Trail" },
+                            oldestExistingPath = result.oldestPath,
+                        )
+                    }
+
+                    SaveBacktrackPathResult.InvalidInput -> Unit
+                }
+            }.onFailure { err ->
+                AppErrorReporter.recordError("BacktrackSave", err)
+            }
+        }
+    }
+
+    fun confirmReplaceOldestBacktrackPath() {
+        val prompt = _backtrackSaveFullPrompt.value ?: return
+        saveUnkeptBacktrackPath(name = prompt.proposedName, replaceOldestIfFull = true)
+    }
+
+    fun dismissBacktrackSaveFullPrompt() {
+        _backtrackSaveFullPrompt.value = null
+    }
+
+    fun discardUnkeptBacktrackSession() {
+        if (_backtrackGuideState.value?.sourceId == null) {
+            _backtrackGuideState.value = null
+        }
+        _backtrackSaveFullPrompt.value = null
+        BacktrackSessionManager.clearUnkeptSession()
+    }
+
+    fun dismissBacktrackStopReason() {
+        BacktrackSessionManager.clearStopReasonNotice()
+    }
+
+    fun deleteBacktrackPath(id: String) {
+        if (_backtrackGuideState.value?.sourceId == id) {
+            _backtrackGuideState.value = null
+        }
+        viewModelScope.launch {
+            runCatching { backtrackRepository.deletePath(id) }
+        }
+    }
+
+    fun deleteAllBacktrackPaths() {
+        _backtrackGuideState.value = null
+        _backtrackSaveFullPrompt.value = null
+        viewModelScope.launch {
+            runCatching { backtrackRepository.deleteAllPaths() }
+        }
+    }
+
     fun openCalibrationManually(currentAccuracy: SensorAccuracy?) {
         sawLowAccuracyWhilePromptOpen = isLowAccuracy(currentAccuracy)
         _showCalibrationPrompt.value = true
@@ -563,6 +817,7 @@ class CompassViewModel(
      */
     fun onLocationStatusChanged(status: LocationStatus) {
         if (status is LocationStatus.Granted) {
+            latestGrantedLocation = status
             runCatching {
                 val computed = declinationTracker.getOrUpdate(
                     latitude = status.latitude,
@@ -588,6 +843,38 @@ class CompassViewModel(
                         )
                     }
                 }
+
+                // Update active Backtrack return-path guidance and trigger reached/arrival counters
+                val activeGuide = _backtrackGuideState.value
+                if (activeGuide != null) {
+                    val newGuidance = BacktrackGuide.computeGuidance(
+                        currentLatitude = status.latitude,
+                        currentLongitude = status.longitude,
+                        currentAccuracyMeters = status.accuracyMeters,
+                        breadcrumbs = activeGuide.points,
+                        currentTargetIndex = activeGuide.currentTargetIndex,
+                        returnMode = activeGuide.returnMode,
+                    )
+                    if (newGuidance != null) {
+                        val wasArrived = activeGuide.guidance?.hasArrived == true
+                        val newlyArrived = newGuidance.hasArrived && !wasArrived
+                        val reachedWaypoint = newGuidance.advancedFromPreviousTarget
+                        _backtrackGuideState.value = activeGuide.copy(
+                            currentTargetIndex = newGuidance.targetIndex,
+                            guidance = newGuidance,
+                            waypointReachedEventCount = if (reachedWaypoint) {
+                                activeGuide.waypointReachedEventCount + 1
+                            } else {
+                                activeGuide.waypointReachedEventCount
+                            },
+                            arrivedEventCount = if (newlyArrived) {
+                                activeGuide.arrivedEventCount + 1
+                            } else {
+                                activeGuide.arrivedEventCount
+                            },
+                        )
+                    }
+                }
             }.onFailure { err ->
                 AppErrorReporter.recordError("LocationStatusUpdate", err)
             }
@@ -600,6 +887,7 @@ class CompassViewModel(
     class Factory(
         private val settingsRepository: SettingsRepository,
         private val waypointRepository: WaypointRepository,
+        private val backtrackRepository: BacktrackRepository = InMemoryBacktrackRepository(),
         private val onWidgetHeadingSaved: (suspend () -> Unit)? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -610,6 +898,7 @@ class CompassViewModel(
             return CompassViewModel(
                 settingsRepository = settingsRepository,
                 waypointRepository = waypointRepository,
+                backtrackRepository = backtrackRepository,
                 onWidgetHeadingSaved = onWidgetHeadingSaved,
             ) as T
         }
@@ -621,6 +910,7 @@ class CompassViewModel(
             ): Factory = Factory(
                 settingsRepository = DataStoreSettingsRepository.getInstance(context),
                 waypointRepository = EncryptedFileWaypointRepository.getInstance(context),
+                backtrackRepository = EncryptedFileBacktrackRepository.getInstance(context),
                 onWidgetHeadingSaved = onWidgetHeadingSaved,
             )
         }

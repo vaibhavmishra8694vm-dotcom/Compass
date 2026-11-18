@@ -100,6 +100,8 @@ import com.example.ui.components.SwitchSettingItem
 import com.example.ui.components.canAuthenticateAppLock
 import com.example.ui.components.openSystemSecuritySettings
 import com.example.ui.components.promptBiometricUnlock
+import com.example.utils.BacktrackAutoStop
+import com.example.utils.BacktrackReturnMode
 import com.example.utils.findFragmentActivity
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -109,6 +111,9 @@ private enum class ActiveChoiceSheet {
     SMOOTHING,
     VERTICAL_MODE,
     TRIP_ACCURACY,
+    BACKTRACK_SPACING,
+    BACKTRACK_ACCURACY,
+    BACKTRACK_AUTO_STOP,
     APP_LOCK_TIMEOUT,
     SCREENSHOT_PROTECTION,
     SHARED_PRECISION,
@@ -157,6 +162,13 @@ fun SettingsScreen(
     onDeleteAllSavedPlaces: () -> Unit = {},
     onEraseAllAppData: () -> Unit = {},
     onCalibrateNow: () -> Unit = {},
+    onSetBacktrackSpacingMeters: (Float) -> Unit = {},
+    onSetBacktrackMinAccuracyMeters: (Float) -> Unit = {},
+    onSetBacktrackDefaultReturnMode: (BacktrackReturnMode) -> Unit = {},
+    onSetBacktrackAutoStop: (BacktrackAutoStop) -> Unit = {},
+    onSetBacktrackWaypointHapticsEnabled: (Boolean) -> Unit = {},
+    onSetShowBacktrackCard: (Boolean) -> Unit = {},
+    onDeleteAllBacktrackPaths: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -169,15 +181,18 @@ fun SettingsScreen(
     var showNoScreenLockDialog by remember { mutableStateOf(false) }
     var showResetConfirmation by remember { mutableStateOf(false) }
     var showDeleteAllPlacesDialog by remember { mutableStateOf(false) }
+    var showDeleteAllBacktrackDialog by remember { mutableStateOf(false) }
     var showEraseAllDataDialog by remember { mutableStateOf(false) }
 
     val authTitle = stringResource(R.string.app_lock_confirm_identity_title)
     val authEnableSubtitle = stringResource(R.string.app_lock_confirm_enable_subtitle)
     val authDisableSubtitle = stringResource(R.string.app_lock_confirm_disable_subtitle)
     val authDeletePlacesSubtitle = stringResource(R.string.app_lock_confirm_delete_places_subtitle)
+    val authDeleteBacktrackSubtitle = stringResource(R.string.app_lock_confirm_delete_backtrack_subtitle)
     val authEraseDataSubtitle = stringResource(R.string.app_lock_confirm_erase_data_subtitle)
     val authUnavailableMessage = stringResource(R.string.app_lock_error_unavailable)
     val deletedPlacesMessage = stringResource(R.string.settings_delete_all_places_done)
+    val deletedBacktrackMessage = stringResource(R.string.settings_delete_all_backtrack_done)
 
     fun pulseIfEnabled(overrideStrength: HapticStrength? = null) {
         val strength = overrideStrength ?: settings.hapticStrength
@@ -844,7 +859,120 @@ fun SettingsScreen(
                     }
                 }
 
-                // 6. About & Reset
+                // 6. Backtrack
+                item {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_backtrack),
+                        isDarkTheme = isDarkTheme,
+                    ) {
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_show_backtrack_card_title),
+                            supporting = stringResource(R.string.settings_show_backtrack_card_subtitle),
+                            icon = Icons.Outlined.Route,
+                            checked = settings.showBacktrackCard,
+                            onCheckedChange = { visible ->
+                                pulseIfEnabled()
+                                onSetShowBacktrackCard(visible)
+                            },
+                            testTag = "setting_show_backtrack_card_switch",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_backtrack_spacing_title),
+                            supporting = stringResource(
+                                R.string.settings_backtrack_spacing_format,
+                                settings.backtrackSpacingMeters.roundToInt(),
+                            ),
+                            icon = Icons.Outlined.Straighten,
+                            onClick = { activeSheet = ActiveChoiceSheet.BACKTRACK_SPACING },
+                            testTag = "setting_backtrack_spacing_item",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_backtrack_accuracy_title),
+                            supporting = stringResource(
+                                R.string.settings_backtrack_accuracy_format,
+                                settings.backtrackMinAccuracyMeters.roundToInt(),
+                            ),
+                            icon = Icons.Outlined.Tune,
+                            onClick = { activeSheet = ActiveChoiceSheet.BACKTRACK_ACCURACY },
+                            testTag = "setting_backtrack_accuracy_item",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_backtrack_return_mode_title),
+                            icon = Icons.Outlined.Explore,
+                            options = listOf(
+                                BacktrackReturnMode.SAME_PATH to stringResource(R.string.backtrack_mode_same_path),
+                                BacktrackReturnMode.STRAIGHT_TO_START to stringResource(R.string.backtrack_mode_straight_start),
+                            ),
+                            selected = settings.backtrackDefaultReturnMode,
+                            onSelect = { mode ->
+                                if (mode != settings.backtrackDefaultReturnMode) {
+                                    pulseIfEnabled()
+                                    onSetBacktrackDefaultReturnMode(mode)
+                                }
+                            },
+                            testTagPrefix = "setting_backtrack_return_mode",
+                        )
+
+                        SectionDivider()
+
+                        val autoStopLabel = when (settings.backtrackAutoStop) {
+                            BacktrackAutoStop.NEVER -> stringResource(R.string.backtrack_auto_stop_never)
+                            BacktrackAutoStop.HOURS_4 -> stringResource(R.string.backtrack_auto_stop_4h)
+                            BacktrackAutoStop.HOURS_12 -> stringResource(R.string.backtrack_auto_stop_12h)
+                        }
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_backtrack_auto_stop_title),
+                            supporting = autoStopLabel,
+                            icon = Icons.Outlined.Timer,
+                            onClick = { activeSheet = ActiveChoiceSheet.BACKTRACK_AUTO_STOP },
+                            testTag = "setting_backtrack_auto_stop_item",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_backtrack_waypoint_haptics_title),
+                            supporting = stringResource(R.string.settings_backtrack_waypoint_haptics_subtitle),
+                            icon = Icons.Outlined.Vibration,
+                            checked = settings.backtrackWaypointHapticsEnabled,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetBacktrackWaypointHapticsEnabled(enabled)
+                            },
+                            testTag = "setting_backtrack_waypoint_haptics_switch",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_delete_all_backtrack_title),
+                            supporting = stringResource(R.string.settings_delete_all_backtrack_subtitle),
+                            icon = Icons.Outlined.DeleteSweep,
+                            onClick = {
+                                if (settings.appLockEnabled && canAuthenticateAppLock(context)) {
+                                    authenticateThen(authDeleteBacktrackSubtitle) {
+                                        showDeleteAllBacktrackDialog = true
+                                    }
+                                } else {
+                                    showDeleteAllBacktrackDialog = true
+                                }
+                            },
+                            testTag = "setting_delete_all_backtrack_item",
+                            destructive = true,
+                        )
+                    }
+                }
+
+                // 7. About & Reset
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_about),
@@ -981,6 +1109,60 @@ fun SettingsScreen(
             )
         }
 
+        ActiveChoiceSheet.BACKTRACK_SPACING -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_backtrack_spacing_title),
+                options = listOf(
+                    15f to stringResource(R.string.settings_backtrack_spacing_15m),
+                    25f to stringResource(R.string.settings_backtrack_spacing_25m),
+                    40f to stringResource(R.string.settings_backtrack_spacing_40m),
+                ),
+                selected = settings.backtrackSpacingMeters,
+                onSelect = { spacing ->
+                    pulseIfEnabled()
+                    onSetBacktrackSpacingMeters(spacing)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.BACKTRACK_ACCURACY -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_backtrack_accuracy_title),
+                options = listOf(
+                    20f to stringResource(R.string.settings_backtrack_accuracy_20m),
+                    30f to stringResource(R.string.settings_backtrack_accuracy_30m),
+                    50f to stringResource(R.string.settings_backtrack_accuracy_50m),
+                ),
+                selected = settings.backtrackMinAccuracyMeters,
+                onSelect = { minAccuracy ->
+                    pulseIfEnabled()
+                    onSetBacktrackMinAccuracyMeters(minAccuracy)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.BACKTRACK_AUTO_STOP -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_backtrack_auto_stop_title),
+                options = listOf(
+                    BacktrackAutoStop.NEVER to stringResource(R.string.backtrack_auto_stop_never),
+                    BacktrackAutoStop.HOURS_4 to stringResource(R.string.backtrack_auto_stop_4h),
+                    BacktrackAutoStop.HOURS_12 to stringResource(R.string.backtrack_auto_stop_12h),
+                ),
+                selected = settings.backtrackAutoStop,
+                onSelect = { autoStop ->
+                    pulseIfEnabled()
+                    onSetBacktrackAutoStop(autoStop)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
         ActiveChoiceSheet.APP_LOCK_TIMEOUT -> {
             RadioSelectionBottomSheet(
                 title = stringResource(R.string.settings_app_lock_timeout_title),
@@ -1075,6 +1257,22 @@ fun SettingsScreen(
                 coroutineScope.launch { snackbarHostState.showSnackbar(deletedPlacesMessage) }
             },
             onDismiss = { showDeleteAllPlacesDialog = false },
+        )
+    }
+
+    if (showDeleteAllBacktrackDialog) {
+        DestructiveConfirmationDialog(
+            title = stringResource(R.string.backtrack_delete_all_dialog_title),
+            message = stringResource(R.string.backtrack_delete_all_dialog_message),
+            confirmLabel = stringResource(R.string.backtrack_delete_all_button),
+            confirmTag = "confirm_delete_all_backtrack_button",
+            onConfirm = {
+                pulseIfEnabled()
+                onDeleteAllBacktrackPaths()
+                showDeleteAllBacktrackDialog = false
+                coroutineScope.launch { snackbarHostState.showSnackbar(deletedBacktrackMessage) }
+            },
+            onDismiss = { showDeleteAllBacktrackDialog = false },
         )
     }
 

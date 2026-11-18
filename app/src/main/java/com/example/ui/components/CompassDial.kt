@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -67,6 +68,9 @@ fun CompassDial(
     targetBearingOnDialDegrees: Float? = null,
     isFacingTarget: Boolean = false,
     targetMarkerColor: Color = Color.Unspecified,
+    backtrackBearingOnDialDegrees: Float? = null,
+    isFacingBacktrack: Boolean = false,
+    backtrackMarkerColor: Color = Color.Unspecified,
     lockedBearingDegrees: Float? = null,
     showVastuZones: Boolean = false,
     activeVastuZone: VastuZone? = null,
@@ -172,7 +176,26 @@ fun CompassDial(
         label = "target_marker_angle",
     )
 
-    // Unwrap and smoothly animate Locked bearing marker
+    // Unwrap and smoothly animate Backtrack target breadcrumb bearing
+    val targetBacktrack = backtrackBearingOnDialDegrees ?: 0f
+    var unwrappedBacktrack by remember { mutableFloatStateOf(targetBacktrack) }
+    unwrappedBacktrack = remember(backtrackBearingOnDialDegrees) {
+        if (backtrackBearingOnDialDegrees != null) {
+            DirectionUtils.unwrapAngle(unwrappedBacktrack, backtrackBearingOnDialDegrees)
+        } else {
+            unwrappedBacktrack
+        }
+    }
+    val animatedBacktrackAngle by animateFloatAsState(
+        targetValue = unwrappedBacktrack,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        visibilityThreshold = 0.05f,
+        label = "backtrack_marker_angle",
+    )
+
     val targetLocked = lockedBearingDegrees ?: 0f
     var unwrappedLocked by remember { mutableFloatStateOf(targetLocked) }
     unwrappedLocked = remember(lockedBearingDegrees) {
@@ -207,6 +230,11 @@ fun CompassDial(
         MaterialTheme.colorScheme.tertiary
     } else {
         targetMarkerColor
+    }
+    val resolvedBacktrackColor = if (backtrackMarkerColor == Color.Unspecified) {
+        Color(0xFFF59E0B)
+    } else {
+        backtrackMarkerColor
     }
     val lockedColor = Color(0xFF38BDF8)
     val sunColor = Color(0xFFFBBF24)
@@ -369,6 +397,18 @@ fun CompassDial(
                         badgeFillColor = surfaceColor,
                     )
                 }
+
+                // Draw Backtrack breadcrumb marker on the rotating dial ring
+                if (backtrackBearingOnDialDegrees != null) {
+                    drawBacktrackDialMarker(
+                        center = center,
+                        outerRadius = outerRadius,
+                        angleDegrees = animatedBacktrackAngle,
+                        markerColor = resolvedBacktrackColor,
+                        isAligned = isFacingBacktrack,
+                        badgeFillColor = surfaceColor,
+                    )
+                }
             }
 
             // Static center crosshair and pivot dot
@@ -399,6 +439,7 @@ fun CompassDial(
                 outerRadius = outerRadius,
                 markerColor = when {
                     !isActive -> onSurfaceVariantColor
+                    backtrackBearingOnDialDegrees != null && isFacingBacktrack -> resolvedBacktrackColor
                     targetBearingOnDialDegrees != null && isFacingTarget -> resolvedTargetColor
                     qiblaBearingOnDialDegrees != null && isFacingQibla -> resolvedQiblaColor
                     else -> primaryColor
@@ -967,5 +1008,67 @@ private fun DrawScope.drawHorizonSunTick(
         )
     }
 }
+
+/**
+ * Draws the Backtrack target breadcrumb ray, node badge, and outer rim chevron on the dial.
+ */
+private fun DrawScope.drawBacktrackDialMarker(
+    center: Offset,
+    outerRadius: Float,
+    angleDegrees: Float,
+    markerColor: Color,
+    isAligned: Boolean,
+    badgeFillColor: Color,
+) {
+    rotate(degrees = angleDegrees, pivot = center) {
+        drawLine(
+            color = markerColor.copy(alpha = if (isAligned) 0.95f else 0.65f),
+            start = Offset(center.x, center.y - outerRadius * 0.18f),
+            end = Offset(center.x, center.y - outerRadius * 0.62f),
+            strokeWidth = if (isAligned) 2.5.dp.toPx() else 1.8.dp.toPx(),
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+        )
+
+        val nodeCenter = Offset(center.x, center.y - outerRadius * 0.72f)
+        if (isAligned) {
+            drawCircle(
+                color = markerColor.copy(alpha = 0.25f),
+                radius = 15.dp.toPx(),
+                center = nodeCenter,
+            )
+        }
+
+        val radius = 7.dp.toPx()
+        drawCircle(color = badgeFillColor, radius = radius, center = nodeCenter)
+        drawCircle(
+            color = markerColor,
+            radius = radius,
+            center = nodeCenter,
+            style = Stroke(width = 2.dp.toPx()),
+        )
+        // Small forward chevron inside badge
+        val chev = Path().apply {
+            moveTo(nodeCenter.x, nodeCenter.y - 3.dp.toPx())
+            lineTo(nodeCenter.x + 3.dp.toPx(), nodeCenter.y + 2.dp.toPx())
+            lineTo(nodeCenter.x, nodeCenter.y + 0.5.dp.toPx())
+            lineTo(nodeCenter.x - 3.dp.toPx(), nodeCenter.y + 2.dp.toPx())
+            close()
+        }
+        drawPath(path = chev, color = markerColor)
+
+        val arrowTipY = center.y - outerRadius + 1.dp.toPx()
+        val arrowBaseY = center.y - outerRadius + 11.dp.toPx()
+        val halfWidth = 5.5.dp.toPx()
+        val arrowPath = Path().apply {
+            moveTo(center.x, arrowTipY)
+            lineTo(center.x - halfWidth, arrowBaseY)
+            lineTo(center.x + halfWidth, arrowBaseY)
+            close()
+        }
+        drawPath(path = arrowPath, color = markerColor)
+    }
+}
+
 
 

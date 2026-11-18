@@ -9,6 +9,7 @@ import com.example.data.CoordinatePrecision
 import com.example.data.DistanceUnit
 import com.example.data.HapticStrength
 import com.example.data.HeadingSmoothing
+import com.example.data.InMemoryBacktrackRepository
 import com.example.data.InMemoryWaypointRepository
 import com.example.data.InterferenceSensitivity
 import com.example.data.LastKnownHeading
@@ -21,6 +22,9 @@ import com.example.data.TimeFormat
 import com.example.data.VerticalMode
 import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
+import com.example.utils.BacktrackAutoStop
+import com.example.utils.BacktrackPoint
+import com.example.utils.BacktrackReturnMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -185,6 +189,34 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(showShareLocationNotice = enabled)
     }
 
+    override suspend fun setBacktrackSpacingMeters(meters: Float) {
+        _settings.value = _settings.value.copy(backtrackSpacingMeters = meters)
+    }
+
+    override suspend fun setBacktrackMinAccuracyMeters(meters: Float) {
+        _settings.value = _settings.value.copy(backtrackMinAccuracyMeters = meters)
+    }
+
+    override suspend fun setBacktrackDefaultReturnMode(mode: BacktrackReturnMode) {
+        _settings.value = _settings.value.copy(backtrackDefaultReturnMode = mode)
+    }
+
+    override suspend fun setBacktrackAutoStop(autoStop: BacktrackAutoStop) {
+        _settings.value = _settings.value.copy(backtrackAutoStop = autoStop)
+    }
+
+    override suspend fun setBacktrackWaypointHapticsEnabled(enabled: Boolean) {
+        _settings.value = _settings.value.copy(backtrackWaypointHapticsEnabled = enabled)
+    }
+
+    override suspend fun setShowBacktrackCard(visible: Boolean) {
+        _settings.value = _settings.value.copy(showBacktrackCard = visible)
+    }
+
+    override suspend fun setHasShownBacktrackWarning(shown: Boolean) {
+        _settings.value = _settings.value.copy(hasShownBacktrackWarning = shown)
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         headingSaveCount.add(headingDegrees to timestampMillis)
         _lastHeading.value = LastKnownHeading(headingDegrees, timestampMillis)
@@ -255,6 +287,13 @@ class SettingsRepositoryTest {
         assertFalse(defaults.privacyModeEnabled)
         assertEquals(CoordinatePrecision.EXACT, defaults.sharedCoordinatePrecision)
         assertTrue(defaults.showShareLocationNotice)
+        assertEquals(25f, defaults.backtrackSpacingMeters, 0.001f)
+        assertEquals(30f, defaults.backtrackMinAccuracyMeters, 0.001f)
+        assertEquals(BacktrackReturnMode.SAME_PATH, defaults.backtrackDefaultReturnMode)
+        assertEquals(BacktrackAutoStop.NEVER, defaults.backtrackAutoStop)
+        assertTrue(defaults.backtrackWaypointHapticsEnabled)
+        assertTrue(defaults.showBacktrackCard)
+        assertFalse(defaults.hasShownBacktrackWarning)
     }
 
     @Test
@@ -291,6 +330,13 @@ class SettingsRepositoryTest {
         repo.setPrivacyModeEnabled(true)
         repo.setSharedCoordinatePrecision(CoordinatePrecision.APPROX_1KM)
         repo.setShowShareLocationNotice(false)
+        repo.setBacktrackSpacingMeters(40f)
+        repo.setBacktrackMinAccuracyMeters(50f)
+        repo.setBacktrackDefaultReturnMode(BacktrackReturnMode.STRAIGHT_TO_START)
+        repo.setBacktrackAutoStop(BacktrackAutoStop.HOURS_12)
+        repo.setBacktrackWaypointHapticsEnabled(false)
+        repo.setShowBacktrackCard(false)
+        repo.setHasShownBacktrackWarning(true)
 
         val modified = repo.settingsFlow.first()
         assertEquals(ThemePreference.LIGHT, modified.theme)
@@ -324,6 +370,13 @@ class SettingsRepositoryTest {
         assertTrue(modified.privacyModeEnabled)
         assertEquals(CoordinatePrecision.APPROX_1KM, modified.sharedCoordinatePrecision)
         assertFalse(modified.showShareLocationNotice)
+        assertEquals(40f, modified.backtrackSpacingMeters, 0.001f)
+        assertEquals(50f, modified.backtrackMinAccuracyMeters, 0.001f)
+        assertEquals(BacktrackReturnMode.STRAIGHT_TO_START, modified.backtrackDefaultReturnMode)
+        assertEquals(BacktrackAutoStop.HOURS_12, modified.backtrackAutoStop)
+        assertFalse(modified.backtrackWaypointHapticsEnabled)
+        assertFalse(modified.showBacktrackCard)
+        assertTrue(modified.hasShownBacktrackWarning)
 
         repo.resetToDefaults()
         assertEquals(AppSettings(), repo.settingsFlow.first())
@@ -333,13 +386,24 @@ class SettingsRepositoryTest {
     fun `eraseAllAppData resets settings, waypoints, and onboarding`() = runTest(testDispatcher) {
         val repo = FakeSettingsRepository()
         val waypointRepo = InMemoryWaypointRepository()
-        val viewModel = CompassViewModel(settingsRepository = repo, waypointRepository = waypointRepo)
+        val backtrackRepo = InMemoryBacktrackRepository()
+        val viewModel = CompassViewModel(
+            settingsRepository = repo,
+            waypointRepository = waypointRepo,
+            backtrackRepository = backtrackRepo,
+        )
 
         viewModel.completeOnboarding()
         viewModel.setAppLockEnabled(true)
         viewModel.setScreenshotProtection(ScreenshotProtection.OFF)
         viewModel.toggleBearingLock(90f)
         waypointRepo.addWaypoint("Camp", 37.77, -122.42, 10.0, "Near river")
+        val pathPoints = listOf(
+            BacktrackPoint(37.77, -122.42, 5f, 1_000L),
+            BacktrackPoint(37.78, -122.42, 5f, 2_000L),
+        )
+        backtrackRepo.savePath("Trail", 1_000L, 1_000L, 100.0, pathPoints)
+        viewModel.startBacktrackGuide(pathPoints, "Trail")
         advanceUntilIdle()
 
         viewModel.eraseAllAppData()
@@ -348,8 +412,13 @@ class SettingsRepositoryTest {
         assertEquals(AppSettings(), repo.settingsFlow.first())
         assertFalse(repo.onboardingCompletedFlow.first())
         assertEquals(null, viewModel.lockedBearingDegrees.value)
+        assertEquals(null, viewModel.backtrackGuideState.value)
         assertEquals(CompassTab.COMPASS, viewModel.selectedTab.value)
         assertFalse(viewModel.isAppLocked.value)
+        assertEquals(
+            com.example.data.BacktrackLoadState.Ready(emptyList()),
+            backtrackRepo.pathsState.value,
+        )
     }
 
     @Test

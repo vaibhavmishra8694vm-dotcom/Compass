@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.location.LocationManager
+import android.os.Build
 import androidx.compose.runtime.compositionLocalOf
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -119,6 +120,7 @@ class PermissionManager(context: Context) {
          */
         const val REQUEST_CODE_LOCATION: Int = 1001
         const val REQUEST_CODE_CAMERA: Int = 1002
+        const val REQUEST_CODE_NOTIFICATIONS: Int = 1003
 
         private val _permissionRevision = MutableStateFlow(0)
         val permissionRevision: StateFlow<Int> = _permissionRevision.asStateFlow()
@@ -241,6 +243,27 @@ class PermissionManager(context: Context) {
                 context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             }.getOrNull() ?: return false
             return runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+        }
+
+        // --- Notification checks (Android 13+) ---
+
+        fun isNotificationPermissionGranted(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+            return isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        fun getNotificationPermissionState(
+            context: Context,
+            activity: Activity? = context.findActivity(),
+            hasRequestedBefore: Boolean = false,
+        ): PermissionState {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return PermissionState.Granted
+            val granted = isNotificationPermissionGranted(context)
+            val rationale = !granted && (
+                shouldShowPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS) ||
+                    !hasRequestedBefore
+                )
+            return resolvePermissionState(isGranted = granted, shouldShowRationale = rationale)
         }
 
         // --- Sensor checks ---

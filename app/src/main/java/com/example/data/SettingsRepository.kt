@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.utils.BacktrackAutoStop
+import com.example.utils.BacktrackRecorder
+import com.example.utils.BacktrackReturnMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -148,6 +151,13 @@ data class AppSettings(
     val privacyModeEnabled: Boolean = false,
     val sharedCoordinatePrecision: CoordinatePrecision = CoordinatePrecision.EXACT,
     val showShareLocationNotice: Boolean = true,
+    val backtrackSpacingMeters: Float = BacktrackRecorder.DEFAULT_SPACING_METERS,
+    val backtrackMinAccuracyMeters: Float = BacktrackRecorder.DEFAULT_MIN_ACCURACY_METERS,
+    val backtrackDefaultReturnMode: BacktrackReturnMode = BacktrackReturnMode.SAME_PATH,
+    val backtrackAutoStop: BacktrackAutoStop = BacktrackAutoStop.NEVER,
+    val backtrackWaypointHapticsEnabled: Boolean = true,
+    val showBacktrackCard: Boolean = true,
+    val hasShownBacktrackWarning: Boolean = false,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -195,6 +205,13 @@ interface SettingsRepository {
     suspend fun setPrivacyModeEnabled(enabled: Boolean) {}
     suspend fun setSharedCoordinatePrecision(precision: CoordinatePrecision) {}
     suspend fun setShowShareLocationNotice(enabled: Boolean)
+    suspend fun setBacktrackSpacingMeters(meters: Float) {}
+    suspend fun setBacktrackMinAccuracyMeters(meters: Float) {}
+    suspend fun setBacktrackDefaultReturnMode(mode: BacktrackReturnMode) {}
+    suspend fun setBacktrackAutoStop(autoStop: BacktrackAutoStop) {}
+    suspend fun setBacktrackWaypointHapticsEnabled(enabled: Boolean) {}
+    suspend fun setShowBacktrackCard(visible: Boolean) {}
+    suspend fun setHasShownBacktrackWarning(shown: Boolean) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()
@@ -285,6 +302,22 @@ class DataStoreSettingsRepository private constructor(
                 defaults.sharedCoordinatePrecision,
             ),
             showShareLocationNotice = prefs[KEY_SHOW_SHARE_LOCATION_NOTICE] ?: defaults.showShareLocationNotice,
+            backtrackSpacingMeters = (prefs[KEY_BACKTRACK_SPACING_METERS] ?: defaults.backtrackSpacingMeters)
+                .coerceIn(BacktrackRecorder.MIN_SPACING_METERS, BacktrackRecorder.MAX_SPACING_METERS),
+            backtrackMinAccuracyMeters = (prefs[KEY_BACKTRACK_MIN_ACCURACY_METERS] ?: defaults.backtrackMinAccuracyMeters)
+                .coerceIn(
+                    BacktrackRecorder.MIN_CONFIGURABLE_ACCURACY_METERS,
+                    BacktrackRecorder.MAX_CONFIGURABLE_ACCURACY_METERS,
+                ),
+            backtrackDefaultReturnMode = parseEnum(
+                prefs[KEY_BACKTRACK_RETURN_MODE],
+                defaults.backtrackDefaultReturnMode,
+            ),
+            backtrackAutoStop = parseEnum(prefs[KEY_BACKTRACK_AUTO_STOP], defaults.backtrackAutoStop),
+            backtrackWaypointHapticsEnabled = prefs[KEY_BACKTRACK_WAYPOINT_HAPTICS]
+                ?: defaults.backtrackWaypointHapticsEnabled,
+            showBacktrackCard = prefs[KEY_SHOW_BACKTRACK_CARD] ?: defaults.showBacktrackCard,
+            hasShownBacktrackWarning = prefs[KEY_HAS_SHOWN_BACKTRACK_WARNING] ?: defaults.hasShownBacktrackWarning,
         )
     }
 
@@ -438,6 +471,44 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_SHOW_SHARE_LOCATION_NOTICE] = enabled }
     }
 
+    override suspend fun setBacktrackSpacingMeters(meters: Float) {
+        dataStore.edit {
+            it[KEY_BACKTRACK_SPACING_METERS] = meters.coerceIn(
+                BacktrackRecorder.MIN_SPACING_METERS,
+                BacktrackRecorder.MAX_SPACING_METERS,
+            )
+        }
+    }
+
+    override suspend fun setBacktrackMinAccuracyMeters(meters: Float) {
+        dataStore.edit {
+            it[KEY_BACKTRACK_MIN_ACCURACY_METERS] = meters.coerceIn(
+                BacktrackRecorder.MIN_CONFIGURABLE_ACCURACY_METERS,
+                BacktrackRecorder.MAX_CONFIGURABLE_ACCURACY_METERS,
+            )
+        }
+    }
+
+    override suspend fun setBacktrackDefaultReturnMode(mode: BacktrackReturnMode) {
+        dataStore.edit { it[KEY_BACKTRACK_RETURN_MODE] = mode.name }
+    }
+
+    override suspend fun setBacktrackAutoStop(autoStop: BacktrackAutoStop) {
+        dataStore.edit { it[KEY_BACKTRACK_AUTO_STOP] = autoStop.name }
+    }
+
+    override suspend fun setBacktrackWaypointHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_BACKTRACK_WAYPOINT_HAPTICS] = enabled }
+    }
+
+    override suspend fun setShowBacktrackCard(visible: Boolean) {
+        dataStore.edit { it[KEY_SHOW_BACKTRACK_CARD] = visible }
+    }
+
+    override suspend fun setHasShownBacktrackWarning(shown: Boolean) {
+        dataStore.edit { it[KEY_HAS_SHOWN_BACKTRACK_WARNING] = shown }
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         dataStore.edit { prefs ->
             prefs[KEY_LAST_HEADING_DEGREES] = headingDegrees
@@ -485,6 +556,13 @@ class DataStoreSettingsRepository private constructor(
             prefs.remove(KEY_PRIVACY_MODE_ENABLED)
             prefs.remove(KEY_SHARED_COORD_PRECISION)
             prefs.remove(KEY_SHOW_SHARE_LOCATION_NOTICE)
+            prefs.remove(KEY_BACKTRACK_SPACING_METERS)
+            prefs.remove(KEY_BACKTRACK_MIN_ACCURACY_METERS)
+            prefs.remove(KEY_BACKTRACK_RETURN_MODE)
+            prefs.remove(KEY_BACKTRACK_AUTO_STOP)
+            prefs.remove(KEY_BACKTRACK_WAYPOINT_HAPTICS)
+            prefs.remove(KEY_SHOW_BACKTRACK_CARD)
+            prefs.remove(KEY_HAS_SHOWN_BACKTRACK_WARNING)
         }
     }
 
@@ -532,6 +610,13 @@ class DataStoreSettingsRepository private constructor(
         private val KEY_PRIVACY_MODE_ENABLED = booleanPreferencesKey("privacy_mode_enabled")
         private val KEY_SHARED_COORD_PRECISION = stringPreferencesKey("shared_coord_precision")
         private val KEY_SHOW_SHARE_LOCATION_NOTICE = booleanPreferencesKey("show_share_location_notice")
+        private val KEY_BACKTRACK_SPACING_METERS = floatPreferencesKey("backtrack_spacing_meters")
+        private val KEY_BACKTRACK_MIN_ACCURACY_METERS = floatPreferencesKey("backtrack_min_accuracy_meters")
+        private val KEY_BACKTRACK_RETURN_MODE = stringPreferencesKey("backtrack_return_mode")
+        private val KEY_BACKTRACK_AUTO_STOP = stringPreferencesKey("backtrack_auto_stop")
+        private val KEY_BACKTRACK_WAYPOINT_HAPTICS = booleanPreferencesKey("backtrack_waypoint_haptics")
+        private val KEY_SHOW_BACKTRACK_CARD = booleanPreferencesKey("show_backtrack_card")
+        private val KEY_HAS_SHOWN_BACKTRACK_WARNING = booleanPreferencesKey("has_shown_backtrack_warning")
         private val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
         private val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
