@@ -25,6 +25,7 @@ import com.example.ui.CompassViewModel
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackPoint
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.MetalDetectorSensitivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -217,6 +218,26 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(hasShownBacktrackWarning = shown)
     }
 
+    override suspend fun setMetalDetectorSensitivity(sensitivity: MetalDetectorSensitivity) {
+        _settings.value = _settings.value.copy(metalDetectorSensitivity = sensitivity)
+    }
+
+    override suspend fun setMetalDetectorSoundEnabled(enabled: Boolean) {
+        _settings.value = _settings.value.copy(metalDetectorSoundEnabled = enabled)
+    }
+
+    override suspend fun setMetalDetectorHapticsEnabled(enabled: Boolean) {
+        _settings.value = _settings.value.copy(metalDetectorHapticsEnabled = enabled)
+    }
+
+    override suspend fun setMetalDetectorGraphWindowSeconds(seconds: Int) {
+        _settings.value = _settings.value.copy(metalDetectorGraphWindowSeconds = seconds)
+    }
+
+    override suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {
+        _settings.value = _settings.value.copy(hasShownMetalDetectorInfo = shown)
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         headingSaveCount.add(headingDegrees to timestampMillis)
         _lastHeading.value = LastKnownHeading(headingDegrees, timestampMillis)
@@ -294,6 +315,11 @@ class SettingsRepositoryTest {
         assertTrue(defaults.backtrackWaypointHapticsEnabled)
         assertTrue(defaults.showBacktrackCard)
         assertFalse(defaults.hasShownBacktrackWarning)
+        assertEquals(MetalDetectorSensitivity.MEDIUM, defaults.metalDetectorSensitivity)
+        assertTrue(defaults.metalDetectorSoundEnabled)
+        assertTrue(defaults.metalDetectorHapticsEnabled)
+        assertEquals(15, defaults.metalDetectorGraphWindowSeconds)
+        assertFalse(defaults.hasShownMetalDetectorInfo)
     }
 
     @Test
@@ -337,6 +363,11 @@ class SettingsRepositoryTest {
         repo.setBacktrackWaypointHapticsEnabled(false)
         repo.setShowBacktrackCard(false)
         repo.setHasShownBacktrackWarning(true)
+        repo.setMetalDetectorSensitivity(MetalDetectorSensitivity.HIGH)
+        repo.setMetalDetectorSoundEnabled(false)
+        repo.setMetalDetectorHapticsEnabled(false)
+        repo.setMetalDetectorGraphWindowSeconds(30)
+        repo.setHasShownMetalDetectorInfo(true)
 
         val modified = repo.settingsFlow.first()
         assertEquals(ThemePreference.LIGHT, modified.theme)
@@ -377,6 +408,11 @@ class SettingsRepositoryTest {
         assertFalse(modified.backtrackWaypointHapticsEnabled)
         assertFalse(modified.showBacktrackCard)
         assertTrue(modified.hasShownBacktrackWarning)
+        assertEquals(MetalDetectorSensitivity.HIGH, modified.metalDetectorSensitivity)
+        assertFalse(modified.metalDetectorSoundEnabled)
+        assertFalse(modified.metalDetectorHapticsEnabled)
+        assertEquals(30, modified.metalDetectorGraphWindowSeconds)
+        assertTrue(modified.hasShownMetalDetectorInfo)
 
         repo.resetToDefaults()
         assertEquals(AppSettings(), repo.settingsFlow.first())

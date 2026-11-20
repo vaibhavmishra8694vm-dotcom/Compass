@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackRecorder
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.MetalDetectorSensitivity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -158,6 +159,11 @@ data class AppSettings(
     val backtrackWaypointHapticsEnabled: Boolean = true,
     val showBacktrackCard: Boolean = true,
     val hasShownBacktrackWarning: Boolean = false,
+    val metalDetectorSensitivity: MetalDetectorSensitivity = MetalDetectorSensitivity.MEDIUM,
+    val metalDetectorSoundEnabled: Boolean = true,
+    val metalDetectorHapticsEnabled: Boolean = true,
+    val metalDetectorGraphWindowSeconds: Int = 15,
+    val hasShownMetalDetectorInfo: Boolean = false,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -212,6 +218,11 @@ interface SettingsRepository {
     suspend fun setBacktrackWaypointHapticsEnabled(enabled: Boolean) {}
     suspend fun setShowBacktrackCard(visible: Boolean) {}
     suspend fun setHasShownBacktrackWarning(shown: Boolean) {}
+    suspend fun setMetalDetectorSensitivity(sensitivity: MetalDetectorSensitivity) {}
+    suspend fun setMetalDetectorSoundEnabled(enabled: Boolean) {}
+    suspend fun setMetalDetectorHapticsEnabled(enabled: Boolean) {}
+    suspend fun setMetalDetectorGraphWindowSeconds(seconds: Int) {}
+    suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()
@@ -318,6 +329,18 @@ class DataStoreSettingsRepository private constructor(
                 ?: defaults.backtrackWaypointHapticsEnabled,
             showBacktrackCard = prefs[KEY_SHOW_BACKTRACK_CARD] ?: defaults.showBacktrackCard,
             hasShownBacktrackWarning = prefs[KEY_HAS_SHOWN_BACKTRACK_WARNING] ?: defaults.hasShownBacktrackWarning,
+            metalDetectorSensitivity = parseEnum(
+                prefs[KEY_METAL_SENSITIVITY],
+                defaults.metalDetectorSensitivity,
+            ),
+            metalDetectorSoundEnabled = prefs[KEY_METAL_SOUND_ENABLED] ?: defaults.metalDetectorSoundEnabled,
+            metalDetectorHapticsEnabled = prefs[KEY_METAL_HAPTICS_ENABLED] ?: defaults.metalDetectorHapticsEnabled,
+            metalDetectorGraphWindowSeconds = when (prefs[KEY_METAL_GRAPH_WINDOW_SECONDS]) {
+                10 -> 10
+                30 -> 30
+                else -> defaults.metalDetectorGraphWindowSeconds
+            },
+            hasShownMetalDetectorInfo = prefs[KEY_HAS_SHOWN_METAL_INFO] ?: defaults.hasShownMetalDetectorInfo,
         )
     }
 
@@ -509,6 +532,31 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_HAS_SHOWN_BACKTRACK_WARNING] = shown }
     }
 
+    override suspend fun setMetalDetectorSensitivity(sensitivity: MetalDetectorSensitivity) {
+        dataStore.edit { it[KEY_METAL_SENSITIVITY] = sensitivity.name }
+    }
+
+    override suspend fun setMetalDetectorSoundEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_METAL_SOUND_ENABLED] = enabled }
+    }
+
+    override suspend fun setMetalDetectorHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_METAL_HAPTICS_ENABLED] = enabled }
+    }
+
+    override suspend fun setMetalDetectorGraphWindowSeconds(seconds: Int) {
+        val clamped = when {
+            seconds <= 10 -> 10
+            seconds >= 30 -> 30
+            else -> 15
+        }
+        dataStore.edit { it[KEY_METAL_GRAPH_WINDOW_SECONDS] = clamped }
+    }
+
+    override suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {
+        dataStore.edit { it[KEY_HAS_SHOWN_METAL_INFO] = shown }
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         dataStore.edit { prefs ->
             prefs[KEY_LAST_HEADING_DEGREES] = headingDegrees
@@ -563,6 +611,11 @@ class DataStoreSettingsRepository private constructor(
             prefs.remove(KEY_BACKTRACK_WAYPOINT_HAPTICS)
             prefs.remove(KEY_SHOW_BACKTRACK_CARD)
             prefs.remove(KEY_HAS_SHOWN_BACKTRACK_WARNING)
+            prefs.remove(KEY_METAL_SENSITIVITY)
+            prefs.remove(KEY_METAL_SOUND_ENABLED)
+            prefs.remove(KEY_METAL_HAPTICS_ENABLED)
+            prefs.remove(KEY_METAL_GRAPH_WINDOW_SECONDS)
+            prefs.remove(KEY_HAS_SHOWN_METAL_INFO)
         }
     }
 
@@ -617,6 +670,11 @@ class DataStoreSettingsRepository private constructor(
         private val KEY_BACKTRACK_WAYPOINT_HAPTICS = booleanPreferencesKey("backtrack_waypoint_haptics")
         private val KEY_SHOW_BACKTRACK_CARD = booleanPreferencesKey("show_backtrack_card")
         private val KEY_HAS_SHOWN_BACKTRACK_WARNING = booleanPreferencesKey("has_shown_backtrack_warning")
+        private val KEY_METAL_SENSITIVITY = stringPreferencesKey("metal_detector_sensitivity")
+        private val KEY_METAL_SOUND_ENABLED = booleanPreferencesKey("metal_detector_sound_enabled")
+        private val KEY_METAL_HAPTICS_ENABLED = booleanPreferencesKey("metal_detector_haptics_enabled")
+        private val KEY_METAL_GRAPH_WINDOW_SECONDS = intPreferencesKey("metal_detector_graph_window_seconds")
+        private val KEY_HAS_SHOWN_METAL_INFO = booleanPreferencesKey("has_shown_metal_detector_info")
         private val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
         private val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")

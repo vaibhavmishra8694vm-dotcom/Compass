@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
@@ -282,6 +283,7 @@ fun CompassScreen(
     onDismissBacktrackStopReason: () -> Unit = {},
     onDeleteBacktrackPath: (String) -> Unit = {},
     onDeleteAllBacktrackPaths: () -> Unit = {},
+    onOpenMetalDetector: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -980,6 +982,10 @@ fun CompassScreen(
                             onUnlockSavedPaths = {
                                 authenticateWithPrompt(authUnlockPathsSubtitle) {}
                             },
+                            onOpenMetalDetector = {
+                                performInteractionHaptic(haptic, settings.hapticStrength)
+                                onOpenMetalDetector()
+                            },
                         )
                     }
 
@@ -1396,6 +1402,7 @@ private fun CompassTabContent(
     onRequestDeleteBacktrackPath: (BacktrackPath) -> Unit = {},
     onRequestDeleteAllBacktrackPaths: () -> Unit = {},
     onUnlockSavedPaths: () -> Unit = {},
+    onOpenMetalDetector: () -> Unit = {},
 ) {
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
@@ -1783,6 +1790,7 @@ private fun CompassTabContent(
                     compassScrollState.animateScrollTo(backtrackCardY.coerceAtLeast(0))
                 }
             },
+            onOpenMetalDetector = onOpenMetalDetector,
         )
 
         if (backtrackGuideState != null) {
@@ -1988,6 +1996,7 @@ private fun QuickActionsGrid(
     onToggleVastu: () -> Unit,
     onToggleBearingLock: () -> Unit,
     onBacktrackTileClick: () -> Unit,
+    onOpenMetalDetector: () -> Unit,
 ) {
     val isTrueNorth = northMode == NorthMode.TRUE_NORTH
 
@@ -2091,7 +2100,17 @@ private fun QuickActionsGrid(
                     .weight(1f)
                     .testTag("backtrack_quick_tile"),
             )
-            Spacer(modifier = Modifier.weight(1f))
+
+            QuickActionGridTile(
+                label = stringResource(R.string.quick_action_metal),
+                icon = Icons.Outlined.Radar,
+                isSelected = false,
+                isDarkTheme = isDarkTheme,
+                onClick = onOpenMetalDetector,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("metal_detector_chip"),
+            )
         }
     }
 }

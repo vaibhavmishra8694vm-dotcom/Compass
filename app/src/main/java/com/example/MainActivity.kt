@@ -36,6 +36,7 @@ import com.example.sensors.SensorAccuracy
 import com.example.ui.CompassScreen
 import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
+import com.example.ui.MetalDetectorScreen
 import com.example.ui.OnboardingScreen
 import com.example.ui.SettingsScreen
 import com.example.ui.components.AppLockGateScreen
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.update
 
 private const val ROUTE_COMPASS = "compass"
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_METAL_DETECTOR = "metal_detector"
 
 class MainActivity : FragmentActivity() {
 
@@ -308,6 +310,25 @@ class MainActivity : FragmentActivity() {
                                                 onDismissBacktrackStopReason = viewModel::dismissBacktrackStopReason,
                                                 onDeleteBacktrackPath = viewModel::deleteBacktrackPath,
                                                 onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
+                                                onOpenMetalDetector = {
+                                                    runCatching {
+                                                        if (navController.currentDestination?.route != ROUTE_METAL_DETECTOR) {
+                                                            navController.navigate(ROUTE_METAL_DETECTOR)
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+
+                                        composable(ROUTE_METAL_DETECTOR) {
+                                            MetalDetectorScreen(
+                                                settings = settings,
+                                                isDarkTheme = isDarkTheme,
+                                                onNavigateBack = { runCatching { navController.popBackStack() } },
+                                                onSelectSensitivity = viewModel::setMetalDetectorSensitivity,
+                                                onSetSoundEnabled = viewModel::setMetalDetectorSoundEnabled,
+                                                onSetHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
+                                                onDismissLimitsInfoForever = viewModel::markMetalDetectorInfoShown,
                                             )
                                         }
 
@@ -360,6 +381,10 @@ class MainActivity : FragmentActivity() {
                                                 onSetBacktrackWaypointHapticsEnabled = viewModel::setBacktrackWaypointHapticsEnabled,
                                                 onSetShowBacktrackCard = viewModel::setShowBacktrackCard,
                                                 onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
+                                                onSelectMetalDetectorSensitivity = viewModel::setMetalDetectorSensitivity,
+                                                onSetMetalDetectorSoundEnabled = viewModel::setMetalDetectorSoundEnabled,
+                                                onSetMetalDetectorHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
+                                                onSetMetalDetectorGraphWindowSeconds = viewModel::setMetalDetectorGraphWindowSeconds,
                                             )
                                         }
                                     }

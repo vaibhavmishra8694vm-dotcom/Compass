@@ -52,6 +52,7 @@ import com.example.utils.BacktrackPoint
 import com.example.utils.BacktrackReturnMode
 import com.example.utils.DeclinationTracker
 import com.example.utils.DirectionUtils
+import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.TripFix
 import com.example.utils.TripState
 import com.example.utils.TripTracker
@@ -406,6 +407,26 @@ class CompassViewModel(
 
     fun markBacktrackWarningShown() {
         viewModelScope.launch { runCatching { settingsRepository.setHasShownBacktrackWarning(true) } }
+    }
+
+    fun setMetalDetectorSensitivity(sensitivity: MetalDetectorSensitivity) {
+        viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorSensitivity(sensitivity) } }
+    }
+
+    fun setMetalDetectorSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorSoundEnabled(enabled) } }
+    }
+
+    fun setMetalDetectorHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorHapticsEnabled(enabled) } }
+    }
+
+    fun setMetalDetectorGraphWindowSeconds(seconds: Int) {
+        viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorGraphWindowSeconds(seconds) } }
+    }
+
+    fun markMetalDetectorInfoShown() {
+        viewModelScope.launch { runCatching { settingsRepository.setHasShownMetalDetectorInfo(true) } }
     }
 
     fun resetSettingsToDefaults() {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Adjust
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Schedule
@@ -102,6 +104,7 @@ import com.example.ui.components.openSystemSecuritySettings
 import com.example.ui.components.promptBiometricUnlock
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.findFragmentActivity
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -114,6 +117,7 @@ private enum class ActiveChoiceSheet {
     BACKTRACK_SPACING,
     BACKTRACK_ACCURACY,
     BACKTRACK_AUTO_STOP,
+    METAL_GRAPH_WINDOW,
     APP_LOCK_TIMEOUT,
     SCREENSHOT_PROTECTION,
     SHARED_PRECISION,
@@ -169,6 +173,10 @@ fun SettingsScreen(
     onSetBacktrackWaypointHapticsEnabled: (Boolean) -> Unit = {},
     onSetShowBacktrackCard: (Boolean) -> Unit = {},
     onDeleteAllBacktrackPaths: () -> Unit = {},
+    onSelectMetalDetectorSensitivity: (MetalDetectorSensitivity) -> Unit = {},
+    onSetMetalDetectorSoundEnabled: (Boolean) -> Unit = {},
+    onSetMetalDetectorHapticsEnabled: (Boolean) -> Unit = {},
+    onSetMetalDetectorGraphWindowSeconds: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -972,7 +980,74 @@ fun SettingsScreen(
                     }
                 }
 
-                // 7. About & Reset
+                // 7. Metal / EMF Detector
+                item {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_metal_detector),
+                        isDarkTheme = isDarkTheme,
+                    ) {
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_metal_sensitivity_title),
+                            icon = Icons.Outlined.Radar,
+                            options = listOf(
+                                MetalDetectorSensitivity.LOW to stringResource(R.string.metal_sensitivity_low),
+                                MetalDetectorSensitivity.MEDIUM to stringResource(R.string.metal_sensitivity_medium),
+                                MetalDetectorSensitivity.HIGH to stringResource(R.string.metal_sensitivity_high),
+                            ),
+                            selected = settings.metalDetectorSensitivity,
+                            onSelect = { sensitivity ->
+                                if (sensitivity != settings.metalDetectorSensitivity) {
+                                    pulseIfEnabled()
+                                    onSelectMetalDetectorSensitivity(sensitivity)
+                                }
+                            },
+                            testTagPrefix = "setting_metal_sensitivity",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_metal_sound_title),
+                            supporting = stringResource(R.string.settings_metal_sound_subtitle),
+                            icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                            checked = settings.metalDetectorSoundEnabled,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetMetalDetectorSoundEnabled(enabled)
+                            },
+                            testTag = "setting_metal_sound_switch",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_metal_haptics_title),
+                            supporting = stringResource(R.string.settings_metal_haptics_subtitle),
+                            icon = Icons.Outlined.Vibration,
+                            checked = settings.metalDetectorHapticsEnabled,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetMetalDetectorHapticsEnabled(enabled)
+                            },
+                            testTag = "setting_metal_haptics_switch",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_metal_graph_window_title),
+                            supporting = stringResource(
+                                R.string.settings_metal_graph_window_format,
+                                settings.metalDetectorGraphWindowSeconds,
+                            ),
+                            icon = Icons.Outlined.Schedule,
+                            onClick = { activeSheet = ActiveChoiceSheet.METAL_GRAPH_WINDOW },
+                            testTag = "setting_metal_graph_window_item",
+                        )
+                    }
+                }
+
+                // 8. About & Reset
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_about),
@@ -1157,6 +1232,24 @@ fun SettingsScreen(
                 onSelect = { autoStop ->
                     pulseIfEnabled()
                     onSetBacktrackAutoStop(autoStop)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.METAL_GRAPH_WINDOW -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_metal_graph_window_title),
+                options = listOf(
+                    10 to stringResource(R.string.settings_metal_graph_10s),
+                    15 to stringResource(R.string.settings_metal_graph_15s),
+                    30 to stringResource(R.string.settings_metal_graph_30s),
+                ),
+                selected = settings.metalDetectorGraphWindowSeconds,
+                onSelect = { windowSec ->
+                    pulseIfEnabled()
+                    onSetMetalDetectorGraphWindowSeconds(windowSec)
                     activeSheet = null
                 },
                 onDismiss = { activeSheet = null },
