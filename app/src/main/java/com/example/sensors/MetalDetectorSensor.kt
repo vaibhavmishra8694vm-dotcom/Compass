@@ -38,7 +38,7 @@ sealed interface MetalSensorStatus {
 /**
  * Lifecycle-aware magnetometer monitor preferring [Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED]
  * with fallback to [Sensor.TYPE_MAGNETIC_FIELD], plus optional [Sensor.TYPE_GYROSCOPE]
- * for tilt/rotation detection.
+ * for tilt/rotation monitoring.
  */
 class MetalDetectorSensorMonitor(context: Context) {
     private val appContext = context.applicationContext
@@ -112,13 +112,7 @@ class MetalDetectorSensorMonitor(context: Context) {
 
                             trySend(
                                 MetalSensorStatus.Active(
-                                    sample = MagneticSample(
-                                        xUt = x,
-                                        yUt = y,
-                                        zUt = z,
-                                        timestampMillis = monotonicMs,
-                                        angularSpeedRadPerSec = latestAngularSpeed,
-                                    ),
+                                    sample = MagneticSample(x, y, z, monotonicMs),
                                     accuracy = currentAccuracy,
                                 ),
                             )
