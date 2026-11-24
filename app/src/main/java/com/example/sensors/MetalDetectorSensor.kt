@@ -162,7 +162,6 @@ class MetalDetectorSensorMonitor(context: Context) {
         sensor: Sensor,
     ): Boolean {
         val rates = listOf(
-            SensorManager.SENSOR_DELAY_FASTEST,
             SensorManager.SENSOR_DELAY_GAME,
             SensorManager.SENSOR_DELAY_UI,
         )
