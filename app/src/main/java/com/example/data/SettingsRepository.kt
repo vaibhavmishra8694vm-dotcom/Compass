@@ -14,7 +14,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackRecorder
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.MetalAudioStyle
+import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.SensorBias
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -160,13 +163,18 @@ data class AppSettings(
     val showBacktrackCard: Boolean = true,
     val hasShownBacktrackWarning: Boolean = false,
     val metalDetectorSensitivity: MetalDetectorSensitivity = MetalDetectorSensitivity.MEDIUM,
-    val metalDetectorSoundEnabled: Boolean = true,
+    val metalDetectorDefaultMode: MetalDetectorMode = MetalDetectorMode.MOTION,
+    val metalDetectorAudioStyle: MetalAudioStyle = MetalAudioStyle.TONE,
     val metalDetectorHapticsEnabled: Boolean = true,
     val metalDetectorGraphWindowSeconds: Int = 15,
+    val metalDetectorSensorBias: SensorBias = SensorBias(),
     val hasShownMetalDetectorInfo: Boolean = false,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
+
+    val metalDetectorSoundEnabled: Boolean
+        get() = metalDetectorAudioStyle != MetalAudioStyle.OFF
 }
 
 data class LastKnownHeading(
@@ -219,9 +227,13 @@ interface SettingsRepository {
     suspend fun setShowBacktrackCard(visible: Boolean) {}
     suspend fun setHasShownBacktrackWarning(shown: Boolean) {}
     suspend fun setMetalDetectorSensitivity(sensitivity: MetalDetectorSensitivity) {}
+    suspend fun setMetalDetectorDefaultMode(mode: MetalDetectorMode) {}
+    suspend fun setMetalDetectorAudioStyle(style: MetalAudioStyle) {}
     suspend fun setMetalDetectorSoundEnabled(enabled: Boolean) {}
     suspend fun setMetalDetectorHapticsEnabled(enabled: Boolean) {}
     suspend fun setMetalDetectorGraphWindowSeconds(seconds: Int) {}
+    suspend fun saveMetalDetectorSensorBias(bias: SensorBias) {}
+    suspend fun clearMetalDetectorSensorBias() {}
     suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
@@ -333,12 +345,36 @@ class DataStoreSettingsRepository private constructor(
                 prefs[KEY_METAL_SENSITIVITY],
                 defaults.metalDetectorSensitivity,
             ),
-            metalDetectorSoundEnabled = prefs[KEY_METAL_SOUND_ENABLED] ?: defaults.metalDetectorSoundEnabled,
+            metalDetectorDefaultMode = parseEnum(
+                prefs[KEY_METAL_DEFAULT_MODE],
+                defaults.metalDetectorDefaultMode,
+            ),
+            metalDetectorAudioStyle = prefs[KEY_METAL_AUDIO_STYLE]?.let {
+                parseEnum(it, defaults.metalDetectorAudioStyle)
+            } ?: run {
+                val legacySound = prefs[KEY_METAL_SOUND_ENABLED]
+                if (legacySound == false) MetalAudioStyle.OFF else defaults.metalDetectorAudioStyle
+            },
             metalDetectorHapticsEnabled = prefs[KEY_METAL_HAPTICS_ENABLED] ?: defaults.metalDetectorHapticsEnabled,
             metalDetectorGraphWindowSeconds = when (prefs[KEY_METAL_GRAPH_WINDOW_SECONDS]) {
                 10 -> 10
                 30 -> 30
                 else -> defaults.metalDetectorGraphWindowSeconds
+            },
+            metalDetectorSensorBias = run {
+                val calibrated = prefs[KEY_METAL_BIAS_CALIBRATED] ?: false
+                if (calibrated) {
+                    val bx = prefs[KEY_METAL_BIAS_X] ?: 0f
+                    val by = prefs[KEY_METAL_BIAS_Y] ?: 0f
+                    val bz = prefs[KEY_METAL_BIAS_Z] ?: 0f
+                    if (bx.isFinite() && by.isFinite() && bz.isFinite()) {
+                        SensorBias(xUt = bx, yUt = by, zUt = bz, isCalibrated = true)
+                    } else {
+                        SensorBias()
+                    }
+                } else {
+                    SensorBias()
+                }
             },
             hasShownMetalDetectorInfo = prefs[KEY_HAS_SHOWN_METAL_INFO] ?: defaults.hasShownMetalDetectorInfo,
         )
@@ -536,8 +572,19 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_METAL_SENSITIVITY] = sensitivity.name }
     }
 
+    override suspend fun setMetalDetectorDefaultMode(mode: MetalDetectorMode) {
+        dataStore.edit { it[KEY_METAL_DEFAULT_MODE] = mode.name }
+    }
+
+    override suspend fun setMetalDetectorAudioStyle(style: MetalAudioStyle) {
+        dataStore.edit {
+            it[KEY_METAL_AUDIO_STYLE] = style.name
+            it[KEY_METAL_SOUND_ENABLED] = style != MetalAudioStyle.OFF
+        }
+    }
+
     override suspend fun setMetalDetectorSoundEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_METAL_SOUND_ENABLED] = enabled }
+        setMetalDetectorAudioStyle(if (enabled) MetalAudioStyle.TONE else MetalAudioStyle.OFF)
     }
 
     override suspend fun setMetalDetectorHapticsEnabled(enabled: Boolean) {
@@ -551,6 +598,25 @@ class DataStoreSettingsRepository private constructor(
             else -> 15
         }
         dataStore.edit { it[KEY_METAL_GRAPH_WINDOW_SECONDS] = clamped }
+    }
+
+    override suspend fun saveMetalDetectorSensorBias(bias: SensorBias) {
+        if (!bias.xUt.isFinite() || !bias.yUt.isFinite() || !bias.zUt.isFinite()) return
+        dataStore.edit {
+            it[KEY_METAL_BIAS_X] = bias.xUt
+            it[KEY_METAL_BIAS_Y] = bias.yUt
+            it[KEY_METAL_BIAS_Z] = bias.zUt
+            it[KEY_METAL_BIAS_CALIBRATED] = bias.isCalibrated
+        }
+    }
+
+    override suspend fun clearMetalDetectorSensorBias() {
+        dataStore.edit {
+            it.remove(KEY_METAL_BIAS_X)
+            it.remove(KEY_METAL_BIAS_Y)
+            it.remove(KEY_METAL_BIAS_Z)
+            it.remove(KEY_METAL_BIAS_CALIBRATED)
+        }
     }
 
     override suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {
@@ -612,9 +678,15 @@ class DataStoreSettingsRepository private constructor(
             prefs.remove(KEY_SHOW_BACKTRACK_CARD)
             prefs.remove(KEY_HAS_SHOWN_BACKTRACK_WARNING)
             prefs.remove(KEY_METAL_SENSITIVITY)
+            prefs.remove(KEY_METAL_DEFAULT_MODE)
+            prefs.remove(KEY_METAL_AUDIO_STYLE)
             prefs.remove(KEY_METAL_SOUND_ENABLED)
             prefs.remove(KEY_METAL_HAPTICS_ENABLED)
             prefs.remove(KEY_METAL_GRAPH_WINDOW_SECONDS)
+            prefs.remove(KEY_METAL_BIAS_X)
+            prefs.remove(KEY_METAL_BIAS_Y)
+            prefs.remove(KEY_METAL_BIAS_Z)
+            prefs.remove(KEY_METAL_BIAS_CALIBRATED)
             prefs.remove(KEY_HAS_SHOWN_METAL_INFO)
         }
     }
@@ -671,9 +743,15 @@ class DataStoreSettingsRepository private constructor(
         private val KEY_SHOW_BACKTRACK_CARD = booleanPreferencesKey("show_backtrack_card")
         private val KEY_HAS_SHOWN_BACKTRACK_WARNING = booleanPreferencesKey("has_shown_backtrack_warning")
         private val KEY_METAL_SENSITIVITY = stringPreferencesKey("metal_detector_sensitivity")
+        private val KEY_METAL_DEFAULT_MODE = stringPreferencesKey("metal_detector_default_mode")
+        private val KEY_METAL_AUDIO_STYLE = stringPreferencesKey("metal_detector_audio_style")
         private val KEY_METAL_SOUND_ENABLED = booleanPreferencesKey("metal_detector_sound_enabled")
         private val KEY_METAL_HAPTICS_ENABLED = booleanPreferencesKey("metal_detector_haptics_enabled")
         private val KEY_METAL_GRAPH_WINDOW_SECONDS = intPreferencesKey("metal_detector_graph_window_seconds")
+        private val KEY_METAL_BIAS_X = floatPreferencesKey("metal_detector_bias_x")
+        private val KEY_METAL_BIAS_Y = floatPreferencesKey("metal_detector_bias_y")
+        private val KEY_METAL_BIAS_Z = floatPreferencesKey("metal_detector_bias_z")
+        private val KEY_METAL_BIAS_CALIBRATED = booleanPreferencesKey("metal_detector_bias_calibrated")
         private val KEY_HAS_SHOWN_METAL_INFO = booleanPreferencesKey("has_shown_metal_detector_info")
         private val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
         private val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")

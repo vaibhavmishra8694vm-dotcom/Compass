@@ -1,12 +1,23 @@
 package com.example
 
+import com.example.utils.CalibrationGateStatus
 import com.example.utils.MagneticSample
 import com.example.utils.MetalDetectorEngine
+import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.SensorBias
+import com.example.utils.SphereFitResult
 import com.example.utils.computeMetalBeepParameters
-import kotlin.math.ln
-import kotlin.math.roundToInt
+import com.example.utils.computeMetalToneParameters
+import com.example.utils.computeSignalLevel
+import com.example.utils.countCoveredOctants
+import com.example.utils.fitSphereBias
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -16,315 +27,428 @@ import org.junit.Test
 class MetalDetectorEngineTest {
 
     @Test
-    fun `baseline calibration averages last 1_5 seconds and zeroes delta`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
-        var t = 1_000L
-        for (i in 0..75) {
-            val z = 44f + (i / 75f) * 2f
-            engine.processSample(MagneticSample(0f, 0f, z, t))
-            t += 20L
-        }
-
-        for (i in 0..75) {
-            val z = if (i % 2 == 0) 49.5f else 50.5f
-            engine.processSample(MagneticSample(0f, 0f, z, t))
-            t += 20L
-        }
-
-        engine.calibrateHere()
-        val afterCal = engine.processSample(MagneticSample(0f, 0f, 50f, t))
-        assertNotNull(afterCal)
-        assertTrue(afterCal!!.isBaselineCalibrated)
-        assertEquals(50f, afterCal.baselineUt, 0.25f)
-        assertEquals(0f, afterCal.deltaUt, 0.001f)
-        assertEquals(0, afterCal.signalLevel)
-    }
-
-    @Test
-    fun `delta calculation and individual axis deltas reflect field change`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(30f, 0f, 40f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        // Magnitude = sqrt(36^2 + 4^2 + 48^2) = sqrt(3616) ~ 60.133 uT -> delta ~10.133 uT
-        var reading = engine.processSample(MagneticSample(36f, 4f, 48f, t))!!
-        repeat(5) {
-            t += 20L
-            reading = engine.processSample(MagneticSample(36f, 4f, 48f, t))!!
-        }
-
-        assertEquals(60.133f, reading.magnitudeUt, 0.05f)
-        assertEquals(50f, reading.baselineUt, 0.05f)
-        assertEquals(10.133f, reading.deltaUt, 0.05f)
-        assertEquals(6f, reading.deltaXUt, 0.05f)
-        assertEquals(4f, reading.deltaYUt, 0.05f)
-        assertEquals(8f, reading.deltaZUt, 0.05f)
-    }
-
-    @Test
-    fun `noise floor suppresses tiny fluctuations below 1_5 uT to zero`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.HIGH)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        val smallJitter = engine.processSample(MagneticSample(0f, 0f, 46.2f, t))
-        assertNotNull(smallJitter)
-        assertEquals(0f, smallJitter!!.deltaUt, 0.001f)
-        assertEquals(0f, smallJitter.smoothedDeltaUt, 0.001f)
-        assertEquals(0, smallJitter.signalLevel)
-
-        // Above 1.5 uT noise floor produces non-zero signal after median/smoothing settle
-        var realChange = smallJitter
-        repeat(6) {
-            t += 20L
-            realChange = engine.processSample(MagneticSample(0f, 0f, 47.5f, t))!!
-        }
-        assertTrue(realChange.deltaUt >= 2.0f)
-        assertTrue(realChange.signalLevel > 0)
-    }
-
-    @Test
-    fun `median filter rejects single-sample hardware spike`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        // Single huge spike (120 uT) followed by normal samples (45 uT):
-        // With a 5-sample median filter, 45 uT stays the median once normal samples follow.
-        engine.processSample(MagneticSample(0f, 0f, 120f, t))
-        var afterNormal = engine.processSample(MagneticSample(0f, 0f, 45f, t + 20L))!!
-        repeat(4) { idx ->
-            afterNormal = engine.processSample(MagneticSample(0f, 0f, 45f, t + 40L + idx * 20L))!!
-        }
-        assertEquals(45f, afterNormal.magnitudeUt, 0.01f)
-        assertEquals(0f, afterNormal.deltaUt, 0.01f)
-    }
-
-    @Test
-    fun `fast attack rises significantly faster than slow release falls`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.LOW)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        // Attack phase: jump +20 uT and measure after 10 samples (including 5-sample median fill)
-        var lastAttack = engine.processSample(MagneticSample(0f, 0f, 65f, t))!!
-        repeat(9) {
-            t += 20L
-            lastAttack = engine.processSample(MagneticSample(0f, 0f, 65f, t))!!
-        }
-        val riseOver200ms = lastAttack.smoothedDeltaUt
-
-        // Let signal settle near 20 uT
-        repeat(25) {
-            t += 20L
-            lastAttack = engine.processSample(MagneticSample(0f, 0f, 65f, t))!!
-        }
-        val settledHigh = lastAttack.smoothedDeltaUt
-
-        // Release phase: return to baseline (45 uT) and measure drop over 5 samples (100 ms)
-        var lastRelease = lastAttack
-        repeat(5) {
-            t += 20L
-            lastRelease = engine.processSample(MagneticSample(0f, 0f, 45f, t))!!
-        }
-        val dropOver100ms = settledHigh - lastRelease.smoothedDeltaUt
-
-        assertTrue("Expected fast attack rise > 15 uT, got $riseOver200ms", riseOver200ms > 15.0f)
-        assertTrue("Expected slow release drop < 7 uT, got $dropOver100ms", dropOver100ms < 7.0f)
-        assertTrue(riseOver200ms > dropOver100ms * 2.0f)
-    }
-
-    @Test
-    fun `slow baseline drift adapts while quiet but holds steady during strong signal`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        // Tiny quiet drift (+1.0 uT, within 1.5 uT quiet threshold) over 30 seconds
-        var reading = engine.processSample(MagneticSample(0f, 0f, 46.0f, t))!!
-        repeat(300) {
-            t += 100L
-            reading = engine.processSample(MagneticSample(0f, 0f, 46.0f, t))!!
-        }
-        assertTrue("Baseline should adapt toward 46.0, got ${reading.baselineUt}", reading.baselineUt > 45.5f)
-
-        val baselineBeforeMetal = reading.baselineUt
-        // Strong metal (+25 uT) for 10 seconds -> baseline must NOT drift upward
-        repeat(100) {
-            t += 100L
-            reading = engine.processSample(MagneticSample(0f, 0f, baselineBeforeMetal + 25f, t))!!
-        }
-        assertEquals(baselineBeforeMetal, reading.baselineUt, 0.01f)
-    }
-
-    @Test
-    fun `sensitivity presets and logarithmic scale map full-scale delta to 100 and rank HIGH over MEDIUM over LOW`() {
-        fun settledLevelFor(sensitivity: MetalDetectorSensitivity, deltaUt: Float): Int {
-            val engine = MetalDetectorEngine(sensitivity = sensitivity)
-            var t = 1_000L
-            repeat(80) {
-                engine.processSample(MagneticSample(0f, 0f, 45f, t))
-                t += 20L
-            }
-            engine.calibrateHere()
-            var last = engine.processSample(MagneticSample(0f, 0f, 45f + deltaUt, t))!!
-            repeat(30) {
-                t += 20L
-                last = engine.processSample(MagneticSample(0f, 0f, 45f + deltaUt, t))!!
-            }
-            return last.signalLevel
-        }
-
-        // Full-scale delta maps to 100 for each preset
-        assertEquals(100, settledLevelFor(MetalDetectorSensitivity.HIGH, 25f))
-        assertEquals(100, settledLevelFor(MetalDetectorSensitivity.MEDIUM, 60f))
-        assertEquals(100, settledLevelFor(MetalDetectorSensitivity.LOW, 150f))
-
-        // At +15 uT delta, HIGH > MEDIUM > LOW and matches log curve
-        val high15 = settledLevelFor(MetalDetectorSensitivity.HIGH, 15f)
-        val med15 = settledLevelFor(MetalDetectorSensitivity.MEDIUM, 15f)
-        val low15 = settledLevelFor(MetalDetectorSensitivity.LOW, 15f)
-        assertTrue(high15 > med15 && med15 > low15)
-
-        val expectedMed15 = ((ln(1.0 + 15.0) / ln(1.0 + 60.0)) * 100.0).roundToInt().coerceIn(1, 100)
-        assertEquals(expectedMed15, med15)
-    }
-
-    @Test
-    fun `high rotation speed sets isRotatingTooFast and suppresses false spikes and peak hold`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t, angularSpeedRadPerSec = 0f))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        // Fast rotation (> 0.6 rad/s) with sudden magnetic spike (+40 uT)
-        val fastRotReading = engine.processSample(
-            MagneticSample(0f, 0f, 85f, t, angularSpeedRadPerSec = 1.5f),
+    fun `test1 quiet noise sigma 0_3 uT for 60s keeps signal level at 0 the whole time`() {
+        val rng = Random(42L)
+        val engine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.HIGH,
+            mode = MetalDetectorMode.MOTION,
         )
-        assertNotNull(fastRotReading)
-        assertTrue(fastRotReading!!.isRotatingTooFast)
-        assertEquals(0f, fastRotReading.deltaUt, 0.001f)
-        assertEquals(0, fastRotReading.signalLevel)
-        assertEquals(0f, fastRotReading.peakHoldDeltaUt, 0.001f)
-    }
-
-    @Test
-    fun `peak hold keeps highest delta for 3 seconds then expires`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
         var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
+        val dt = 10L // 100 Hz
+        val totalSamples = 6_000 // 60 seconds
 
-        val spikeTime = t
-        val spikeReading = engine.processSample(MagneticSample(0f, 0f, 65f, spikeTime))!!
-        assertEquals(20f, spikeReading.peakHoldDeltaUt, 0.2f)
-
-        var duringHold = spikeReading
-        for (elapsed in 100L..2_500L step 100L) {
-            duringHold = engine.processSample(MagneticSample(0f, 0f, 45f, spikeTime + elapsed))!!
-        }
-        assertEquals(20f, duringHold.peakHoldDeltaUt, 0.2f)
-
-        var afterExpiry = duringHold
-        for (elapsed in 2_600L..4_200L step 100L) {
-            afterExpiry = engine.processSample(MagneticSample(0f, 0f, 45f, spikeTime + elapsed))!!
-        }
-        assertTrue("Peak hold should expire after 3s, got ${afterExpiry.peakHoldDeltaUt}", afterExpiry.peakHoldDeltaUt < 0.5f)
-    }
-
-    @Test
-    fun `ac wire fluctuation hint triggers on rapid oscillation around baseline and stays false for steady metal`() {
-        val engine = MetalDetectorEngine(sensitivity = MetalDetectorSensitivity.MEDIUM)
-        var t = 1_000L
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        var steadyReading = engine.processSample(MagneticSample(0f, 0f, 60f, t))!!
-        repeat(45) {
-            t += 20L
-            steadyReading = engine.processSample(MagneticSample(0f, 0f, 60f, t))!!
-        }
-        assertFalse(steadyReading.isFluctuatingAcHint)
-
-        engine.reset()
-        repeat(80) {
-            engine.processSample(MagneticSample(0f, 0f, 45f, t))
-            t += 20L
-        }
-        engine.calibrateHere()
-
-        var acReading = engine.processSample(MagneticSample(0f, 0f, 45f, t))!!
-        for (i in 1..40) {
-            t += 20L
-            val osc = (5.0 * sin(i * 1.1)).toFloat()
-            acReading = engine.processSample(MagneticSample(0f, 0f, 45f + osc, t))!!
-        }
-        assertTrue("Expected fluctuating AC wire hint to activate", acReading.isFluctuatingAcHint)
-    }
-
-    @Test
-    fun `beep mapping is silent at zero, strictly monotonic with signal strength, and continuous near max`() {
-        val silent = computeMetalBeepParameters(0)
-        assertFalse(silent.shouldSound)
-        assertFalse(silent.isContinuous)
-
-        var prev = computeMetalBeepParameters(1)
-        assertTrue(prev.shouldSound)
-        assertFalse(prev.isContinuous)
-        assertTrue(prev.intervalMillis > 700L)
-        assertTrue(prev.pitchHz > 400f)
-
-        for (level in 2..100) {
-            val current = computeMetalBeepParameters(level)
-            assertTrue("Level $level should sound", current.shouldSound)
-            assertTrue(
-                "Pitch must strictly increase: level $level (${current.pitchHz}) <= prev (${prev.pitchHz})",
-                current.pitchHz > prev.pitchHz,
-            )
-            if (!current.isContinuous) {
-                assertTrue(
-                    "Interval must decrease as level rises: level $level (${current.intervalMillis}) > prev (${prev.intervalMillis})",
-                    current.intervalMillis <= prev.intervalMillis,
-                )
-            } else {
-                assertEquals(0L, current.intervalMillis)
+        var maxLevel = 0
+        repeat(totalSamples) {
+            val mag = 45.0 + rng.nextGaussian() * 0.3
+            val reading = engine.processSample(
+                MagneticSample(
+                    xUt = 0f,
+                    yUt = 0f,
+                    zUt = mag.toFloat(),
+                    timestampMillis = t,
+                ),
+            )!!
+            if (reading.signalLevel > maxLevel) {
+                maxLevel = reading.signalLevel
             }
-            prev = current
+            t += dt
         }
 
-        val maxParams = computeMetalBeepParameters(100)
-        assertTrue(maxParams.shouldSound)
-        assertTrue(maxParams.isContinuous)
-        assertEquals(0L, maxParams.intervalMillis)
-        assertTrue(maxParams.pitchHz > 1_500f)
+        assertEquals("Signal level must stay 0 across 60s of quiet 0.3 uT noise", 0, maxLevel)
+    }
+
+    @Test
+    fun `test2 slow field ramp of 0_5 uT per second for 20s in Motion mode stays at level 0`() {
+        val rng = Random(101L)
+        val engine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.HIGH,
+            mode = MetalDetectorMode.MOTION,
+        )
+        var t = 1_000L
+        val dt = 10L
+
+        // Initial 1.5s steady baseline with realistic 0.3 uT quiet noise
+        repeat(150) {
+            val z = 45.0 + rng.nextGaussian() * 0.3
+            engine.processSample(MagneticSample(0f, 0f, z.toFloat(), t))
+            t += dt
+        }
+        assertTrue(engine.calibrateHere())
+
+        // 20-second slow ramp of +0.5 uT/s (total +10 uT)
+        var maxLevel = 0
+        for (step in 1..2_000) {
+            val elapsedSec = step * (dt / 1000.0)
+            val field = 45.0 + 0.5 * elapsedSec + rng.nextGaussian() * 0.15
+            val reading = engine.processSample(MagneticSample(0f, 0f, field.toFloat(), t))!!
+            if (reading.signalLevel > maxLevel) {
+                maxLevel = reading.signalLevel
+            }
+            t += dt
+        }
+
+        assertEquals("Slow 0.5 uT/s environmental ramp should disappear in Motion mode", 0, maxLevel)
+    }
+
+    @Test
+    fun `test3 6 uT bump of 0_4s width on top of noise is detected above 40 and returns to 0 within 1_5s`() {
+        val rng = Random(7L)
+        val engine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.HIGH,
+            mode = MetalDetectorMode.MOTION,
+        )
+        var t = 1_000L
+        val dt = 10L
+
+        // 1.5s quiet baseline (sigma = 0.25 uT -> T ~ 1.0 uT)
+        repeat(150) {
+            val z = 45.0 + rng.nextGaussian() * 0.25
+            engine.processSample(MagneticSample(0f, 0f, z.toFloat(), t))
+            t += dt
+        }
+        assertTrue(engine.calibrateHere())
+
+        // 0.4s (40 samples) bump of +6 uT on top of noise
+        var peakLevel = 0
+        var detectedDuringBump = false
+        repeat(40) {
+            val z = 45.0 + 6.0 + rng.nextGaussian() * 0.25
+            val reading = engine.processSample(MagneticSample(0f, 0f, z.toFloat(), t))!!
+            if (reading.isDetecting) detectedDuringBump = true
+            if (reading.signalLevel > peakLevel) peakLevel = reading.signalLevel
+            t += dt
+        }
+
+        assertTrue("Bump should trigger detection", detectedDuringBump)
+        assertTrue("Peak signal level should exceed 40, got $peakLevel", peakLevel > 40)
+
+        // After bump ends, track time until level returns to 0 (must be <= 1.5s)
+        val bumpEndMs = t
+        var returnedToZeroAtMs: Long? = null
+        repeat(200) { // up to 2.0s
+            val z = 45.0 + rng.nextGaussian() * 0.25
+            val reading = engine.processSample(MagneticSample(0f, 0f, z.toFloat(), t))!!
+            if (returnedToZeroAtMs == null && reading.signalLevel == 0) {
+                returnedToZeroAtMs = t
+            }
+            t += dt
+        }
+
+        assertNotNull("Signal should return to 0 after bump ends", returnedToZeroAtMs)
+        val recoveryMs = returnedToZeroAtMs!! - bumpEndMs
+        assertTrue("Signal must return to 0 within 1500 ms, took $recoveryMs ms", recoveryMs <= 1_500L)
+    }
+
+    @Test
+    fun `test4 constant 8 uT offset stays steady in Pinpoint mode but fades away in Motion mode`() {
+        val dt = 20L
+
+        // --- PINPOINT mode ---
+        val pinpointEngine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.MEDIUM,
+            mode = MetalDetectorMode.PINPOINT,
+        )
+        var tPin = 1_000L
+        repeat(60) {
+            pinpointEngine.processSample(MagneticSample(0f, 0f, 45f, tPin))
+            tPin += dt
+        }
+        assertTrue(pinpointEngine.calibrateHere())
+
+        var pinReading = pinpointEngine.processSample(MagneticSample(0f, 0f, 53f, tPin))!!
+        // Hold +8 uT offset for 60 seconds
+        repeat(3_000) {
+            tPin += dt
+            pinReading = pinpointEngine.processSample(MagneticSample(0f, 0f, 53f, tPin))!!
+        }
+        assertTrue("Pinpoint mode must hold steady non-zero level, got ${pinReading.signalLevel}", pinReading.signalLevel > 20)
+        assertEquals(8f, pinReading.smoothedDeltaUt, 0.5f)
+
+        // --- MOTION mode ---
+        val motionEngine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.MEDIUM,
+            mode = MetalDetectorMode.MOTION,
+        )
+        var tMot = 1_000L
+        repeat(60) {
+            motionEngine.processSample(MagneticSample(0f, 0f, 45f, tMot))
+            tMot += dt
+        }
+        assertTrue(motionEngine.calibrateHere())
+
+        var initialPeak = 0
+        var lastMotReading = motionEngine.processSample(MagneticSample(0f, 0f, 53f, tMot))!!
+        // Hold +8 uT offset for 90 seconds in Motion mode (slowed tau ~ 20s -> fades to 0)
+        repeat(4_500) {
+            tMot += dt
+            lastMotReading = motionEngine.processSample(MagneticSample(0f, 0f, 53f, tMot))!!
+            if (lastMotReading.signalLevel > initialPeak) {
+                initialPeak = lastMotReading.signalLevel
+            }
+        }
+        assertTrue("Motion mode should detect initial onset, peak=$initialPeak", initialPeak > 20)
+        assertEquals("Motion mode stationary +8 uT offset must fade back to 0", 0, lastMotReading.signalLevel)
+    }
+
+    @Test
+    fun `test5 simulated 6 uT device bias recovered within 0_3 uT and eliminates rotation swings`() {
+        val rng = Random(2025L)
+        val earthRadius = 48.0
+        // True device bias of magnitude 6.0 uT: (3.6, -4.8, 0.0) -> sqrt(3.6^2 + 4.8^2) = 6.0 uT
+        val trueBiasX = 3.6
+        val trueBiasY = -4.8
+        val trueBiasZ = 0.0
+
+        // Generate full-sphere orientation sweep (Fibonacci sphere, 360 points) with 0.3 uT noise
+        val sphereSamples = ArrayList<MagneticSample>(360)
+        val goldenAngle = PI * (3.0 - sqrt(5.0))
+        var t = 1_000L
+        for (i in 0 until 360) {
+            val yNorm = 1.0 - (i / 359.0) * 2.0
+            val r = sqrt((1.0 - yNorm * yNorm).coerceAtLeast(0.0))
+            val theta = goldenAngle * i
+            val xNorm = cos(theta) * r
+            val zNorm = sin(theta) * r
+
+            val bx = earthRadius * xNorm + trueBiasX + rng.nextGaussian() * 0.3
+            val by = earthRadius * yNorm + trueBiasY + rng.nextGaussian() * 0.3
+            val bz = earthRadius * zNorm + trueBiasZ + rng.nextGaussian() * 0.3
+
+            sphereSamples.add(
+                MagneticSample(
+                    xUt = bx.toFloat(),
+                    yUt = by.toFloat(),
+                    zUt = bz.toFloat(),
+                    timestampMillis = t,
+                    angularSpeedRadPerSec = 0.2f, // slow rotation (< 0.5 rad/s)
+                ),
+            )
+            t += 20L
+        }
+
+        // Before calibration: rotating through all orientations swings magnitude well above T
+        val uncalibratedEngine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.MEDIUM,
+            mode = MetalDetectorMode.PINPOINT,
+        )
+        var tUncal = 1_000L
+        val firstSample = sphereSamples.first()
+        repeat(60) {
+            uncalibratedEngine.processSample(firstSample.copy(timestampMillis = tUncal, angularSpeedRadPerSec = 0f))
+            tUncal += 20L
+        }
+        assertTrue(uncalibratedEngine.calibrateHere())
+        var maxUncalDelta = 0f
+        var maxUncalLevel = 0
+        for (s in sphereSamples) {
+            tUncal += 20L
+            val r = uncalibratedEngine.processSample(s.copy(timestampMillis = tUncal))!!
+            if (r.rawDeltaUt > maxUncalDelta) maxUncalDelta = r.rawDeltaUt
+            if (r.signalLevel > maxUncalLevel) maxUncalLevel = r.signalLevel
+        }
+        assertTrue("Uncalibrated rotation should swing well above threshold, maxDelta=$maxUncalDelta", maxUncalDelta > 5f)
+        assertTrue("Uncalibrated rotation should cause false detections, maxLevel=$maxUncalLevel", maxUncalLevel > 0)
+
+        // Run linear least-squares sphere fit
+        val fitResult = fitSphereBias(sphereSamples)
+        assertTrue("Sphere fit must succeed, got $fitResult", fitResult is SphereFitResult.Success)
+        val success = fitResult as SphereFitResult.Success
+
+        val errX = abs(success.bias.xUt - trueBiasX.toFloat())
+        val errY = abs(success.bias.yUt - trueBiasY.toFloat())
+        val errZ = abs(success.bias.zUt - trueBiasZ.toFloat())
+        val totalBiasError = sqrt(errX * errX + errY * errY + errZ * errZ)
+
+        assertTrue("Sphere fit must recover bias within 0.3 uT, got $totalBiasError uT", totalBiasError < 0.3f)
+        assertEquals(earthRadius.toFloat(), success.radiusUt, 0.4f)
+        assertEquals(8, success.octantsCovered)
+        assertTrue("RMS error must be < 1.5 uT, got ${success.rmsErrorUt}", success.rmsErrorUt < 1.5f)
+
+        // After applying fitted bias: rotating through all orientations stays below T (level == 0)
+        val calibratedEngine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.MEDIUM,
+            mode = MetalDetectorMode.PINPOINT,
+            sensorBias = success.bias,
+        )
+        var tCal = 1_000L
+        repeat(80) {
+            val zNoisy = earthRadius + rng.nextGaussian() * 0.3
+            calibratedEngine.processSample(
+                MagneticSample(
+                    xUt = success.bias.xUt,
+                    yUt = success.bias.yUt,
+                    zUt = (success.bias.zUt + zNoisy).toFloat(),
+                    timestampMillis = tCal,
+                    angularSpeedRadPerSec = 0f,
+                ),
+            )
+            tCal += 20L
+        }
+        assertTrue(calibratedEngine.calibrateHere())
+
+        var maxCalLevel = 0
+        for (s in sphereSamples) {
+            tCal += 20L
+            val r = calibratedEngine.processSample(s.copy(timestampMillis = tCal))!!
+            if (r.signalLevel > maxCalLevel) maxCalLevel = r.signalLevel
+        }
+        assertEquals("Calibrated rotation across all orientations must keep level at 0", 0, maxCalLevel)
+    }
+
+    @Test
+    fun `test6 stability gate rejects Calibrate here while rotating and accepts once steady`() {
+        val engine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.MEDIUM,
+            mode = MetalDetectorMode.PINPOINT,
+        )
+        var t = 1_000L
+        // 1.2s of samples with high angular speed (0.4 rad/s > 0.15 rad/s stability limit)
+        repeat(60) {
+            engine.processSample(MagneticSample(0f, 0f, 45f, t, angularSpeedRadPerSec = 0.4f))
+            t += 20L
+        }
+
+        val acceptedWhileMoving = engine.calibrateHere()
+        assertFalse("Stability gate must reject Calibrate here while angular speed >= 0.15 rad/s", acceptedWhileMoving)
+
+        val movingReading = engine.processSample(MagneticSample(0f, 0f, 45f, t, angularSpeedRadPerSec = 0.4f))!!
+        assertEquals(CalibrationGateStatus.HOLD_STILL, movingReading.calibrationGateStatus)
+
+        // Now hold still for > 1.0 second (angularSpeed = 0.02 rad/s, quiet field at 50 uT)
+        var steadyReading = movingReading
+        repeat(60) {
+            t += 20L
+            steadyReading = engine.processSample(MagneticSample(0f, 0f, 50f, t, angularSpeedRadPerSec = 0.02f))!!
+        }
+
+        assertEquals(CalibrationGateStatus.CALIBRATED, steadyReading.calibrationGateStatus)
+        assertEquals(50f, steadyReading.baselineUt, 0.15f)
+        assertEquals(0, steadyReading.signalLevel)
+    }
+
+    @Test
+    fun `test7 level mapping is strictly 0 below T and monotonic above T, plus audio mappings`() {
+        val threshold = 1.2f
+        val fullScale = 30f
+
+        // Below or equal to T -> strictly 0
+        assertEquals(0, computeSignalLevel(0f, threshold, fullScale, isDetecting = true))
+        assertEquals(0, computeSignalLevel(0.6f, threshold, fullScale, isDetecting = true))
+        assertEquals(0, computeSignalLevel(1.2f, threshold, fullScale, isDetecting = true))
+        // Not detecting -> strictly 0 even if delta > T
+        assertEquals(0, computeSignalLevel(10f, threshold, fullScale, isDetecting = false))
+
+        // Strictly monotonic non-decreasing above T up to 100 at fullScale
+        var prevLevel = 0
+        var delta = 1.5f
+        while (delta <= fullScale) {
+            val lvl = computeSignalLevel(delta, threshold, fullScale, isDetecting = true)
+            assertTrue("Level at delta=$delta ($lvl) must be >= prev ($prevLevel)", lvl >= prevLevel)
+            assertTrue("Level above T must be > 0", lvl > 0)
+            prevLevel = lvl
+            delta += 0.5f
+        }
+        assertEquals(100, computeSignalLevel(fullScale, threshold, fullScale, isDetecting = true))
+        assertEquals(100, computeSignalLevel(fullScale * 3f, threshold, fullScale, isDetecting = true))
+
+        // Tone mode mapping: silent at 0, strictly rising 300..1500 Hz & amplitude
+        val silentTone = computeMetalToneParameters(0)
+        assertFalse(silentTone.shouldSound)
+        var prevTone = computeMetalToneParameters(1)
+        assertTrue(prevTone.shouldSound)
+        assertEquals(300f, prevTone.frequencyHz, 0.1f)
+        for (level in 2..100) {
+            val cur = computeMetalToneParameters(level)
+            assertTrue(cur.shouldSound)
+            assertTrue(cur.frequencyHz > prevTone.frequencyHz)
+            assertTrue(cur.amplitude > prevTone.amplitude)
+            prevTone = cur
+        }
+        assertEquals(1_500f, prevTone.frequencyHz, 0.1f)
+
+        // Pulse mode mapping: silent at 0, strictly rising pitch and decreasing interval
+        assertFalse(computeMetalBeepParameters(0).shouldSound)
+        var prevBeep = computeMetalBeepParameters(1)
+        for (level in 2..100) {
+            val cur = computeMetalBeepParameters(level)
+            assertTrue(cur.shouldSound)
+            assertTrue(cur.pitchHz > prevBeep.pitchHz)
+            if (!cur.isContinuous) {
+                assertTrue(cur.intervalMillis <= prevBeep.intervalMillis)
+            }
+            prevBeep = cur
+        }
+    }
+
+    @Test
+    fun `test8 octant coverage check rejects rotation covering only one side`() {
+        val earthRadius = 48.0
+        val oneSideSamples = ArrayList<MagneticSample>(120)
+        var t = 1_000L
+        // Sample only the positive-X, positive-Y, positive-Z hemisphere/octant (1 of 8 octants)
+        for (i in 0 until 120) {
+            val phi = (i / 120.0) * (PI / 2.2) // 0..~82 deg
+            val theta = ((i * 7) % 120 / 120.0) * (PI / 2.2)
+            val bx = earthRadius * sin(phi) * cos(theta)
+            val by = earthRadius * sin(phi) * sin(theta)
+            val bz = earthRadius * cos(phi)
+            oneSideSamples.add(MagneticSample(bx.toFloat(), by.toFloat(), bz.toFloat(), t))
+            t += 20L
+        }
+
+        val octants = countCoveredOctants(oneSideSamples, 0.0, 0.0, 0.0)
+        assertTrue("One-sided sweep should cover fewer than 6 octants, got $octants", octants < 6)
+
+        val fitResult = fitSphereBias(oneSideSamples)
+        assertTrue(
+            "Sphere fit must reject one-sided rotation as InsufficientCoverage, got $fitResult",
+            fitResult is SphereFitResult.InsufficientCoverage,
+        )
+    }
+
+    @Test
+    fun `single-sample spike is rejected and fast rotation gently fades signal instead of snapping`() {
+        val engine = MetalDetectorEngine(
+            sensitivity = MetalDetectorSensitivity.MEDIUM,
+            mode = MetalDetectorMode.PINPOINT,
+        )
+        var t = 1_000L
+        repeat(60) {
+            engine.processSample(MagneticSample(0f, 0f, 45f, t))
+            t += 20L
+        }
+        assertTrue(engine.calibrateHere())
+
+        // Single huge spike (120 uT) surrounded by quiet 45 uT samples must NOT trigger detection
+        val onSpike = engine.processSample(MagneticSample(0f, 0f, 120f, t))!!
+        assertEquals(0, onSpike.signalLevel)
+        t += 20L
+        val afterSpike = engine.processSample(MagneticSample(0f, 0f, 45f, t))!!
+        assertEquals(0, afterSpike.signalLevel)
+
+        // Establish a real steady target (+15 uT)
+        var targetReading = afterSpike
+        repeat(20) {
+            t += 20L
+            targetReading = engine.processSample(MagneticSample(0f, 0f, 60f, t))!!
+        }
+        val levelBeforeRotation = targetReading.signalLevel
+        val baselineBeforeRotation = targetReading.baselineUt
+        assertTrue("Real target should be detected, level=$levelBeforeRotation", levelBeforeRotation > 30)
+
+        // Start fast rotation (> 0.5 rad/s): first sample should fade gently (not snap instantly to 0)
+        t += 20L
+        val rot1 = engine.processSample(MagneticSample(0f, 0f, 60f, t, angularSpeedRadPerSec = 1.2f))!!
+        assertTrue(rot1.isRotatingTooFast)
+        assertEquals("Baseline must freeze during fast rotation", baselineBeforeRotation, rot1.baselineUt, 0.001f)
+        assertTrue("Signal should fade gently rather than snapping to 0 on first sample", rot1.smoothedDeltaUt > 10f)
+
+        // Continuing fast rotation fades signal smoothly down to 0
+        var rotLast = rot1
+        repeat(80) {
+            t += 20L
+            rotLast = engine.processSample(MagneticSample(0f, 0f, 60f, t, angularSpeedRadPerSec = 1.2f))!!
+        }
+        assertEquals(0, rotLast.signalLevel)
     }
 }

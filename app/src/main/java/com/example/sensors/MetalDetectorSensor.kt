@@ -7,6 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +17,7 @@ import com.example.utils.AppErrorReporter
 import com.example.utils.MagneticSample
 import com.example.utils.PermissionManager
 import com.example.utils.PermissionState
+import com.example.utils.SensorBias
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -27,21 +29,35 @@ sealed interface MetalSensorStatus {
     data class Active(
         val sample: MagneticSample,
         val accuracy: SensorAccuracy,
+        val recalibrationEventCount: Int = 0,
+        val hasGyroscope: Boolean = true,
     ) : MetalSensorStatus
 }
 
 /**
- * Tilt-compensated magnetometer monitor:
- * Uses [Sensor.TYPE_MAGNETIC_FIELD] (which removes the phone's own speaker/OIS hard-iron bias)
- * combined with [Sensor.TYPE_ROTATION_VECTOR] to project the magnetic vector into Earth's
- * fixed World frame (East, North, Up). Rotating or tilting the phone in empty air will no longer
- * create false 30-50 uT swings.
+ * Lifecycle-aware magnetometer monitor for the Metal / EMF Detector.
+ *
+ * - Uses [Sensor.TYPE_MAGNETIC_FIELD] requested at `10_000 µs` (~100 Hz) with fallback to
+ *   [SensorManager.SENSOR_DELAY_GAME].
+ * - Emits raw device-frame `(x, y, z)` readings so primary detection uses the rotation-invariant
+ *   bias-corrected scalar magnitude `||B - bias||` and sphere-fit calibration works directly on raw data.
+ * - Uses [Sensor.TYPE_GAME_ROTATION_VECTOR] (gyroscope-based, never corrupted by magnetometer
+ *   anomalies) to compute world-frame `(worldX, worldY, worldZ)` strictly for the live X/Y/Z graph.
+ * - Uses [Sensor.TYPE_GYROSCOPE] for angular speed gating (`rad/s`).
+ * - Tracks accuracy drops and system recalibration transitions via [MetalSensorStatus.Active.recalibrationEventCount].
  */
 class MetalDetectorSensorMonitor(context: Context) {
     private val appContext = context.applicationContext
     private val sensorManager = runCatching {
         appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     }.getOrNull()
+
+    @Volatile
+    private var currentBias: SensorBias = SensorBias()
+
+    fun updateSensorBias(bias: SensorBias) {
+        currentBias = bias
+    }
 
     fun observeMagnetometer(): Flow<MetalSensorStatus> = callbackFlow {
         if (PermissionManager.getSensorPermissionState(appContext) != PermissionState.Granted) {
@@ -61,8 +77,8 @@ class MetalDetectorSensorMonitor(context: Context) {
             return@callbackFlow
         }
 
-        val rotationSensor = runCatching {
-            manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val gameRotationSensor = runCatching {
+            manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
         }.getOrNull()
         val gyroscope = runCatching {
             manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -70,11 +86,27 @@ class MetalDetectorSensorMonitor(context: Context) {
 
         trySend(MetalSensorStatus.WaitingForSensor)
 
-        var currentAccuracy = SensorAccuracy.MEDIUM
+        var currentAccuracy: SensorAccuracy? = null
+        var recalibrationEventCount = 0
         var lastTimestampMs = 0L
         var latestAngularSpeed = 0f
         val rotationMatrix = FloatArray(9)
         var hasRotationMatrix = false
+        val hasGyro = gyroscope != null
+
+        fun handleAccuracyTransition(newAccuracy: SensorAccuracy) {
+            val prev = currentAccuracy
+            if (prev != null && prev != newAccuracy) {
+                val droppedToLow = (prev == SensorAccuracy.HIGH || prev == SensorAccuracy.MEDIUM) &&
+                    (newAccuracy == SensorAccuracy.LOW || newAccuracy == SensorAccuracy.UNRELIABLE)
+                val recoveredAfterRecalibration = (prev == SensorAccuracy.LOW || prev == SensorAccuracy.UNRELIABLE) &&
+                    (newAccuracy == SensorAccuracy.MEDIUM || newAccuracy == SensorAccuracy.HIGH)
+                if (droppedToLow || recoveredAfterRecalibration) {
+                    recalibrationEventCount++
+                }
+            }
+            currentAccuracy = newAccuracy
+        }
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
@@ -83,7 +115,7 @@ class MetalDetectorSensorMonitor(context: Context) {
                     if (values.size < 3) return
 
                     when (event.sensor.type) {
-                        Sensor.TYPE_ROTATION_VECTOR -> {
+                        Sensor.TYPE_GAME_ROTATION_VECTOR -> {
                             SensorManager.getRotationMatrixFromVector(rotationMatrix, values)
                             hasRotationMatrix = true
                         }
@@ -103,19 +135,24 @@ class MetalDetectorSensorMonitor(context: Context) {
                             val bz = values[2]
                             if (!bx.isFinite() || !by.isFinite() || !bz.isFinite()) return
 
-                            // Transform device magnetic vector into World (East, North, Up) coordinates
-                            // so tilting/rotating the phone does not change the measured field vector.
+                            val bias = currentBias
+                            val cx = bx - bias.xUt
+                            val cy = by - bias.yUt
+                            val cz = bz - bias.zUt
+
+                            // World-frame 3-axis vector computed strictly via gyroscope-based
+                            // TYPE_GAME_ROTATION_VECTOR for the optional X/Y/Z graph overlay.
                             val worldX: Float
                             val worldY: Float
                             val worldZ: Float
                             if (hasRotationMatrix) {
-                                worldX = rotationMatrix[0] * bx + rotationMatrix[1] * by + rotationMatrix[2] * bz
-                                worldY = rotationMatrix[3] * bx + rotationMatrix[4] * by + rotationMatrix[5] * bz
-                                worldZ = rotationMatrix[6] * bx + rotationMatrix[7] * by + rotationMatrix[8] * bz
+                                worldX = rotationMatrix[0] * cx + rotationMatrix[1] * cy + rotationMatrix[2] * cz
+                                worldY = rotationMatrix[3] * cx + rotationMatrix[4] * cy + rotationMatrix[5] * cz
+                                worldZ = rotationMatrix[6] * cx + rotationMatrix[7] * cy + rotationMatrix[8] * cz
                             } else {
-                                worldX = bx
-                                worldY = by
-                                worldZ = bz
+                                worldX = cx
+                                worldY = cy
+                                worldZ = cz
                             }
 
                             val rawTsMs = if (event.timestamp > 0L) {
@@ -127,18 +164,23 @@ class MetalDetectorSensorMonitor(context: Context) {
                             lastTimestampMs = monotonicMs
 
                             val mappedAccuracy = mapSensorAccuracy(event.accuracy)
-                            currentAccuracy = mappedAccuracy
+                            handleAccuracyTransition(mappedAccuracy)
 
                             trySend(
                                 MetalSensorStatus.Active(
                                     sample = MagneticSample(
-                                        xUt = worldX,
-                                        yUt = worldY,
-                                        zUt = worldZ,
+                                        xUt = bx,
+                                        yUt = by,
+                                        zUt = bz,
                                         timestampMillis = monotonicMs,
                                         angularSpeedRadPerSec = latestAngularSpeed,
+                                        worldXUt = worldX,
+                                        worldYUt = worldY,
+                                        worldZUt = worldZ,
                                     ),
-                                    accuracy = currentAccuracy,
+                                    accuracy = mappedAccuracy,
+                                    recalibrationEventCount = recalibrationEventCount,
+                                    hasGyroscope = hasGyro,
                                 ),
                             )
                         }
@@ -151,7 +193,7 @@ class MetalDetectorSensorMonitor(context: Context) {
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
                 try {
                     if (sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
-                        currentAccuracy = mapSensorAccuracy(accuracy)
+                        handleAccuracyTransition(mapSensorAccuracy(accuracy))
                     }
                 } catch (err: Throwable) {
                     AppErrorReporter.recordError("MetalAccuracy", err)
@@ -159,7 +201,7 @@ class MetalDetectorSensorMonitor(context: Context) {
             }
         }
 
-        val registered = registerWithFallbackRate(manager, listener, magnetometer)
+        val registered = registerMagnetometerWithFallbackRate(manager, listener, magnetometer)
         if (!registered) {
             runCatching { manager.unregisterListener(listener) }
             trySend(MetalSensorStatus.NoMagnetometer)
@@ -167,9 +209,9 @@ class MetalDetectorSensorMonitor(context: Context) {
             return@callbackFlow
         }
 
-        if (rotationSensor != null) {
+        if (gameRotationSensor != null) {
             runCatching {
-                manager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
+                manager.registerListener(listener, gameRotationSensor, SensorManager.SENSOR_DELAY_GAME)
             }
         }
         if (gyroscope != null) {
@@ -183,12 +225,13 @@ class MetalDetectorSensorMonitor(context: Context) {
         }
     }
 
-    private fun registerWithFallbackRate(
+    private fun registerMagnetometerWithFallbackRate(
         manager: SensorManager,
         listener: SensorEventListener,
         sensor: Sensor,
     ): Boolean {
         val rates = listOf(
+            MAGNETOMETER_SAMPLING_PERIOD_US,
             SensorManager.SENSOR_DELAY_GAME,
             SensorManager.SENSOR_DELAY_UI,
         )
@@ -210,12 +253,22 @@ class MetalDetectorSensorMonitor(context: Context) {
         SensorManager.SENSOR_STATUS_ACCURACY_LOW -> SensorAccuracy.LOW
         else -> SensorAccuracy.UNRELIABLE
     }
+
+    private companion object {
+        const val MAGNETOMETER_SAMPLING_PERIOD_US = 10_000 // ~100 Hz
+    }
 }
 
 @Composable
-fun rememberMetalDetectorSensorState(): State<MetalSensorStatus> {
+fun rememberMetalDetectorSensorState(
+    sensorBias: SensorBias = SensorBias(),
+): State<MetalSensorStatus> {
     val appContext = LocalContext.current.applicationContext
-    val flow = remember(appContext) { MetalDetectorSensorMonitor(appContext).observeMagnetometer() }
+    val monitor = remember(appContext) { MetalDetectorSensorMonitor(appContext) }
+    SideEffect {
+        monitor.updateSensorBias(sensorBias)
+    }
+    val flow = remember(monitor) { monitor.observeMagnetometer() }
     return flow.collectAsStateWithLifecycle(
         initialValue = MetalSensorStatus.WaitingForSensor,
         minActiveState = Lifecycle.State.STARTED,

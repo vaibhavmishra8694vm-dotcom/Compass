@@ -25,7 +25,10 @@ import com.example.ui.CompassViewModel
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackPoint
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.MetalAudioStyle
+import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.SensorBias
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -222,8 +225,18 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(metalDetectorSensitivity = sensitivity)
     }
 
+    override suspend fun setMetalDetectorDefaultMode(mode: MetalDetectorMode) {
+        _settings.value = _settings.value.copy(metalDetectorDefaultMode = mode)
+    }
+
+    override suspend fun setMetalDetectorAudioStyle(style: MetalAudioStyle) {
+        _settings.value = _settings.value.copy(metalDetectorAudioStyle = style)
+    }
+
     override suspend fun setMetalDetectorSoundEnabled(enabled: Boolean) {
-        _settings.value = _settings.value.copy(metalDetectorSoundEnabled = enabled)
+        _settings.value = _settings.value.copy(
+            metalDetectorAudioStyle = if (enabled) MetalAudioStyle.TONE else MetalAudioStyle.OFF,
+        )
     }
 
     override suspend fun setMetalDetectorHapticsEnabled(enabled: Boolean) {
@@ -232,6 +245,14 @@ private class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setMetalDetectorGraphWindowSeconds(seconds: Int) {
         _settings.value = _settings.value.copy(metalDetectorGraphWindowSeconds = seconds)
+    }
+
+    override suspend fun saveMetalDetectorSensorBias(bias: SensorBias) {
+        _settings.value = _settings.value.copy(metalDetectorSensorBias = bias)
+    }
+
+    override suspend fun clearMetalDetectorSensorBias() {
+        _settings.value = _settings.value.copy(metalDetectorSensorBias = SensorBias())
     }
 
     override suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {
@@ -316,9 +337,12 @@ class SettingsRepositoryTest {
         assertTrue(defaults.showBacktrackCard)
         assertFalse(defaults.hasShownBacktrackWarning)
         assertEquals(MetalDetectorSensitivity.MEDIUM, defaults.metalDetectorSensitivity)
+        assertEquals(MetalDetectorMode.MOTION, defaults.metalDetectorDefaultMode)
+        assertEquals(MetalAudioStyle.TONE, defaults.metalDetectorAudioStyle)
         assertTrue(defaults.metalDetectorSoundEnabled)
         assertTrue(defaults.metalDetectorHapticsEnabled)
         assertEquals(15, defaults.metalDetectorGraphWindowSeconds)
+        assertEquals(SensorBias(), defaults.metalDetectorSensorBias)
         assertFalse(defaults.hasShownMetalDetectorInfo)
     }
 
@@ -364,9 +388,11 @@ class SettingsRepositoryTest {
         repo.setShowBacktrackCard(false)
         repo.setHasShownBacktrackWarning(true)
         repo.setMetalDetectorSensitivity(MetalDetectorSensitivity.HIGH)
-        repo.setMetalDetectorSoundEnabled(false)
+        repo.setMetalDetectorDefaultMode(MetalDetectorMode.PINPOINT)
+        repo.setMetalDetectorAudioStyle(MetalAudioStyle.PULSE)
         repo.setMetalDetectorHapticsEnabled(false)
         repo.setMetalDetectorGraphWindowSeconds(30)
+        repo.saveMetalDetectorSensorBias(SensorBias(1.5f, -2.5f, 0.5f, isCalibrated = true))
         repo.setHasShownMetalDetectorInfo(true)
 
         val modified = repo.settingsFlow.first()
@@ -409,9 +435,12 @@ class SettingsRepositoryTest {
         assertFalse(modified.showBacktrackCard)
         assertTrue(modified.hasShownBacktrackWarning)
         assertEquals(MetalDetectorSensitivity.HIGH, modified.metalDetectorSensitivity)
-        assertFalse(modified.metalDetectorSoundEnabled)
+        assertEquals(MetalDetectorMode.PINPOINT, modified.metalDetectorDefaultMode)
+        assertEquals(MetalAudioStyle.PULSE, modified.metalDetectorAudioStyle)
+        assertTrue(modified.metalDetectorSoundEnabled)
         assertFalse(modified.metalDetectorHapticsEnabled)
         assertEquals(30, modified.metalDetectorGraphWindowSeconds)
+        assertEquals(SensorBias(1.5f, -2.5f, 0.5f, isCalibrated = true), modified.metalDetectorSensorBias)
         assertTrue(modified.hasShownMetalDetectorInfo)
 
         repo.resetToDefaults()

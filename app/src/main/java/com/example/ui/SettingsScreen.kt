@@ -104,6 +104,8 @@ import com.example.ui.components.openSystemSecuritySettings
 import com.example.ui.components.promptBiometricUnlock
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.MetalAudioStyle
+import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.findFragmentActivity
 import kotlinx.coroutines.launch
@@ -174,9 +176,11 @@ fun SettingsScreen(
     onSetShowBacktrackCard: (Boolean) -> Unit = {},
     onDeleteAllBacktrackPaths: () -> Unit = {},
     onSelectMetalDetectorSensitivity: (MetalDetectorSensitivity) -> Unit = {},
-    onSetMetalDetectorSoundEnabled: (Boolean) -> Unit = {},
+    onSelectMetalDetectorDefaultMode: (MetalDetectorMode) -> Unit = {},
+    onSelectMetalDetectorAudioStyle: (MetalAudioStyle) -> Unit = {},
     onSetMetalDetectorHapticsEnabled: (Boolean) -> Unit = {},
     onSetMetalDetectorGraphWindowSeconds: (Int) -> Unit = {},
+    onClearMetalDetectorSensorBias: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -201,6 +205,7 @@ fun SettingsScreen(
     val authUnavailableMessage = stringResource(R.string.app_lock_error_unavailable)
     val deletedPlacesMessage = stringResource(R.string.settings_delete_all_places_done)
     val deletedBacktrackMessage = stringResource(R.string.settings_delete_all_backtrack_done)
+    val clearedMetalCalibrationMessage = stringResource(R.string.settings_metal_clear_calibration_done)
 
     fun pulseIfEnabled(overrideStrength: HapticStrength? = null) {
         val strength = overrideStrength ?: settings.hapticStrength
@@ -1006,16 +1011,41 @@ fun SettingsScreen(
 
                         SectionDivider()
 
-                        SwitchSettingItem(
-                            headline = stringResource(R.string.settings_metal_sound_title),
-                            supporting = stringResource(R.string.settings_metal_sound_subtitle),
-                            icon = Icons.AutoMirrored.Outlined.VolumeUp,
-                            checked = settings.metalDetectorSoundEnabled,
-                            onCheckedChange = { enabled ->
-                                pulseIfEnabled()
-                                onSetMetalDetectorSoundEnabled(enabled)
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_metal_default_mode_title),
+                            icon = Icons.Outlined.Tune,
+                            options = listOf(
+                                MetalDetectorMode.MOTION to stringResource(R.string.metal_detector_mode_motion),
+                                MetalDetectorMode.PINPOINT to stringResource(R.string.metal_detector_mode_pinpoint),
+                            ),
+                            selected = settings.metalDetectorDefaultMode,
+                            onSelect = { mode ->
+                                if (mode != settings.metalDetectorDefaultMode) {
+                                    pulseIfEnabled()
+                                    onSelectMetalDetectorDefaultMode(mode)
+                                }
                             },
-                            testTag = "setting_metal_sound_switch",
+                            testTagPrefix = "setting_metal_default_mode",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_metal_audio_style_title),
+                            icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                            options = listOf(
+                                MetalAudioStyle.TONE to stringResource(R.string.metal_detector_audio_tone),
+                                MetalAudioStyle.PULSE to stringResource(R.string.metal_detector_audio_pulse),
+                                MetalAudioStyle.OFF to stringResource(R.string.metal_detector_audio_off),
+                            ),
+                            selected = settings.metalDetectorAudioStyle,
+                            onSelect = { style ->
+                                if (style != settings.metalDetectorAudioStyle) {
+                                    pulseIfEnabled()
+                                    onSelectMetalDetectorAudioStyle(style)
+                                }
+                            },
+                            testTagPrefix = "setting_metal_audio_style",
                         )
 
                         SectionDivider()
@@ -1043,6 +1073,31 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Schedule,
                             onClick = { activeSheet = ActiveChoiceSheet.METAL_GRAPH_WINDOW },
                             testTag = "setting_metal_graph_window_item",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_metal_clear_calibration_title),
+                            supporting = if (settings.metalDetectorSensorBias.isCalibrated) {
+                                stringResource(
+                                    R.string.settings_metal_clear_calibration_active,
+                                    settings.metalDetectorSensorBias.magnitudeUt,
+                                )
+                            } else {
+                                stringResource(R.string.settings_metal_clear_calibration_none)
+                            },
+                            icon = Icons.Outlined.RestartAlt,
+                            onClick = {
+                                if (settings.metalDetectorSensorBias.isCalibrated) {
+                                    pulseIfEnabled()
+                                    onClearMetalDetectorSensorBias()
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(clearedMetalCalibrationMessage)
+                                    }
+                                }
+                            },
+                            testTag = "setting_metal_clear_calibration_item",
                         )
                     }
                 }

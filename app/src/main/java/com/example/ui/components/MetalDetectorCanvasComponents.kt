@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -266,6 +267,7 @@ fun MetalDeltaLiveGraph(
     points: List<MetalGraphPoint>,
     windowSeconds: Int,
     fullScaleDeltaUt: Float,
+    thresholdUt: Float,
     showAxesOverlay: Boolean,
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
@@ -275,10 +277,12 @@ fun MetalDeltaLiveGraph(
     val (_, xAxisColor) = semanticErrorColors(isDarkTheme)
     val (_, yAxisColor) = semanticGoodColors(isDarkTheme)
     val (_, zAxisColor) = semanticWarningColors(isDarkTheme)
+    val thresholdLineColor = zAxisColor
     val graphDescription = stringResource(R.string.metal_detector_graph_description)
+    val thresholdLabel = stringResource(R.string.metal_detector_graph_threshold_label, thresholdUt)
 
     val maxVisibleDelta = run {
-        var maxVal = fullScaleDeltaUt
+        var maxVal = max(fullScaleDeltaUt, thresholdUt * 2f)
         for (p in points) {
             if (p.deltaUt > maxVal) maxVal = p.deltaUt
             if (showAxesOverlay) {
@@ -292,7 +296,7 @@ fun MetalDeltaLiveGraph(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(156.dp),
+                .height(160.dp),
         ) {
             Canvas(
                 modifier = Modifier
@@ -308,6 +312,11 @@ fun MetalDeltaLiveGraph(
                 val bottomPad = 8.dp.toPx()
                 val plotHeight = (height - topPad - bottomPad).coerceAtLeast(1f)
 
+                fun yForDelta(valueUt: Float): Float {
+                    val norm = (valueUt / maxVisibleDelta).coerceIn(0f, 1f)
+                    return topPad + plotHeight * (1f - norm)
+                }
+
                 // Horizontal reference grid lines (0%, 50%, 100%)
                 for (step in 0..2) {
                     val y = topPad + plotHeight * (step / 2f)
@@ -318,6 +327,16 @@ fun MetalDeltaLiveGraph(
                         strokeWidth = 1.dp.toPx(),
                     )
                 }
+
+                // Adaptive detection threshold T dashed horizontal line
+                val thresholdY = yForDelta(thresholdUt)
+                drawLine(
+                    color = thresholdLineColor.copy(alpha = 0.9f),
+                    start = Offset(0f, thresholdY),
+                    end = Offset(width, thresholdY),
+                    strokeWidth = 1.6.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+                )
 
                 if (points.size < 2) return@Canvas
 
@@ -330,12 +349,7 @@ fun MetalDeltaLiveGraph(
                     return fraction * width
                 }
 
-                fun yForDelta(valueUt: Float): Float {
-                    val norm = (valueUt / maxVisibleDelta).coerceIn(0f, 1f)
-                    return topPad + plotHeight * (1f - norm)
-                }
-
-                // Optional per-axis absolute delta traces (X, Y, Z)
+                // Optional per-axis absolute delta traces (X, Y, Z in game-rotation world frame)
                 if (showAxesOverlay) {
                     drawAxisPath(points, ::xFor, { yForDelta(abs(it.deltaXUt)) }, xAxisColor.copy(alpha = 0.7f))
                     drawAxisPath(points, ::xFor, { yForDelta(abs(it.deltaYUt)) }, yAxisColor.copy(alpha = 0.7f))
@@ -396,7 +410,7 @@ fun MetalDeltaLiveGraph(
                 )
             }
 
-            // Y-axis scale labels
+            // Y-axis scale labels & threshold badge
             Text(
                 text = String.format(Locale.US, "%.0f µT", maxVisibleDelta),
                 style = MaterialTheme.typography.labelSmall,
@@ -405,6 +419,21 @@ fun MetalDeltaLiveGraph(
                     .align(Alignment.TopStart)
                     .padding(start = 4.dp, top = 2.dp),
             )
+            Surface(
+                shape = CircleShape,
+                color = thresholdLineColor.copy(alpha = if (isDarkTheme) 0.22f else 0.14f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 4.dp, top = 2.dp)
+                    .testTag("metal_graph_threshold_badge"),
+            ) {
+                Text(
+                    text = thresholdLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = thresholdLineColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
             Text(
                 text = "0 µT",
                 style = MaterialTheme.typography.labelSmall,

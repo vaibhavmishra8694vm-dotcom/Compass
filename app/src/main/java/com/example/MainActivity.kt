@@ -326,8 +326,10 @@ class MainActivity : FragmentActivity() {
                                                 isDarkTheme = isDarkTheme,
                                                 onNavigateBack = { runCatching { navController.popBackStack() } },
                                                 onSelectSensitivity = viewModel::setMetalDetectorSensitivity,
-                                                onSetSoundEnabled = viewModel::setMetalDetectorSoundEnabled,
+                                                onSelectAudioStyle = viewModel::setMetalDetectorAudioStyle,
                                                 onSetHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
+                                                onSaveSensorBias = viewModel::saveMetalDetectorSensorBias,
+                                                onClearSensorBias = viewModel::clearMetalDetectorSensorBias,
                                                 onDismissLimitsInfoForever = viewModel::markMetalDetectorInfoShown,
                                             )
                                         }
@@ -382,9 +384,11 @@ class MainActivity : FragmentActivity() {
                                                 onSetShowBacktrackCard = viewModel::setShowBacktrackCard,
                                                 onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
                                                 onSelectMetalDetectorSensitivity = viewModel::setMetalDetectorSensitivity,
-                                                onSetMetalDetectorSoundEnabled = viewModel::setMetalDetectorSoundEnabled,
+                                                onSelectMetalDetectorDefaultMode = viewModel::setMetalDetectorDefaultMode,
+                                                onSelectMetalDetectorAudioStyle = viewModel::setMetalDetectorAudioStyle,
                                                 onSetMetalDetectorHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
                                                 onSetMetalDetectorGraphWindowSeconds = viewModel::setMetalDetectorGraphWindowSeconds,
+                                                onClearMetalDetectorSensorBias = viewModel::clearMetalDetectorSensorBias,
                                             )
                                         }
                                     }

@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,15 +24,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Adjust
-import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SensorsOff
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,18 +87,25 @@ import com.example.data.HapticStrength
 import com.example.sensors.MetalSensorStatus
 import com.example.sensors.SensorAccuracy
 import com.example.sensors.rememberMetalDetectorSensorState
-import com.example.ui.components.CalibrationBottomSheet
+import com.example.ui.components.FindSensorSpotHelpDialog
 import com.example.ui.components.MetalDeltaLiveGraph
 import com.example.ui.components.MetalSignalCircularGauge
+import com.example.ui.components.SensorBiasCalibrationDialog
 import com.example.ui.theme.semanticErrorColors
 import com.example.ui.theme.semanticGoodColors
 import com.example.ui.theme.semanticWarningColors
+import com.example.utils.CalibrationGateStatus
+import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorEngine
+import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorReading
 import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.MetalGraphPoint
 import com.example.utils.MetalToneSynthesizer
+import com.example.utils.NoiseLevel
+import com.example.utils.SensorBias
 import com.example.utils.computeMetalBeepParameters
+import com.example.utils.computeMetalToneParameters
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -105,20 +118,24 @@ import kotlinx.coroutines.withContext
 /**
  * Full-screen offline Metal / EMF Detector tool.
  *
- * - Samples [android.hardware.Sensor.TYPE_MAGNETIC_FIELD] at `SENSOR_DELAY_GAME` strictly while
- *   the screen is visible (lifecycle STARTED/RESUMED).
- * - Nothing is saved, recorded, or logged.
- * - Uses zero extra permissions (audio synthesized via [MetalToneSynthesizer] on media stream).
+ * - Samples `TYPE_MAGNETIC_FIELD` (~100 Hz with fallback), `TYPE_GAME_ROTATION_VECTOR`, and
+ *   `TYPE_GYROSCOPE` strictly while visible (lifecycle STARTED/RESUMED).
+ * - Uses rotation-invariant bias-corrected magnitude `||B - bias||` with adaptive threshold `T`,
+ *   Motion & Pinpoint modes, stability-gated calibration, and guided 8-second sphere-fit sensor
+ *   bias calibration.
+ * - Zero network access, zero new permissions, zero sensor logging.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MetalDetectorScreen(
     settings: AppSettings,
     isDarkTheme: Boolean,
     onNavigateBack: () -> Unit,
     onSelectSensitivity: (MetalDetectorSensitivity) -> Unit,
-    onSetSoundEnabled: (Boolean) -> Unit,
+    onSelectAudioStyle: (MetalAudioStyle) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
+    onSaveSensorBias: (SensorBias) -> Unit,
+    onClearSensorBias: () -> Unit,
     onDismissLimitsInfoForever: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -129,26 +146,45 @@ fun MetalDetectorScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val calibratedSnackbar = stringResource(R.string.metal_detector_calibrated_snackbar)
+    val holdStillSnackbar = stringResource(R.string.metal_detector_hold_still_snackbar)
+    val biasClearedSnackbar = stringResource(R.string.metal_detector_sensor_cal_cleared_snackbar)
 
-    val sensorStatus by rememberMetalDetectorSensorState()
-    val engine = remember { MetalDetectorEngine(sensitivity = settings.metalDetectorSensitivity) }
+    val sensorStatus by rememberMetalDetectorSensorState(sensorBias = settings.metalDetectorSensorBias)
+    var activeMode by remember(settings.metalDetectorDefaultMode) {
+        mutableStateOf(settings.metalDetectorDefaultMode)
+    }
+
+    val engine = remember {
+        MetalDetectorEngine(
+            sensitivity = settings.metalDetectorSensitivity,
+            mode = settings.metalDetectorDefaultMode,
+            sensorBias = settings.metalDetectorSensorBias,
+        )
+    }
     val synthesizer = remember(context) { MetalToneSynthesizer(context) }
 
-    // Keep engine sensitivity synced immediately when changed in UI or Settings
     LaunchedEffect(settings.metalDetectorSensitivity) {
         engine.setSensitivity(settings.metalDetectorSensitivity)
     }
+    LaunchedEffect(activeMode) {
+        engine.setMode(activeMode)
+    }
+    LaunchedEffect(settings.metalDetectorSensorBias) {
+        engine.setSensorBias(settings.metalDetectorSensorBias)
+    }
 
-    var reading by remember { mutableStateOf(MetalDetectorReading()) }
+    var reading by remember { mutableStateOf(MetalDetectorReading(mode = activeMode)) }
     var graphPoints by remember { mutableStateOf<List<MetalGraphPoint>>(emptyList()) }
     var showAxesOverlay by remember { mutableStateOf(false) }
-    var showCalibrationSheet by remember { mutableStateOf(false) }
+    var showSensorCalDialog by remember { mutableStateOf(false) }
+    var showFindSpotDialog by remember { mutableStateOf(false) }
     var isScreenStarted by remember { mutableStateOf(true) }
+    var lastRecalibrationEventCount by remember { mutableIntStateOf(0) }
+    var wasHoldingStill by remember { mutableStateOf(false) }
 
-    // Thread-safe signal level bridge for background audio/haptic rhythm loops
+    // Thread-safe signal level bridge for background audio/haptic loops
     val liveSignalLevelRef = remember { AtomicInteger(0) }
 
-    // Observe screen foreground visibility so audio & haptics stop immediately when backgrounded
     DisposableEffect(lifecycleOwner, synthesizer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -170,12 +206,39 @@ fun MetalDetectorScreen(
     }
 
     // Feed incoming magnetometer samples into pure MetalDetectorEngine (in-memory only)
-    LaunchedEffect(sensorStatus, settings.metalDetectorGraphWindowSeconds) {
+    LaunchedEffect(sensorStatus, settings.metalDetectorGraphWindowSeconds, showSensorCalDialog) {
         val active = sensorStatus as? MetalSensorStatus.Active ?: run {
             liveSignalLevelRef.set(0)
             return@LaunchedEffect
         }
+
+        if (active.recalibrationEventCount > lastRecalibrationEventCount) {
+            lastRecalibrationEventCount = active.recalibrationEventCount
+            engine.onSensorAccuracyChangedOrRecalibrated()
+            graphPoints = emptyList()
+            liveSignalLevelRef.set(0)
+        }
+
+        // Mute detector signal while guided 8s sphere-fit dialog is open
+        if (showSensorCalDialog) {
+            liveSignalLevelRef.set(0)
+            return@LaunchedEffect
+        }
+
         val processed = engine.processSample(active.sample) ?: return@LaunchedEffect
+        val justCompletedPendingCalibration = wasHoldingStill &&
+            processed.calibrationGateStatus == CalibrationGateStatus.CALIBRATED
+        wasHoldingStill = processed.calibrationGateStatus == CalibrationGateStatus.HOLD_STILL
+        if (justCompletedPendingCalibration) {
+            graphPoints = emptyList()
+            if (settings.hapticStrength != HapticStrength.OFF) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(calibratedSnackbar)
+            }
+        }
+
         reading = processed
         liveSignalLevelRef.set(processed.signalLevel)
 
@@ -195,17 +258,22 @@ fun MetalDetectorScreen(
             }
         }
         updated.add(nextPoint)
-        // Downsample defensively if sensor fires very rapidly so Canvas stays 60fps
-        graphPoints = if (updated.size > 450) {
-            updated.takeLast(450)
-        } else {
-            updated
-        }
+        graphPoints = if (updated.size > 500) updated.takeLast(500) else updated
     }
 
-    // Audio beep & continuous tone loop (background thread, respects silent mode & visibility)
-    LaunchedEffect(isScreenStarted, settings.metalDetectorSoundEnabled, sensorStatus is MetalSensorStatus.Active) {
-        if (!isScreenStarted || !settings.metalDetectorSoundEnabled || sensorStatus !is MetalSensorStatus.Active) {
+    // Audio synthesis loop: supports Tone (continuous pitch/volume), Pulse (beeps), and Off
+    LaunchedEffect(
+        isScreenStarted,
+        settings.metalDetectorAudioStyle,
+        showSensorCalDialog,
+        sensorStatus is MetalSensorStatus.Active,
+    ) {
+        val style = settings.metalDetectorAudioStyle
+        if (!isScreenStarted ||
+            showSensorCalDialog ||
+            style == MetalAudioStyle.OFF ||
+            sensorStatus !is MetalSensorStatus.Active
+        ) {
             synthesizer.stopAll()
             return@LaunchedEffect
         }
@@ -213,27 +281,56 @@ fun MetalDetectorScreen(
             try {
                 while (isActive) {
                     val level = liveSignalLevelRef.get()
-                    val params = computeMetalBeepParameters(level)
-                    if (!params.shouldSound || !synthesizer.canPlayAudio()) {
-                        synthesizer.stopContinuous()
-                        delay(50L)
+                    if (level <= 0 || !synthesizer.canPlayAudio()) {
+                        synthesizer.fadeOutAndStopContinuous()
+                        delay(35L)
                         continue
                     }
-                    if (params.isContinuous) {
-                        synthesizer.writeContinuousChunk(params.pitchHz)
-                    } else {
-                        synthesizer.playBeepPulse(params.pitchHz, params.pulseDurationMillis)
-                        val waitMs = (params.intervalMillis - params.pulseDurationMillis).coerceAtLeast(30L)
-                        // Slice long waits so sudden spikes respond quickly
-                        var remaining = waitMs
-                        while (remaining > 0L && isActive) {
-                            val step = minOf(remaining, 45L)
-                            delay(step)
-                            remaining -= step
-                            val latestLevel = liveSignalLevelRef.get()
-                            if (latestLevel - level >= 12 || latestLevel == 0) {
-                                break
+
+                    when (style) {
+                        MetalAudioStyle.TONE -> {
+                            val tone = computeMetalToneParameters(level)
+                            if (tone.shouldSound) {
+                                synthesizer.writeContinuousToneChunk(
+                                    targetFrequencyHz = tone.frequencyHz,
+                                    targetAmplitude = tone.amplitude,
+                                )
+                            } else {
+                                synthesizer.fadeOutAndStopContinuous()
+                                delay(35L)
                             }
+                        }
+
+                        MetalAudioStyle.PULSE -> {
+                            val params = computeMetalBeepParameters(level)
+                            if (!params.shouldSound) {
+                                synthesizer.fadeOutAndStopContinuous()
+                                delay(40L)
+                            } else if (params.isContinuous) {
+                                val tone = computeMetalToneParameters(level)
+                                synthesizer.writeContinuousToneChunk(
+                                    targetFrequencyHz = params.pitchHz,
+                                    targetAmplitude = tone.amplitude,
+                                )
+                            } else {
+                                synthesizer.playBeepPulse(params.pitchHz, params.pulseDurationMillis)
+                                val waitMs = (params.intervalMillis - params.pulseDurationMillis).coerceAtLeast(30L)
+                                var remaining = waitMs
+                                while (remaining > 0L && isActive) {
+                                    val step = minOf(remaining, 40L)
+                                    delay(step)
+                                    remaining -= step
+                                    val latestLevel = liveSignalLevelRef.get()
+                                    if (latestLevel - level >= 12 || latestLevel == 0) {
+                                        break
+                                    }
+                                }
+                            }
+                        }
+
+                        MetalAudioStyle.OFF -> {
+                            synthesizer.stopAll()
+                            break
                         }
                     }
                 }
@@ -243,14 +340,16 @@ fun MetalDetectorScreen(
         }
     }
 
-    // Haptic rhythm loop synced to signal level with continuous-vibration safety timeout (~3.5 s)
+    // Haptic rhythm loop synced to signal level with continuous-vibration safety timeout
     LaunchedEffect(
         isScreenStarted,
+        showSensorCalDialog,
         settings.metalDetectorHapticsEnabled,
         settings.hapticStrength,
         sensorStatus is MetalSensorStatus.Active,
     ) {
         if (!isScreenStarted ||
+            showSensorCalDialog ||
             !settings.metalDetectorHapticsEnabled ||
             settings.hapticStrength == HapticStrength.OFF ||
             sensorStatus !is MetalSensorStatus.Active
@@ -280,9 +379,7 @@ fun MetalDetectorScreen(
                 steadySinceMs = nowMs
             }
 
-            // Safety limit: never vibrate continuously for longer than ~3.5 s without a signal change
-            val isStaticTooLong = (nowMs - steadySinceMs) >= HAPTIC_CONTINUOUS_LIMIT_MS
-            if (isStaticTooLong) {
+            if ((nowMs - steadySinceMs) >= HAPTIC_CONTINUOUS_LIMIT_MS) {
                 delay(120L)
                 continue
             }
@@ -298,9 +395,17 @@ fun MetalDetectorScreen(
         }
     }
 
-    val currentAccuracy = (sensorStatus as? MetalSensorStatus.Active)?.accuracy ?: SensorAccuracy.MEDIUM
-    val needsCompassCalibration = sensorStatus is MetalSensorStatus.Active &&
+    val activeSensor = sensorStatus as? MetalSensorStatus.Active
+    val currentAccuracy = activeSensor?.accuracy ?: SensorAccuracy.MEDIUM
+    val isLowAccuracy = activeSensor != null &&
         (currentAccuracy == SensorAccuracy.LOW || currentAccuracy == SensorAccuracy.UNRELIABLE)
+
+    val accuracyLabel = when (currentAccuracy) {
+        SensorAccuracy.HIGH -> stringResource(R.string.accuracy_high)
+        SensorAccuracy.MEDIUM -> stringResource(R.string.accuracy_medium)
+        SensorAccuracy.LOW -> stringResource(R.string.accuracy_low)
+        SensorAccuracy.UNRELIABLE -> stringResource(R.string.accuracy_unreliable)
+    }
 
     val (warnBg, warnFg) = semanticWarningColors(isDarkTheme)
     val (errBg, errFg) = semanticErrorColors(isDarkTheme)
@@ -335,10 +440,24 @@ fun MetalDetectorScreen(
                         )
                     }
                 },
+                actions = {
+                    IconButton(
+                        onClick = { showFindSpotDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("metal_help_spot_icon_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                            contentDescription = stringResource(R.string.metal_detector_help_description),
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                     navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
             )
         },
@@ -387,55 +506,156 @@ fun MetalDetectorScreen(
                             .widthIn(max = 640.dp)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Compass calibration warning when magnetometer accuracy is LOW or UNRELIABLE
-                        AnimatedVisibility(visible = needsCompassCalibration) {
+                        // Environment & live status chips
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("metal_status_chips_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // Noise quality chip (Quiet / Noisy)
+                            val isQuiet = reading.noiseLevel == NoiseLevel.QUIET
+                            StatusPillChip(
+                                text = if (isQuiet) {
+                                    stringResource(R.string.metal_detector_noise_quiet)
+                                } else {
+                                    stringResource(R.string.metal_detector_noise_noisy)
+                                },
+                                containerColor = if (isQuiet) goodBg else warnBg,
+                                contentColor = if (isQuiet) goodFg else warnFg,
+                                testTag = "metal_noise_chip",
+                            )
+
+                            // Sensor accuracy chip (tapping opens Calibrate sensor when low/unreliable)
+                            AssistChip(
+                                onClick = { showSensorCalDialog = true },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.metal_detector_accuracy_chip, accuracyLabel),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = if (isLowAccuracy) warnBg else MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = if (isLowAccuracy) warnFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                border = null,
+                                modifier = Modifier.testTag("metal_accuracy_chip"),
+                            )
+
+                            if (settings.metalDetectorSensorBias.isCalibrated) {
+                                StatusPillChip(
+                                    text = stringResource(R.string.metal_detector_bias_calibrated_chip),
+                                    containerColor = goodBg,
+                                    contentColor = goodFg,
+                                    testTag = "metal_bias_calibrated_chip",
+                                )
+                            }
+
+                            if (reading.calibrationGateStatus == CalibrationGateStatus.HOLD_STILL) {
+                                StatusPillChip(
+                                    text = stringResource(R.string.metal_detector_hold_still_chip),
+                                    containerColor = warnBg,
+                                    contentColor = warnFg,
+                                    testTag = "metal_hold_still_chip",
+                                )
+                            }
+
+                            if (reading.isRotatingTooFast) {
+                                StatusPillChip(
+                                    text = stringResource(R.string.metal_detector_move_slowly_chip),
+                                    containerColor = errBg,
+                                    contentColor = errFg,
+                                    testTag = "metal_move_slowly_chip",
+                                )
+                            }
+
+                            if (reading.needsRecalibration) {
+                                StatusPillChip(
+                                    text = stringResource(R.string.metal_detector_recalibrate_chip),
+                                    containerColor = warnBg,
+                                    contentColor = warnFg,
+                                    testTag = "metal_recalibrate_chip",
+                                )
+                            }
+                        }
+
+                        // Low sensor accuracy banner with Calibrate sensor shortcut
+                        AnimatedVisibility(visible = isLowAccuracy) {
+                            WarningActionBanner(
+                                text = stringResource(R.string.metal_detector_low_accuracy_banner, accuracyLabel),
+                                actionLabel = stringResource(R.string.metal_detector_calibrate_sensor_button),
+                                containerColor = warnBg,
+                                contentColor = warnFg,
+                                onAction = { showSensorCalDialog = true },
+                                testTag = "metal_low_accuracy_banner",
+                            )
+                        }
+
+                        // Strong background field check (< 25 uT or > 65 uT)
+                        AnimatedVisibility(visible = reading.isStrongBackgroundField) {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = warnBg,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("metal_calibrate_compass_banner"),
+                                    .testTag("metal_strong_background_banner"),
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.WarningAmber,
                                         contentDescription = null,
                                         tint = warnFg,
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.metal_detector_calibrate_compass_first),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = warnFg,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.metal_detector_calibrate_compass_subtitle),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = warnFg.copy(alpha = 0.9f),
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { showCalibrationSheet = true },
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("metal_open_figure8_button"),
-                                    ) {
-                                        Text(text = stringResource(R.string.metal_detector_open_calibration_button))
-                                    }
+                                    Text(
+                                        text = stringResource(R.string.metal_detector_strong_background_warning),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = warnFg,
+                                    )
                                 }
                             }
                         }
 
-                        // One-time info card explaining detector capabilities and limitations
+                        // Re-calibrate banner when accuracy changed / system recalibrated
+                        AnimatedVisibility(visible = reading.needsRecalibration) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = warnBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("metal_recalibrate_banner"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.WarningAmber,
+                                        contentDescription = null,
+                                        tint = warnFg,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.metal_detector_recalibrate_banner),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = warnFg,
+                                    )
+                                }
+                            }
+                        }
+
+                        // First-use limits info card
                         AnimatedVisibility(visible = !settings.hasShownMetalDetectorInfo) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
@@ -488,7 +708,7 @@ fun MetalDetectorScreen(
                             }
                         }
 
-                        // Main circular gauge + sensitivity selector + 4 key metrics
+                        // Main circular gauge + Mode toggle + Sensitivity selector + 2x2 metrics
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.surface,
@@ -501,8 +721,33 @@ fun MetalDetectorScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 18.dp, vertical = 20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
+                                // Motion / Pinpoint mode toggle
+                                val modeOptions = listOf(
+                                    MetalDetectorMode.MOTION to stringResource(R.string.metal_detector_mode_motion),
+                                    MetalDetectorMode.PINPOINT to stringResource(R.string.metal_detector_mode_pinpoint),
+                                )
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("metal_mode_selector"),
+                                ) {
+                                    modeOptions.forEachIndexed { index, (modeOption, label) ->
+                                        SegmentedButton(
+                                            selected = activeMode == modeOption,
+                                            onClick = { activeMode = modeOption },
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = modeOptions.size,
+                                            ),
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                        ) {
+                                            Text(text = label, maxLines = 1)
+                                        }
+                                    }
+                                }
+
                                 MetalSignalCircularGauge(
                                     signalLevel = reading.signalLevel,
                                     smoothedDeltaUt = reading.smoothedDeltaUt,
@@ -581,19 +826,26 @@ fun MetalDetectorScreen(
                             }
                         }
 
-                        // Primary controls: Calibrate here + Sound + Haptics
+                        // Controls: Calibrate/Pinpoint here + Calibrate sensor + Audio style + Haptics
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    engine.calibrateHere()
-                                    graphPoints = emptyList()
-                                    liveSignalLevelRef.set(0)
-                                    synthesizer.stopAll()
-                                    if (settings.hapticStrength != HapticStrength.OFF) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(calibratedSnackbar)
+                                    val acceptedImmediately = engine.calibrateHere()
+                                    if (acceptedImmediately) {
+                                        graphPoints = emptyList()
+                                        liveSignalLevelRef.set(0)
+                                        synthesizer.fadeOutAndStopContinuous()
+                                        if (settings.hapticStrength != HapticStrength.OFF) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(calibratedSnackbar)
+                                        }
+                                    } else {
+                                        wasHoldingStill = true
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(holdStillSnackbar)
+                                        }
                                     }
                                 },
                                 shape = CircleShape,
@@ -613,7 +865,11 @@ fun MetalDetectorScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.metal_detector_calibrate_here_button),
+                                    text = if (activeMode == MetalDetectorMode.PINPOINT) {
+                                        stringResource(R.string.metal_detector_pinpoint_here_button)
+                                    } else {
+                                        stringResource(R.string.metal_detector_calibrate_here_button)
+                                    },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 )
                             }
@@ -622,81 +878,116 @@ fun MetalDetectorScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (settings.metalDetectorSoundEnabled) {
-                                    FilledTonalButton(
-                                        onClick = { onSetSoundEnabled(false) },
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("metal_sound_toggle_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = stringResource(R.string.metal_detector_sound_on))
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { onSetSoundEnabled(true) },
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("metal_sound_toggle_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.VolumeOff,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = stringResource(R.string.metal_detector_sound_muted))
-                                    }
+                                FilledTonalButton(
+                                    onClick = { showSensorCalDialog = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("metal_calibrate_sensor_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ScreenRotation,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.metal_detector_calibrate_sensor_button),
+                                        maxLines = 1,
+                                    )
                                 }
 
-                                if (settings.metalDetectorHapticsEnabled) {
-                                    FilledTonalButton(
-                                        onClick = { onSetHapticsEnabled(false) },
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("metal_haptics_toggle_button"),
+                                OutlinedButton(
+                                    onClick = { showFindSpotDialog = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("metal_find_spot_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Explore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.metal_detector_find_spot_button),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            // Audio style selector (Tone / Pulse / Off)
+                            val audioOptions = listOf(
+                                MetalAudioStyle.TONE to stringResource(R.string.metal_detector_audio_tone),
+                                MetalAudioStyle.PULSE to stringResource(R.string.metal_detector_audio_pulse),
+                                MetalAudioStyle.OFF to stringResource(R.string.metal_detector_audio_off),
+                            )
+                            SingleChoiceSegmentedButtonRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("metal_audio_style_selector"),
+                            ) {
+                                audioOptions.forEachIndexed { index, (style, label) ->
+                                    SegmentedButton(
+                                        selected = settings.metalDetectorAudioStyle == style,
+                                        onClick = {
+                                            if (style != settings.metalDetectorAudioStyle) {
+                                                onSelectAudioStyle(style)
+                                            }
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = audioOptions.size,
+                                        ),
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Vibration,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = stringResource(R.string.metal_detector_haptics_on))
+                                        Text(text = label, maxLines = 1)
                                     }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { onSetHapticsEnabled(true) },
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("metal_haptics_toggle_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Vibration,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = stringResource(R.string.metal_detector_haptics_off))
-                                    }
+                                }
+                            }
+
+                            // Haptics toggle
+                            if (settings.metalDetectorHapticsEnabled) {
+                                FilledTonalButton(
+                                    onClick = { onSetHapticsEnabled(false) },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("metal_haptics_toggle_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Vibration,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = stringResource(R.string.metal_detector_haptics_on))
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSetHapticsEnabled(true) },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("metal_haptics_toggle_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Vibration,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = stringResource(R.string.metal_detector_haptics_off))
                                 }
                             }
                         }
 
-                        // Live scrolling line graph card
+                        // Live scrolling line graph with adaptive threshold line T
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surface,
@@ -737,97 +1028,10 @@ fun MetalDetectorScreen(
                                     points = graphPoints,
                                     windowSeconds = settings.metalDetectorGraphWindowSeconds,
                                     fullScaleDeltaUt = settings.metalDetectorSensitivity.fullScaleDeltaUt,
+                                    thresholdUt = reading.thresholdUt,
                                     showAxesOverlay = showAxesOverlay,
                                     isDarkTheme = isDarkTheme,
                                 )
-                            }
-                        }
-
-                        // Secondary indicator: Possible live AC wire + safety warning
-                        val acActive = reading.isFluctuatingAcHint
-                        val acBadgeBg = if (acActive) warnBg else goodBg
-                        val acBadgeFg = if (acActive) warnFg else goodFg
-
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = if (isDarkTheme) 2.dp else 1.dp,
-                            shadowElevation = if (isDarkTheme) 0.dp else 2.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("metal_ac_hint_card"),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Bolt,
-                                        contentDescription = null,
-                                        tint = if (acActive) warnFg else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.metal_detector_ac_card_title),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = acBadgeBg,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = if (acActive) {
-                                            stringResource(R.string.metal_detector_ac_fluctuating)
-                                        } else {
-                                            stringResource(R.string.metal_detector_ac_steady)
-                                        },
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = acBadgeFg,
-                                        modifier = Modifier
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                            .testTag("metal_ac_status_text"),
-                                    )
-                                }
-
-                                Text(
-                                    text = stringResource(R.string.metal_detector_ac_hint_disclaimer),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = errBg,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.WarningAmber,
-                                            contentDescription = null,
-                                            tint = errFg,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.metal_detector_safety_warning),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = errFg,
-                                        )
-                                    }
-                                }
                             }
                         }
 
@@ -867,6 +1071,33 @@ fun MetalDetectorScreen(
                             }
                         }
 
+                        // Permanent safety note (electrical wires cannot be detected)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = errBg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("metal_electrical_safety_note"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = null,
+                                    tint = errFg,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.metal_detector_electrical_note),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = errFg,
+                                )
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
@@ -874,12 +1105,101 @@ fun MetalDetectorScreen(
         }
     }
 
-    if (showCalibrationSheet) {
-        CalibrationBottomSheet(
-            accuracy = currentAccuracy,
+    if (showSensorCalDialog) {
+        SensorBiasCalibrationDialog(
+            latestRawSample = activeSensor?.sample,
+            currentBias = settings.metalDetectorSensorBias,
             isDarkTheme = isDarkTheme,
-            onDismiss = { showCalibrationSheet = false },
+            onSaveBias = { bias ->
+                onSaveSensorBias(bias)
+                graphPoints = emptyList()
+            },
+            onClearBias = {
+                onClearSensorBias()
+                graphPoints = emptyList()
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(biasClearedSnackbar)
+                }
+            },
+            onDismiss = { showSensorCalDialog = false },
         )
+    }
+
+    if (showFindSpotDialog) {
+        FindSensorSpotHelpDialog(
+            onDismiss = { showFindSpotDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun StatusPillChip(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    testTag: String,
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        modifier = Modifier.testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WarningActionBanner(
+    text: String,
+    actionLabel: String,
+    containerColor: Color,
+    contentColor: Color,
+    onAction: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.WarningAmber,
+                contentDescription = null,
+                tint = contentColor,
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(
+                onClick = onAction,
+                shape = CircleShape,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
+                Text(text = actionLabel, maxLines = 1)
+            }
+        }
     }
 }
 

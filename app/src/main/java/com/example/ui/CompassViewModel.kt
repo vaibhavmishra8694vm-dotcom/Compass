@@ -52,7 +52,10 @@ import com.example.utils.BacktrackPoint
 import com.example.utils.BacktrackReturnMode
 import com.example.utils.DeclinationTracker
 import com.example.utils.DirectionUtils
+import com.example.utils.MetalAudioStyle
+import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.SensorBias
 import com.example.utils.TripFix
 import com.example.utils.TripState
 import com.example.utils.TripTracker
@@ -413,6 +416,14 @@ class CompassViewModel(
         viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorSensitivity(sensitivity) } }
     }
 
+    fun setMetalDetectorDefaultMode(mode: MetalDetectorMode) {
+        viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorDefaultMode(mode) } }
+    }
+
+    fun setMetalDetectorAudioStyle(style: MetalAudioStyle) {
+        viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorAudioStyle(style) } }
+    }
+
     fun setMetalDetectorSoundEnabled(enabled: Boolean) {
         viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorSoundEnabled(enabled) } }
     }
@@ -423,6 +434,14 @@ class CompassViewModel(
 
     fun setMetalDetectorGraphWindowSeconds(seconds: Int) {
         viewModelScope.launch { runCatching { settingsRepository.setMetalDetectorGraphWindowSeconds(seconds) } }
+    }
+
+    fun saveMetalDetectorSensorBias(bias: SensorBias) {
+        viewModelScope.launch { runCatching { settingsRepository.saveMetalDetectorSensorBias(bias) } }
+    }
+
+    fun clearMetalDetectorSensorBias() {
+        viewModelScope.launch { runCatching { settingsRepository.clearMetalDetectorSensorBias() } }
     }
 
     fun markMetalDetectorInfoShown() {
