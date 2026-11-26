@@ -622,7 +622,7 @@
     <string name="settings_metal_clear_calibration_done">Sensor calibration cleared</string>
 
     <!-- Vibration Meter / Seismograph -->
-    <string name="quick_action_vibration">Vibration / Seismograph</string>
+    <string name="quick_action_vibration">Vibration</string>
     <string name="vibration_screen_title">Vibration / Seismograph</string>
     <string name="vibration_back_description">Back to Compass</string>
     <string name="vibration_keep_screen_on_description">Toggle keep screen on</string>

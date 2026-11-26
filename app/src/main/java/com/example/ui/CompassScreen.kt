@@ -2122,40 +2122,25 @@ private fun QuickActionsGrid(
             )
         }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(role = Role.Button, onClick = onOpenVibrationMeter)
-                .testTag("vibration_meter_chip"),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = if (isDarkTheme) 0.dp else 1.5.dp,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            QuickActionGridTile(
+                label = stringResource(R.string.quick_action_vibration),
+                icon = Icons.Outlined.GraphicEq,
+                isSelected = false,
+                isDarkTheme = isDarkTheme,
+                onClick = onOpenVibrationMeter,
+                accessibilityDescription = stringResource(R.string.vibration_screen_title),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.GraphicEq,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.size(10.dp))
-                Text(
-                    text = stringResource(R.string.quick_action_vibration),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                    .weight(1f)
+                    .testTag("vibration_meter_chip"),
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.weight(1f))
         }
     }
 }
@@ -2169,6 +2154,7 @@ private fun QuickActionGridTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    accessibilityDescription: String = label,
 ) {
     val containerColor = when {
         isSelected -> MaterialTheme.colorScheme.primaryContainer
@@ -2207,7 +2193,7 @@ private fun QuickActionGridTile(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = label,
+                    contentDescription = accessibilityDescription,
                     tint = contentColor,
                     modifier = Modifier.size(24.dp),
                 )
