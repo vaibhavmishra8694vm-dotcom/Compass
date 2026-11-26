@@ -29,6 +29,10 @@ import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.SensorBias
+import com.example.utils.VibrationAlertMode
+import com.example.utils.VibrationEngine
+import com.example.utils.VibrationMode
+import com.example.utils.VibrationUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -259,6 +263,34 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(hasShownMetalDetectorInfo = shown)
     }
 
+    override suspend fun setVibrationDefaultMode(mode: VibrationMode) {
+        _settings.value = _settings.value.copy(vibrationDefaultMode = mode)
+    }
+
+    override suspend fun setVibrationUnit(unit: VibrationUnit) {
+        _settings.value = _settings.value.copy(vibrationUnit = unit)
+    }
+
+    override suspend fun setVibrationGraphWindowSeconds(seconds: Int) {
+        _settings.value = _settings.value.copy(vibrationGraphWindowSeconds = seconds)
+    }
+
+    override suspend fun setVibrationFftWindowSize(size: Int) {
+        _settings.value = _settings.value.copy(vibrationFftWindowSize = size)
+    }
+
+    override suspend fun setVibrationTriggerThresholdMps2(thresholdMps2: Float) {
+        _settings.value = _settings.value.copy(vibrationTriggerThresholdMps2 = thresholdMps2)
+    }
+
+    override suspend fun setVibrationAlertMode(alertMode: VibrationAlertMode) {
+        _settings.value = _settings.value.copy(vibrationAlertMode = alertMode)
+    }
+
+    override suspend fun setVibrationKeepScreenOn(enabled: Boolean) {
+        _settings.value = _settings.value.copy(vibrationKeepScreenOn = enabled)
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         headingSaveCount.add(headingDegrees to timestampMillis)
         _lastHeading.value = LastKnownHeading(headingDegrees, timestampMillis)
@@ -344,6 +376,13 @@ class SettingsRepositoryTest {
         assertEquals(15, defaults.metalDetectorGraphWindowSeconds)
         assertEquals(SensorBias(), defaults.metalDetectorSensorBias)
         assertFalse(defaults.hasShownMetalDetectorInfo)
+        assertEquals(VibrationMode.SEISMOGRAPH, defaults.vibrationDefaultMode)
+        assertEquals(VibrationUnit.MPS2, defaults.vibrationUnit)
+        assertEquals(10, defaults.vibrationGraphWindowSeconds)
+        assertEquals(VibrationEngine.DEFAULT_FFT_WINDOW_SIZE, defaults.vibrationFftWindowSize)
+        assertEquals(VibrationEngine.DEFAULT_USER_TRIGGER_THRESHOLD_MPS2, defaults.vibrationTriggerThresholdMps2, 0.001f)
+        assertEquals(VibrationAlertMode.VIBRATE, defaults.vibrationAlertMode)
+        assertTrue(defaults.vibrationKeepScreenOn)
     }
 
     @Test
@@ -394,6 +433,13 @@ class SettingsRepositoryTest {
         repo.setMetalDetectorGraphWindowSeconds(30)
         repo.saveMetalDetectorSensorBias(SensorBias(1.5f, -2.5f, 0.5f, isCalibrated = true))
         repo.setHasShownMetalDetectorInfo(true)
+        repo.setVibrationDefaultMode(VibrationMode.MACHINE)
+        repo.setVibrationUnit(VibrationUnit.MM_PER_SEC)
+        repo.setVibrationGraphWindowSeconds(60)
+        repo.setVibrationFftWindowSize(512)
+        repo.setVibrationTriggerThresholdMps2(1.25f)
+        repo.setVibrationAlertMode(VibrationAlertMode.SOUND)
+        repo.setVibrationKeepScreenOn(false)
 
         val modified = repo.settingsFlow.first()
         assertEquals(ThemePreference.LIGHT, modified.theme)
@@ -442,6 +488,13 @@ class SettingsRepositoryTest {
         assertEquals(30, modified.metalDetectorGraphWindowSeconds)
         assertEquals(SensorBias(1.5f, -2.5f, 0.5f, isCalibrated = true), modified.metalDetectorSensorBias)
         assertTrue(modified.hasShownMetalDetectorInfo)
+        assertEquals(VibrationMode.MACHINE, modified.vibrationDefaultMode)
+        assertEquals(VibrationUnit.MM_PER_SEC, modified.vibrationUnit)
+        assertEquals(60, modified.vibrationGraphWindowSeconds)
+        assertEquals(512, modified.vibrationFftWindowSize)
+        assertEquals(1.25f, modified.vibrationTriggerThresholdMps2, 0.001f)
+        assertEquals(VibrationAlertMode.SOUND, modified.vibrationAlertMode)
+        assertFalse(modified.vibrationKeepScreenOn)
 
         repo.resetToDefaults()
         assertEquals(AppSettings(), repo.settingsFlow.first())

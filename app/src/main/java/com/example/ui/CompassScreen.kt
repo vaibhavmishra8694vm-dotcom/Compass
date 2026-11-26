@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.ExploreOff
 import androidx.compose.material.icons.outlined.Gesture
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
@@ -284,6 +285,7 @@ fun CompassScreen(
     onDeleteBacktrackPath: (String) -> Unit = {},
     onDeleteAllBacktrackPaths: () -> Unit = {},
     onOpenMetalDetector: () -> Unit = {},
+    onOpenVibrationMeter: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -986,6 +988,10 @@ fun CompassScreen(
                                 performInteractionHaptic(haptic, settings.hapticStrength)
                                 onOpenMetalDetector()
                             },
+                            onOpenVibrationMeter = {
+                                performInteractionHaptic(haptic, settings.hapticStrength)
+                                onOpenVibrationMeter()
+                            },
                         )
                     }
 
@@ -1403,6 +1409,7 @@ private fun CompassTabContent(
     onRequestDeleteAllBacktrackPaths: () -> Unit = {},
     onUnlockSavedPaths: () -> Unit = {},
     onOpenMetalDetector: () -> Unit = {},
+    onOpenVibrationMeter: () -> Unit = {},
 ) {
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
@@ -1791,6 +1798,7 @@ private fun CompassTabContent(
                 }
             },
             onOpenMetalDetector = onOpenMetalDetector,
+            onOpenVibrationMeter = onOpenVibrationMeter,
         )
 
         if (backtrackGuideState != null) {
@@ -1997,6 +2005,7 @@ private fun QuickActionsGrid(
     onToggleBearingLock: () -> Unit,
     onBacktrackTileClick: () -> Unit,
     onOpenMetalDetector: () -> Unit,
+    onOpenVibrationMeter: () -> Unit,
 ) {
     val isTrueNorth = northMode == NorthMode.TRUE_NORTH
 
@@ -2111,6 +2120,42 @@ private fun QuickActionsGrid(
                     .weight(1f)
                     .testTag("metal_detector_chip"),
             )
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(role = Role.Button, onClick = onOpenVibrationMeter)
+                .testTag("vibration_meter_chip"),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = if (isDarkTheme) 0.dp else 1.5.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.GraphicEq,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.quick_action_vibration),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

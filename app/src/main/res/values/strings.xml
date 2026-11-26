@@ -620,4 +620,82 @@
     <string name="settings_metal_clear_calibration_active">Saved offset: %1$.1f µT — tap to clear</string>
     <string name="settings_metal_clear_calibration_none">No sensor bias calibration saved</string>
     <string name="settings_metal_clear_calibration_done">Sensor calibration cleared</string>
+
+    <!-- Vibration Meter / Seismograph -->
+    <string name="quick_action_vibration">Vibration / Seismograph</string>
+    <string name="vibration_screen_title">Vibration / Seismograph</string>
+    <string name="vibration_back_description">Back to Compass</string>
+    <string name="vibration_keep_screen_on_description">Toggle keep screen on</string>
+    <string name="vibration_no_sensor_title">Accelerometer unavailable</string>
+    <string name="vibration_no_sensor_subtitle">This device does not have an accelerometer sensor, so the Vibration Meter and Seismograph cannot run here.</string>
+    <string name="vibration_waiting_sensor">Reading high-rate accelerometer…</string>
+    <string name="vibration_mode_seismograph">Seismograph</string>
+    <string name="vibration_mode_machine">Machine</string>
+    <string name="vibration_unit_mps2">m/s²</string>
+    <string name="vibration_unit_g">g</string>
+    <string name="vibration_unit_mms">mm/s</string>
+    <string name="vibration_noise_quiet">Noise: Quiet</string>
+    <string name="vibration_noise_noisy">Noise: Noisy</string>
+    <string name="vibration_sample_rate_chip">%1$.0f Hz</string>
+    <string name="vibration_calibrated_chip">Calibrated</string>
+    <string name="vibration_keep_flat_still_chip">Keep phone flat &amp; still</string>
+    <string name="vibration_place_flat_surface_chip">Place phone on a flat, stable surface</string>
+    <string name="vibration_triggered_chip">Event triggered</string>
+    <string name="vibration_no_gyro_chip">No gyroscope</string>
+    <string name="vibration_seismogram_title">Live seismogram (%1$ds)</string>
+    <string name="vibration_seismogram_description">Live 3-axis scrolling seismogram with adaptive trigger threshold line</string>
+    <string name="vibration_fft_title">FFT spectrum (Hz vs amplitude)</string>
+    <string name="vibration_fft_description">Live Fast Fourier Transform vibration frequency spectrum</string>
+    <string name="vibration_fft_collecting">Collecting %1$d samples for FFT…</string>
+    <string name="vibration_threshold_badge">T %1$.2f m/s²</string>
+    <string name="vibration_peak_freq_badge">Peak %1$.1f Hz</string>
+    <string name="vibration_metric_rms">RMS</string>
+    <string name="vibration_metric_peak">Peak (1s)</string>
+    <string name="vibration_metric_peak_hold">Peak hold (3s)</string>
+    <string name="vibration_metric_peak_to_peak">Peak-to-Peak</string>
+    <string name="vibration_metric_crest_factor">Crest factor</string>
+    <string name="vibration_metric_dominant_hz">Dominant Hz</string>
+    <string name="vibration_metric_velocity">Velocity RMS</string>
+    <string name="vibration_metric_sample_rate">Sample rate</string>
+    <string name="vibration_metric_noise_floor">Noise floor σ</string>
+    <string name="vibration_metric_pga">PGA</string>
+    <string name="vibration_mmi_label">MMI %1$s</string>
+    <string name="vibration_mmi_card_title">Modified Mercalli Intensity</string>
+    <string name="vibration_calibrate_button">Calibrate / Zero Surface</string>
+    <string name="vibration_calibrated_snackbar">Surface zeroed (noise floor σ = %1$.3f m/s²)</string>
+    <string name="vibration_place_flat_snackbar">Place phone on a flat, stable surface for 2 seconds to calibrate</string>
+    <string name="vibration_record_button">Record</string>
+    <string name="vibration_stop_record_button">Stop (%1$d)</string>
+    <string name="vibration_export_csv_button">Export CSV</string>
+    <string name="vibration_export_csv_empty">No samples available to export yet</string>
+    <string name="vibration_export_csv_success">CSV exported successfully</string>
+    <string name="vibration_export_csv_failed">Could not save CSV file</string>
+    <string name="vibration_events_title">Triggered events (%1$d)</string>
+    <string name="vibration_events_empty">No events triggered yet. Threshold T = %1$.2f m/s² with 5s pre-trigger buffer.</string>
+    <string name="vibration_events_clear">Clear</string>
+    <string name="vibration_event_item_title">Event #%1$d • MMI %2$s (%3$s)</string>
+    <string name="vibration_event_item_subtitle">PGA %1$.2f m/s² • %2$.1f Hz • %3$d samples</string>
+    <string name="vibration_event_export_desc">Export event #%1$d to CSV</string>
+    <string name="vibration_disclaimer">For educational and diagnostic reference only. Place on a solid flat surface. Not an official earthquake early-warning system.</string>
+
+    <!-- Vibration Settings -->
+    <string name="settings_section_vibration">Vibration / Seismograph</string>
+    <string name="settings_vibration_default_mode_title">Default mode</string>
+    <string name="settings_vibration_unit_title">Units</string>
+    <string name="settings_vibration_graph_window_title">Graph time window</string>
+    <string name="settings_vibration_graph_window_format">%1$d s</string>
+    <string name="settings_vibration_graph_10s">10 seconds</string>
+    <string name="settings_vibration_graph_30s">30 seconds</string>
+    <string name="settings_vibration_graph_60s">60 seconds</string>
+    <string name="settings_vibration_fft_size_title">FFT window size</string>
+    <string name="settings_vibration_fft_256">256 samples</string>
+    <string name="settings_vibration_fft_512">512 samples</string>
+    <string name="settings_vibration_threshold_title">Custom trigger threshold</string>
+    <string name="settings_vibration_threshold_value">%1$.2f m/s²</string>
+    <string name="settings_vibration_alert_title">Alert on trigger</string>
+    <string name="vibration_alert_sound">Sound</string>
+    <string name="vibration_alert_vibrate">Vibrate</string>
+    <string name="vibration_alert_off">Off</string>
+    <string name="settings_vibration_keep_screen_on_title">Keep screen on</string>
+    <string name="settings_vibration_keep_screen_on_subtitle">Prevent display sleep while monitoring vibrations</string>
 </resources>

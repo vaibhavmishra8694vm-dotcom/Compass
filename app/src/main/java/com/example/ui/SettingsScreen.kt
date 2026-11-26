@@ -3,9 +3,12 @@ package com.example.ui
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -18,10 +21,12 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Radar
@@ -48,6 +53,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -107,6 +113,10 @@ import com.example.utils.BacktrackReturnMode
 import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.VibrationAlertMode
+import com.example.utils.VibrationEngine
+import com.example.utils.VibrationMode
+import com.example.utils.VibrationUnit
 import com.example.utils.findFragmentActivity
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -120,6 +130,7 @@ private enum class ActiveChoiceSheet {
     BACKTRACK_ACCURACY,
     BACKTRACK_AUTO_STOP,
     METAL_GRAPH_WINDOW,
+    VIBRATION_GRAPH_WINDOW,
     APP_LOCK_TIMEOUT,
     SCREENSHOT_PROTECTION,
     SHARED_PRECISION,
@@ -181,6 +192,13 @@ fun SettingsScreen(
     onSetMetalDetectorHapticsEnabled: (Boolean) -> Unit = {},
     onSetMetalDetectorGraphWindowSeconds: (Int) -> Unit = {},
     onClearMetalDetectorSensorBias: () -> Unit = {},
+    onSelectVibrationDefaultMode: (VibrationMode) -> Unit = {},
+    onSelectVibrationUnit: (VibrationUnit) -> Unit = {},
+    onSetVibrationGraphWindowSeconds: (Int) -> Unit = {},
+    onSetVibrationFftWindowSize: (Int) -> Unit = {},
+    onSetVibrationTriggerThresholdMps2: (Float) -> Unit = {},
+    onSelectVibrationAlertMode: (VibrationAlertMode) -> Unit = {},
+    onSetVibrationKeepScreenOn: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -1102,7 +1120,170 @@ fun SettingsScreen(
                     }
                 }
 
-                // 8. About & Reset
+                // 8. Vibration / Seismograph
+                item {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_vibration),
+                        isDarkTheme = isDarkTheme,
+                    ) {
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_vibration_default_mode_title),
+                            icon = Icons.Outlined.GraphicEq,
+                            options = listOf(
+                                VibrationMode.SEISMOGRAPH to stringResource(R.string.vibration_mode_seismograph),
+                                VibrationMode.MACHINE to stringResource(R.string.vibration_mode_machine),
+                            ),
+                            selected = settings.vibrationDefaultMode,
+                            onSelect = { mode ->
+                                if (mode != settings.vibrationDefaultMode) {
+                                    pulseIfEnabled()
+                                    onSelectVibrationDefaultMode(mode)
+                                }
+                            },
+                            testTagPrefix = "setting_vibration_default_mode",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_vibration_unit_title),
+                            icon = Icons.Outlined.Straighten,
+                            options = listOf(
+                                VibrationUnit.MPS2 to stringResource(R.string.vibration_unit_mps2),
+                                VibrationUnit.G to stringResource(R.string.vibration_unit_g),
+                                VibrationUnit.MM_PER_SEC to stringResource(R.string.vibration_unit_mms),
+                            ),
+                            selected = settings.vibrationUnit,
+                            onSelect = { unit ->
+                                if (unit != settings.vibrationUnit) {
+                                    pulseIfEnabled()
+                                    onSelectVibrationUnit(unit)
+                                }
+                            },
+                            testTagPrefix = "setting_vibration_unit",
+                        )
+
+                        SectionDivider()
+
+                        ClickableSettingItem(
+                            headline = stringResource(R.string.settings_vibration_graph_window_title),
+                            supporting = stringResource(
+                                R.string.settings_vibration_graph_window_format,
+                                settings.vibrationGraphWindowSeconds,
+                            ),
+                            icon = Icons.Outlined.Schedule,
+                            onClick = { activeSheet = ActiveChoiceSheet.VIBRATION_GRAPH_WINDOW },
+                            testTag = "setting_vibration_graph_window_item",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_vibration_fft_size_title),
+                            icon = Icons.Outlined.Tune,
+                            options = listOf(
+                                256 to stringResource(R.string.settings_vibration_fft_256),
+                                512 to stringResource(R.string.settings_vibration_fft_512),
+                            ),
+                            selected = settings.vibrationFftWindowSize,
+                            onSelect = { size ->
+                                if (size != settings.vibrationFftWindowSize) {
+                                    pulseIfEnabled()
+                                    onSetVibrationFftWindowSize(size)
+                                }
+                            },
+                            testTagPrefix = "setting_vibration_fft_size",
+                        )
+
+                        SectionDivider()
+
+                        // Custom trigger threshold slider (0.05..5.0 m/s²)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    SettingIconBadge(icon = Icons.Outlined.WarningAmber)
+                                    Text(
+                                        text = stringResource(R.string.settings_vibration_threshold_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_vibration_threshold_value,
+                                        settings.vibrationTriggerThresholdMps2,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = settings.vibrationTriggerThresholdMps2.coerceIn(
+                                    VibrationEngine.MIN_USER_TRIGGER_MPS2,
+                                    VibrationEngine.MAX_USER_TRIGGER_MPS2,
+                                ),
+                                onValueChange = { raw ->
+                                    val snapped = (raw * 20f).roundToInt() / 20f
+                                    onSetVibrationTriggerThresholdMps2(snapped)
+                                },
+                                valueRange = VibrationEngine.MIN_USER_TRIGGER_MPS2..VibrationEngine.MAX_USER_TRIGGER_MPS2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("setting_vibration_threshold_slider"),
+                            )
+                        }
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_vibration_alert_title),
+                            icon = Icons.Outlined.NotificationsActive,
+                            options = listOf(
+                                VibrationAlertMode.SOUND to stringResource(R.string.vibration_alert_sound),
+                                VibrationAlertMode.VIBRATE to stringResource(R.string.vibration_alert_vibrate),
+                                VibrationAlertMode.OFF to stringResource(R.string.vibration_alert_off),
+                            ),
+                            selected = settings.vibrationAlertMode,
+                            onSelect = { alertMode ->
+                                if (alertMode != settings.vibrationAlertMode) {
+                                    pulseIfEnabled()
+                                    onSelectVibrationAlertMode(alertMode)
+                                }
+                            },
+                            testTagPrefix = "setting_vibration_alert_mode",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_vibration_keep_screen_on_title),
+                            supporting = stringResource(R.string.settings_vibration_keep_screen_on_subtitle),
+                            icon = Icons.Outlined.ScreenLockPortrait,
+                            checked = settings.vibrationKeepScreenOn,
+                            onCheckedChange = { enabled ->
+                                pulseIfEnabled()
+                                onSetVibrationKeepScreenOn(enabled)
+                            },
+                            testTag = "setting_vibration_keep_screen_on_switch",
+                        )
+                    }
+                }
+
+                // 9. About & Reset
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_about),
@@ -1305,6 +1486,24 @@ fun SettingsScreen(
                 onSelect = { windowSec ->
                     pulseIfEnabled()
                     onSetMetalDetectorGraphWindowSeconds(windowSec)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        ActiveChoiceSheet.VIBRATION_GRAPH_WINDOW -> {
+            RadioSelectionBottomSheet(
+                title = stringResource(R.string.settings_vibration_graph_window_title),
+                options = listOf(
+                    10 to stringResource(R.string.settings_vibration_graph_10s),
+                    30 to stringResource(R.string.settings_vibration_graph_30s),
+                    60 to stringResource(R.string.settings_vibration_graph_60s),
+                ),
+                selected = settings.vibrationGraphWindowSeconds,
+                onSelect = { windowSec ->
+                    pulseIfEnabled()
+                    onSetVibrationGraphWindowSeconds(windowSec)
                     activeSheet = null
                 },
                 onDismiss = { activeSheet = null },

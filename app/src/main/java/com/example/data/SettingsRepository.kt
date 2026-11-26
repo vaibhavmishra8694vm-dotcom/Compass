@@ -18,6 +18,10 @@ import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.SensorBias
+import com.example.utils.VibrationAlertMode
+import com.example.utils.VibrationEngine
+import com.example.utils.VibrationMode
+import com.example.utils.VibrationUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -169,6 +173,13 @@ data class AppSettings(
     val metalDetectorGraphWindowSeconds: Int = 15,
     val metalDetectorSensorBias: SensorBias = SensorBias(),
     val hasShownMetalDetectorInfo: Boolean = false,
+    val vibrationDefaultMode: VibrationMode = VibrationMode.SEISMOGRAPH,
+    val vibrationUnit: VibrationUnit = VibrationUnit.MPS2,
+    val vibrationGraphWindowSeconds: Int = 10,
+    val vibrationFftWindowSize: Int = VibrationEngine.DEFAULT_FFT_WINDOW_SIZE,
+    val vibrationTriggerThresholdMps2: Float = VibrationEngine.DEFAULT_USER_TRIGGER_THRESHOLD_MPS2,
+    val vibrationAlertMode: VibrationAlertMode = VibrationAlertMode.VIBRATE,
+    val vibrationKeepScreenOn: Boolean = true,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -235,6 +246,13 @@ interface SettingsRepository {
     suspend fun saveMetalDetectorSensorBias(bias: SensorBias) {}
     suspend fun clearMetalDetectorSensorBias() {}
     suspend fun setHasShownMetalDetectorInfo(shown: Boolean) {}
+    suspend fun setVibrationDefaultMode(mode: VibrationMode) {}
+    suspend fun setVibrationUnit(unit: VibrationUnit) {}
+    suspend fun setVibrationGraphWindowSeconds(seconds: Int) {}
+    suspend fun setVibrationFftWindowSize(size: Int) {}
+    suspend fun setVibrationTriggerThresholdMps2(thresholdMps2: Float) {}
+    suspend fun setVibrationAlertMode(alertMode: VibrationAlertMode) {}
+    suspend fun setVibrationKeepScreenOn(enabled: Boolean) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()
@@ -377,6 +395,36 @@ class DataStoreSettingsRepository private constructor(
                 }
             },
             hasShownMetalDetectorInfo = prefs[KEY_HAS_SHOWN_METAL_INFO] ?: defaults.hasShownMetalDetectorInfo,
+            vibrationDefaultMode = parseEnum(
+                prefs[KEY_VIBRATION_DEFAULT_MODE],
+                defaults.vibrationDefaultMode,
+            ),
+            vibrationUnit = parseEnum(
+                prefs[KEY_VIBRATION_UNIT],
+                defaults.vibrationUnit,
+            ),
+            vibrationGraphWindowSeconds = when (prefs[KEY_VIBRATION_GRAPH_WINDOW_SECONDS]) {
+                10 -> 10
+                30 -> 30
+                60 -> 60
+                else -> defaults.vibrationGraphWindowSeconds
+            },
+            vibrationFftWindowSize = when (prefs[KEY_VIBRATION_FFT_WINDOW_SIZE]) {
+                512 -> 512
+                256 -> 256
+                else -> defaults.vibrationFftWindowSize
+            },
+            vibrationTriggerThresholdMps2 = (
+                prefs[KEY_VIBRATION_TRIGGER_THRESHOLD_MPS2] ?: defaults.vibrationTriggerThresholdMps2
+                ).coerceIn(
+                VibrationEngine.MIN_USER_TRIGGER_MPS2,
+                VibrationEngine.MAX_USER_TRIGGER_MPS2,
+            ),
+            vibrationAlertMode = parseEnum(
+                prefs[KEY_VIBRATION_ALERT_MODE],
+                defaults.vibrationAlertMode,
+            ),
+            vibrationKeepScreenOn = prefs[KEY_VIBRATION_KEEP_SCREEN_ON] ?: defaults.vibrationKeepScreenOn,
         )
     }
 
@@ -623,6 +671,46 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_HAS_SHOWN_METAL_INFO] = shown }
     }
 
+    override suspend fun setVibrationDefaultMode(mode: VibrationMode) {
+        dataStore.edit { it[KEY_VIBRATION_DEFAULT_MODE] = mode.name }
+    }
+
+    override suspend fun setVibrationUnit(unit: VibrationUnit) {
+        dataStore.edit { it[KEY_VIBRATION_UNIT] = unit.name }
+    }
+
+    override suspend fun setVibrationGraphWindowSeconds(seconds: Int) {
+        val clamped = when {
+            seconds <= 10 -> 10
+            seconds >= 60 -> 60
+            else -> 30
+        }
+        dataStore.edit { it[KEY_VIBRATION_GRAPH_WINDOW_SECONDS] = clamped }
+    }
+
+    override suspend fun setVibrationFftWindowSize(size: Int) {
+        val clamped = if (size >= 512) 512 else 256
+        dataStore.edit { it[KEY_VIBRATION_FFT_WINDOW_SIZE] = clamped }
+    }
+
+    override suspend fun setVibrationTriggerThresholdMps2(thresholdMps2: Float) {
+        if (!thresholdMps2.isFinite()) return
+        dataStore.edit {
+            it[KEY_VIBRATION_TRIGGER_THRESHOLD_MPS2] = thresholdMps2.coerceIn(
+                VibrationEngine.MIN_USER_TRIGGER_MPS2,
+                VibrationEngine.MAX_USER_TRIGGER_MPS2,
+            )
+        }
+    }
+
+    override suspend fun setVibrationAlertMode(alertMode: VibrationAlertMode) {
+        dataStore.edit { it[KEY_VIBRATION_ALERT_MODE] = alertMode.name }
+    }
+
+    override suspend fun setVibrationKeepScreenOn(enabled: Boolean) {
+        dataStore.edit { it[KEY_VIBRATION_KEEP_SCREEN_ON] = enabled }
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         dataStore.edit { prefs ->
             prefs[KEY_LAST_HEADING_DEGREES] = headingDegrees
@@ -688,6 +776,13 @@ class DataStoreSettingsRepository private constructor(
             prefs.remove(KEY_METAL_BIAS_Z)
             prefs.remove(KEY_METAL_BIAS_CALIBRATED)
             prefs.remove(KEY_HAS_SHOWN_METAL_INFO)
+            prefs.remove(KEY_VIBRATION_DEFAULT_MODE)
+            prefs.remove(KEY_VIBRATION_UNIT)
+            prefs.remove(KEY_VIBRATION_GRAPH_WINDOW_SECONDS)
+            prefs.remove(KEY_VIBRATION_FFT_WINDOW_SIZE)
+            prefs.remove(KEY_VIBRATION_TRIGGER_THRESHOLD_MPS2)
+            prefs.remove(KEY_VIBRATION_ALERT_MODE)
+            prefs.remove(KEY_VIBRATION_KEEP_SCREEN_ON)
         }
     }
 
@@ -753,6 +848,13 @@ class DataStoreSettingsRepository private constructor(
         private val KEY_METAL_BIAS_Z = floatPreferencesKey("metal_detector_bias_z")
         private val KEY_METAL_BIAS_CALIBRATED = booleanPreferencesKey("metal_detector_bias_calibrated")
         private val KEY_HAS_SHOWN_METAL_INFO = booleanPreferencesKey("has_shown_metal_detector_info")
+        private val KEY_VIBRATION_DEFAULT_MODE = stringPreferencesKey("vibration_default_mode")
+        private val KEY_VIBRATION_UNIT = stringPreferencesKey("vibration_unit")
+        private val KEY_VIBRATION_GRAPH_WINDOW_SECONDS = intPreferencesKey("vibration_graph_window_seconds")
+        private val KEY_VIBRATION_FFT_WINDOW_SIZE = intPreferencesKey("vibration_fft_window_size")
+        private val KEY_VIBRATION_TRIGGER_THRESHOLD_MPS2 = floatPreferencesKey("vibration_trigger_threshold_mps2")
+        private val KEY_VIBRATION_ALERT_MODE = stringPreferencesKey("vibration_alert_mode")
+        private val KEY_VIBRATION_KEEP_SCREEN_ON = booleanPreferencesKey("vibration_keep_screen_on")
         private val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
         private val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")

@@ -39,6 +39,7 @@ import com.example.ui.CompassViewModel
 import com.example.ui.MetalDetectorScreen
 import com.example.ui.OnboardingScreen
 import com.example.ui.SettingsScreen
+import com.example.ui.VibrationMeterScreen
 import com.example.ui.components.AppLockGateScreen
 import com.example.ui.components.CalibrationBottomSheet
 import com.example.ui.components.DeviceCredentialBridge
@@ -51,6 +52,7 @@ import com.example.utils.AppLockManager
 import com.example.utils.DebugErrorBanner
 import com.example.utils.LocalPermissionRevision
 import com.example.utils.PermissionManager
+import com.example.utils.VibrationCsvExportBridge
 import com.example.widget.CompassWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +62,7 @@ import kotlinx.coroutines.flow.update
 private const val ROUTE_COMPASS = "compass"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_METAL_DETECTOR = "metal_detector"
+private const val ROUTE_VIBRATION_METER = "vibration_meter"
 
 class MainActivity : FragmentActivity() {
 
@@ -317,6 +320,13 @@ class MainActivity : FragmentActivity() {
                                                         }
                                                     }
                                                 },
+                                                onOpenVibrationMeter = {
+                                                    runCatching {
+                                                        if (navController.currentDestination?.route != ROUTE_VIBRATION_METER) {
+                                                            navController.navigate(ROUTE_VIBRATION_METER)
+                                                        }
+                                                    }
+                                                },
                                             )
                                         }
 
@@ -331,6 +341,16 @@ class MainActivity : FragmentActivity() {
                                                 onSaveSensorBias = viewModel::saveMetalDetectorSensorBias,
                                                 onClearSensorBias = viewModel::clearMetalDetectorSensorBias,
                                                 onDismissLimitsInfoForever = viewModel::markMetalDetectorInfoShown,
+                                            )
+                                        }
+
+                                        composable(ROUTE_VIBRATION_METER) {
+                                            VibrationMeterScreen(
+                                                settings = settings,
+                                                isDarkTheme = isDarkTheme,
+                                                onNavigateBack = { runCatching { navController.popBackStack() } },
+                                                onSelectUnit = viewModel::setVibrationUnit,
+                                                onSetKeepScreenOn = viewModel::setVibrationKeepScreenOn,
                                             )
                                         }
 
@@ -389,6 +409,13 @@ class MainActivity : FragmentActivity() {
                                                 onSetMetalDetectorHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
                                                 onSetMetalDetectorGraphWindowSeconds = viewModel::setMetalDetectorGraphWindowSeconds,
                                                 onClearMetalDetectorSensorBias = viewModel::clearMetalDetectorSensorBias,
+                                                onSelectVibrationDefaultMode = viewModel::setVibrationDefaultMode,
+                                                onSelectVibrationUnit = viewModel::setVibrationUnit,
+                                                onSetVibrationGraphWindowSeconds = viewModel::setVibrationGraphWindowSeconds,
+                                                onSetVibrationFftWindowSize = viewModel::setVibrationFftWindowSize,
+                                                onSetVibrationTriggerThresholdMps2 = viewModel::setVibrationTriggerThresholdMps2,
+                                                onSelectVibrationAlertMode = viewModel::setVibrationAlertMode,
+                                                onSetVibrationKeepScreenOn = viewModel::setVibrationKeepScreenOn,
                                             )
                                         }
                                     }
@@ -425,7 +452,13 @@ class MainActivity : FragmentActivity() {
 
     @Deprecated("Required for API 24-29 KeyguardManager confirm credential fallback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!DeviceCredentialBridge.onActivityResult(requestCode, resultCode)) {
+        val handledCredential = DeviceCredentialBridge.onActivityResult(requestCode, resultCode)
+        val handledCsvExport = if (!handledCredential) {
+            VibrationCsvExportBridge.onActivityResult(this, requestCode, resultCode, data)
+        } else {
+            false
+        }
+        if (!handledCredential && !handledCsvExport) {
             super.onActivityResult(requestCode, resultCode, data)
         }
     }

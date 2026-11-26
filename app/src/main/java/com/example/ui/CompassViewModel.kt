@@ -61,6 +61,9 @@ import com.example.utils.TripState
 import com.example.utils.TripTracker
 import com.example.utils.VastuUtils
 import com.example.utils.VastuZone
+import com.example.utils.VibrationAlertMode
+import com.example.utils.VibrationMode
+import com.example.utils.VibrationUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -446,6 +449,34 @@ class CompassViewModel(
 
     fun markMetalDetectorInfoShown() {
         viewModelScope.launch { runCatching { settingsRepository.setHasShownMetalDetectorInfo(true) } }
+    }
+
+    fun setVibrationDefaultMode(mode: VibrationMode) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationDefaultMode(mode) } }
+    }
+
+    fun setVibrationUnit(unit: VibrationUnit) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationUnit(unit) } }
+    }
+
+    fun setVibrationGraphWindowSeconds(seconds: Int) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationGraphWindowSeconds(seconds) } }
+    }
+
+    fun setVibrationFftWindowSize(size: Int) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationFftWindowSize(size) } }
+    }
+
+    fun setVibrationTriggerThresholdMps2(thresholdMps2: Float) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationTriggerThresholdMps2(thresholdMps2) } }
+    }
+
+    fun setVibrationAlertMode(alertMode: VibrationAlertMode) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationAlertMode(alertMode) } }
+    }
+
+    fun setVibrationKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setVibrationKeepScreenOn(enabled) } }
     }
 
     fun resetSettingsToDefaults() {
