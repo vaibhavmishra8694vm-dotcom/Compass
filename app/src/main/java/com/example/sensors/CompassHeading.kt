@@ -11,7 +11,6 @@ import android.view.Display
 import android.view.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -30,310 +29,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.atan2
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
- * Calibration accuracy reported by Android's magnetic/rotation sensors.
- */
-enum class SensorAccuracy {
-    HIGH,
-    MEDIUM,
-    LOW,
-    UNRELIABLE,
-}
-
-/**
- * Classification of the measured ambient magnetic field strength in microtesla (uT).
- * Normal Earth magnetic field typically ranges between 25 uT and 65 uT at Normal sensitivity.
- */
-enum class MagneticFieldStatus {
-    GOOD,
-    INTERFERENCE,
-}
-
-/**
- * Combined reliability indicator shown in the Sensor Status info panel.
- */
-enum class OverallCompassStatus {
-    RELIABLE,
-    CHECK_CALIBRATION,
-    INTERFERENCE,
-}
-
-/**
- * Pure combiner for compass accuracy and magnetic interference state.
- */
-fun combineCompassStatus(
-    accuracy: SensorAccuracy,
-    isMagneticInterference: Boolean,
-): OverallCompassStatus = when {
-    isMagneticInterference -> OverallCompassStatus.INTERFERENCE
-    accuracy == SensorAccuracy.LOW || accuracy == SensorAccuracy.UNRELIABLE -> OverallCompassStatus.CHECK_CALIBRATION
-    else -> OverallCompassStatus.RELIABLE
-}
-
-/**
- * Pure helper to compute magnetic field vector magnitude in microtesla (uT).
- */
-fun computeFieldMagnitudeUt(x: Float, y: Float, z: Float): Float =
-    sqrt(x * x + y * y + z * z)
-
-/**
- * Pure classifier for magnetic field strength: within [sensitivity] range (default 25..65 uT) is Good;
- * outside is Interference.
- */
-fun classifyMagneticFieldUt(
-    magnitudeUt: Float,
-    sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
-): MagneticFieldStatus =
-    if (magnitudeUt in sensitivity.minNormalUt..sensitivity.maxNormalUt) {
-        MagneticFieldStatus.GOOD
-    } else {
-        MagneticFieldStatus.INTERFERENCE
-    }
-
-/**
- * Pure stateful debouncer ensuring abnormal magnetic readings persist for the threshold duration
- * before triggering a warning, preventing UI flicker from transient spikes.
- */
-class InterferenceDebouncer(
-    private val thresholdMs: Long? = null,
-) {
-    private var abnormalSinceMs: Long? = null
-
-    fun update(
-        magnitudeUt: Float,
-        nowMs: Long,
-        sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
-        enabled: Boolean = true,
-    ): Boolean {
-        if (!enabled) {
-            abnormalSinceMs = null
-            return false
-        }
-        val effectiveThresholdMs = thresholdMs ?: sensitivity.debounceMs
-        return when (classifyMagneticFieldUt(magnitudeUt, sensitivity)) {
-            MagneticFieldStatus.GOOD -> {
-                abnormalSinceMs = null
-                false
-            }
-            MagneticFieldStatus.INTERFERENCE -> {
-                val start = abnormalSinceMs ?: nowMs.also { abnormalSinceMs = it }
-                (nowMs - start) >= effectiveThresholdMs
-            }
-        }
-    }
-
-    companion object {
-        const val INTERFERENCE_DEBOUNCE_MS = 1_500L
-    }
-}
-
-/**
- * Device holding posture used to switch between flat dial and upright camera-pointing tape.
- */
-enum class PhonePosture {
-    FLAT,
-    UPRIGHT,
-}
-
-private const val POSTURE_FLAT_MAX_DEG = 35f
-private const val POSTURE_UPRIGHT_MIN_DEG = 55f
-
-/**
- * Pure classifier that determines whether the phone is held [PhonePosture.FLAT] or
- * [PhonePosture.UPRIGHT] from the 3D gravity vector, with hysteresis between 35° and 55°
- * from horizontal so holding near 45° does not flicker between modes.
- */
-fun classifyPostureFromGravity(
-    gx: Float,
-    gy: Float,
-    gz: Float,
-    previousPosture: PhonePosture = PhonePosture.FLAT,
-): PhonePosture {
-    val horizontalMag = sqrt(gx * gx + gy * gy)
-    val verticalMag = abs(gz)
-    if (horizontalMag == 0f && verticalMag == 0f) return previousPosture
-
-    // Angle of screen plane from horizontal works identically face-up, face-down, portrait, or landscape
-    val tiltFromHorizontalDeg = Math.toDegrees(
-        atan2(horizontalMag.toDouble(), verticalMag.toDouble())
-    ).toFloat()
-
-    return when {
-        tiltFromHorizontalDeg <= POSTURE_FLAT_MAX_DEG -> PhonePosture.FLAT
-        tiltFromHorizontalDeg >= POSTURE_UPRIGHT_MIN_DEG -> PhonePosture.UPRIGHT
-        else -> previousPosture
-    }
-}
-
-fun resolveEffectivePosture(
-    detectedPosture: PhonePosture,
-    verticalMode: VerticalMode,
-): PhonePosture = when (verticalMode) {
-    VerticalMode.AUTO -> detectedPosture
-    VerticalMode.ALWAYS_FLAT -> PhonePosture.FLAT
-    VerticalMode.ALWAYS_VERTICAL -> PhonePosture.UPRIGHT
-}
-
-/**
- * Selects [SensorManager.remapCoordinateSystem] axes for [posture] and [displayRotation].
- *
- * Why `AXIS_X to AXIS_Z` is used for portrait [PhonePosture.UPRIGHT]:
- * In [SensorManager.remapCoordinateSystem], `X` and `Y` specify which **new** coordinate axes
- * receive the device `+X` and device `+Y` vectors. When held upright in portrait (`ROTATION_0`),
- * device `+X` points right (`+X_new`) and device `+Y` (top of phone) points skyward (`+Z_new`).
- * By the right-hand rule (`Z_device = X_new × Z_new = -Y_new`), the new `+Y_new` forward axis
- * (Column 1 of `outR`, whose horizontal projection is read by [SensorManager.getOrientation] as
- * the azimuth) equals `-Z_device` — the direction the **back camera** points. Using `AXIS_MINUS_Z`
- * mapped `+Y_new` to `+Z_device` (the front screen), which was 180° opposite.
- */
-internal fun selectRemapAxes(
-    posture: PhonePosture,
-    displayRotation: Int,
-): Pair<Int, Int> = when (posture) {
-    PhonePosture.FLAT -> when (displayRotation) {
-        Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
-        Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
-        Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
-        else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
-    }
-    PhonePosture.UPRIGHT -> when (displayRotation) {
-        Surface.ROTATION_90 -> SensorManager.AXIS_Z to SensorManager.AXIS_MINUS_X
-        Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
-        Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_X
-        else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
-    }
-}
-
-/**
- * Pure helper that computes the compass heading in `[0, 360)` degrees and camera elevation pitch
- * in `[-85, 85]` degrees from a 3x3 row-major [rotationMatrix] for [posture] and [displayRotation].
- */
-fun computeHeadingAndPitchFromRotationMatrix(
-    rotationMatrix: FloatArray,
-    posture: PhonePosture,
-    displayRotation: Int = Surface.ROTATION_0,
-    remappedBuffer: FloatArray = FloatArray(9),
-    orientationBuffer: FloatArray = FloatArray(3),
-): Pair<Float, Float> {
-    require(rotationMatrix.size >= 9) { "rotationMatrix must have at least 9 elements" }
-    val (axisX, axisY) = selectRemapAxes(
-        posture = posture,
-        displayRotation = displayRotation,
-    )
-    // Always populate remappedBuffer using the exact AOSP remapCoordinateSystem algorithm first,
-    // and also call SensorManager.remapCoordinateSystem when running on an Android runtime.
-    remapCoordinateSystemPure(rotationMatrix, axisX, axisY, remappedBuffer)
-    runCatching {
-        SensorManager.remapCoordinateSystem(rotationMatrix, axisX, axisY, remappedBuffer)
-    }
-
-    // Compute azimuth and pitch from Column 1 of the remapped rotation matrix
-    // (matches SensorManager.getOrientation(remappedBuffer, orientationBuffer) exactly).
-    orientationBuffer[0] = atan2(remappedBuffer[1].toDouble(), remappedBuffer[4].toDouble()).toFloat()
-    orientationBuffer[1] = asin((-remappedBuffer[7]).coerceIn(-1f, 1f).toDouble()).toFloat()
-    orientationBuffer[2] = atan2((-remappedBuffer[6]).toDouble(), remappedBuffer[8].toDouble()).toFloat()
-    runCatching {
-        SensorManager.getOrientation(remappedBuffer, orientationBuffer)
-    }
-    // If running against unmocked android.jar stubs in JVM unit tests where getOrientation is a no-op,
-    // ensure orientationBuffer retains the exact atan2/asin values.
-    if (orientationBuffer[0] == 0f && (remappedBuffer[1] != 0f || remappedBuffer[4] < 0f)) {
-        orientationBuffer[0] = atan2(remappedBuffer[1].toDouble(), remappedBuffer[4].toDouble()).toFloat()
-        orientationBuffer[1] = asin((-remappedBuffer[7]).coerceIn(-1f, 1f).toDouble()).toFloat()
-        orientationBuffer[2] = atan2((-remappedBuffer[6]).toDouble(), remappedBuffer[8].toDouble()).toFloat()
-    }
-
-    val headingDegrees = DirectionUtils.normalizeAngle(
-        Math.toDegrees(orientationBuffer[0].toDouble()).toFloat()
-    )
-    val pitchDegrees = (-Math.toDegrees(orientationBuffer[1].toDouble()).toFloat())
-        .coerceIn(-85f, 85f)
-    return headingDegrees to pitchDegrees
-}
-
-/**
- * Pure helper returning only the normalized compass heading `[0, 360)` in degrees from a
- * 3x3 row-major [rotationMatrix] for the given [posture] and [displayRotation].
- */
-fun computeHeadingFromRotationMatrix(
-    rotationMatrix: FloatArray,
-    posture: PhonePosture,
-    displayRotation: Int = Surface.ROTATION_0,
-): Float = computeHeadingAndPitchFromRotationMatrix(
-    rotationMatrix = rotationMatrix,
-    posture = posture,
-    displayRotation = displayRotation,
-).first
-
-/**
- * Pure implementation of AOSP's `SensorManager.remapCoordinateSystemImpl` for 3x3 matrices,
- * ensuring deterministic behavior in both Android runtimes and pure JVM unit tests.
- */
-internal fun remapCoordinateSystemPure(
-    inR: FloatArray,
-    X: Int,
-    Y: Int,
-    outR: FloatArray,
-): Boolean {
-    if (inR.size < 9 || outR.size < 9) return false
-    if ((X and 0x7C) != 0 || (Y and 0x7C) != 0) return false
-    if ((X and 0x3) == 0 || (Y and 0x3) == 0) return false
-    if ((X and 0x3) == (Y and 0x3)) return false
-
-    var Z = X xor Y
-    val x = (X and 0x3) - 1
-    val y = (Y and 0x3) - 1
-    val z = (Z and 0x3) - 1
-
-    val axisY = (z + 1) % 3
-    val axisZ = (z + 2) % 3
-    if (((x xor axisY) or (y xor axisZ)) != 0) {
-        Z = Z xor 0x80
-    }
-
-    val sx = X >= 0x80
-    val sy = Y >= 0x80
-    val sz = Z >= 0x80
-
-    for (j in 0 until 3) {
-        val offset = j * 3
-        for (i in 0 until 3) {
-            if (x == i) outR[offset + i] = if (sx) -inR[offset + 0] else inR[offset + 0]
-            if (y == i) outR[offset + i] = if (sy) -inR[offset + 1] else inR[offset + 1]
-            if (z == i) outR[offset + i] = if (sz) -inR[offset + 2] else inR[offset + 2]
-        }
-    }
-    return true
-}
-
-/**
- * UI-ready state of the device compass sensor pipeline.
- */
-sealed interface CompassSensorStatus {
-    data object WaitingForSensor : CompassSensorStatus
-    data class Active(
-        val headingDegrees: Float,
-        val accuracy: SensorAccuracy,
-        val fieldMagnitudeUt: Float? = null,
-        val isMagneticInterference: Boolean = false,
-        val cameraPitchDegrees: Float = 0f,
-    ) : CompassSensorStatus
-    data object NoSensor : CompassSensorStatus
-    data class Error(val message: String) : CompassSensorStatus
-}
-
-data class CompassHeadingState(
-    val sensorStatus: CompassSensorStatus = CompassSensorStatus.WaitingForSensor,
-    val detectedPosture: PhonePosture = PhonePosture.FLAT,
-)
-
-/**
- * Observes Android orientation sensors and emits adaptive time-smoothed magnetic headings in [0, 360)
+ * Observes Android orientation sensors and emits adaptive time-smoothed magnetic headings in `[0, 360)`
  * along with smoothed magnetic field strength (uT) and debounced interference detection.
  *
  * Strategy:
@@ -342,6 +40,7 @@ data class CompassHeadingState(
  *    for battery-friendly ambient field magnitude (uT) and interference monitoring.
  * 2. Fall back to [Sensor.TYPE_ACCELEROMETER] + [Sensor.TYPE_MAGNETIC_FIELD] both at
  *    [SensorManager.SENSOR_DELAY_GAME] if rotation vector is unavailable on the device.
+ * 3. Always unregisters listeners in [awaitClose] so sensors stop immediately when collection ends.
  */
 class CompassHeadingMonitor(context: Context) {
 
@@ -394,12 +93,13 @@ class CompassHeadingMonitor(context: Context) {
         trySend(CompassSensorStatus.WaitingForSensor)
 
         var smoothedHeading: Float? = null
-        var smoothedCameraPitchDeg: Float = 0f
+        var smoothedCameraPitchDeg = 0f
         var lastHeadingTimestampNs: Long? = null
         var lastEmittedHeading: Float? = null
         var lastEmittedAccuracy: SensorAccuracy? = null
         var lastEmittedInterference: Boolean? = null
         var lastEmittedFieldUt: Float? = null
+        var lastEmitElapsedMs = 0L
 
         var smoothedFieldUt: Float? = null
         var isInterferenceActive = false
@@ -430,6 +130,7 @@ class CompassHeadingMonitor(context: Context) {
             lastEmittedAccuracy = currentAccuracy
             lastEmittedInterference = isInterferenceActive
             lastEmittedFieldUt = smoothedFieldUt
+            lastEmitElapsedMs = SystemClock.elapsedRealtime()
             trySend(
                 CompassSensorStatus.Active(
                     headingDegrees = heading,
@@ -437,7 +138,7 @@ class CompassHeadingMonitor(context: Context) {
                     fieldMagnitudeUt = smoothedFieldUt,
                     isMagneticInterference = isInterferenceActive,
                     cameraPitchDegrees = smoothedCameraPitchDeg,
-                )
+                ),
             )
         }
 
@@ -449,7 +150,7 @@ class CompassHeadingMonitor(context: Context) {
         fun emitHeadingDegrees(rawDegrees: Float, eventTimestampNs: Long, postureChanged: Boolean) {
             if (!rawDegrees.isFinite()) return
             val deltaTimeMs = lastHeadingTimestampNs?.let { prevNs ->
-                ((eventTimestampNs - prevNs) / 1_000_000L).coerceAtLeast(1L)
+                ((eventTimestampNs - prevNs) / NS_PER_MS).coerceAtLeast(1L)
             } ?: DEFAULT_SAMPLE_INTERVAL_MS
             lastHeadingTimestampNs = eventTimestampNs
 
@@ -462,17 +163,19 @@ class CompassHeadingMonitor(context: Context) {
             )
             smoothedHeading = updatedHeading
 
-            // Skip tiny (< 0.3°) heading changes to avoid needless recomposition while keeping state fresh
+            // Skip tiny (< 0.3°) heading changes and throttle to ~60 fps to avoid needless recompositions
             val prevEmitted = lastEmittedHeading
             val deltaFromEmitted = prevEmitted?.let {
                 abs(DirectionUtils.shortestAngleDelta(it, updatedHeading))
             }
             val metadataChanged = isInterferenceActive != lastEmittedInterference ||
                 currentAccuracy != lastEmittedAccuracy
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            val frameReady = (nowElapsedMs - lastEmitElapsedMs) >= MIN_UI_EMIT_INTERVAL_MS
             if (postureChanged ||
                 prevEmitted == null ||
-                (deltaFromEmitted != null && deltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG) ||
-                metadataChanged
+                metadataChanged ||
+                (frameReady && deltaFromEmitted != null && deltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG)
             ) {
                 emitCurrentState(headingOverride = updatedHeading)
             }
@@ -482,8 +185,6 @@ class CompassHeadingMonitor(context: Context) {
             val effectivePosture = currentEffectivePosture()
             val postureChanged = effectivePosture != lastEffectivePosture
             if (postureChanged) {
-                // Reset filter across posture switches so flat/upright transitions snap cleanly
-                // without dragging through stale filter state.
                 lastEffectivePosture = effectivePosture
                 smoothedHeading = null
                 lastHeadingTimestampNs = null
@@ -528,9 +229,7 @@ class CompassHeadingMonitor(context: Context) {
                     if (values == null || values.size < 3) return
                     when (event.sensor.type) {
                         Sensor.TYPE_ROTATION_VECTOR -> {
-                            // Some Android devices/emulators emit 5+ elements for TYPE_ROTATION_VECTOR,
-                            // which causes SensorManager.getRotationMatrixFromVector to throw
-                            // IllegalArgumentException unless clamped to 4 elements.
+                            // Some devices emit 5+ elements for TYPE_ROTATION_VECTOR; clamp to 4.
                             if (values.size > 4) {
                                 System.arraycopy(values, 0, rotationVectorClamped, 0, 4)
                                 SensorManager.getRotationMatrixFromVector(rotationMatrix, rotationVectorClamped)
@@ -553,7 +252,6 @@ class CompassHeadingMonitor(context: Context) {
                             hasGravity = true
 
                             if (gravitySensor == null) {
-                                // Low-pass filter accelerometer fallback to isolate gravity for posture classification
                                 if (!hasPostureGravity) {
                                     System.arraycopy(values, 0, postureGravity, 0, 3)
                                     hasPostureGravity = true
@@ -581,12 +279,7 @@ class CompassHeadingMonitor(context: Context) {
                             System.arraycopy(values, 0, geomagneticReading, 0, 3)
                             hasGeomagnetic = true
 
-                            // Smooth ambient field strength in uT and debounce interference warning (~1.5s)
-                            val rawUt = computeFieldMagnitudeUt(
-                                values[0],
-                                values[1],
-                                values[2],
-                            )
+                            val rawUt = computeFieldMagnitudeUt(values[0], values[1], values[2])
                             val filteredUt = smoothedFieldUt?.let {
                                 it + FIELD_LOW_PASS_ALPHA * (rawUt - it)
                             } ?: rawUt
@@ -623,7 +316,6 @@ class CompassHeadingMonitor(context: Context) {
 
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
                 try {
-                    // Only update accuracy from rotation vector or magnetometer (accelerometer accuracy isn't magnetic)
                     if (sensor.type == Sensor.TYPE_ROTATION_VECTOR || sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
                         val mappedAccuracy = when (accuracy) {
                             SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> SensorAccuracy.HIGH
@@ -645,13 +337,11 @@ class CompassHeadingMonitor(context: Context) {
         val registered = try {
             if (useRotationVector) {
                 val rvOk = manager.registerListener(listener, rotationVectorSensor, SensorManager.SENSOR_DELAY_GAME)
-                // Keep ambient uT reading & interference warning at a slower rate to save battery
                 if (magnetometerSensor != null) {
                     runCatching {
                         manager.registerListener(listener, magnetometerSensor, SensorManager.SENSOR_DELAY_NORMAL)
                     }
                 }
-                // Observe gravity (with accelerometer fallback) at UI rate for flat/upright posture detection
                 if (gravitySensor != null) {
                     runCatching {
                         manager.registerListener(listener, gravitySensor, SensorManager.SENSOR_DELAY_UI)
@@ -690,8 +380,10 @@ class CompassHeadingMonitor(context: Context) {
     }
 
     private companion object {
+        const val NS_PER_MS = 1_000_000L
         const val DEFAULT_STILL_ALPHA = 0.10f
         const val DEFAULT_SAMPLE_INTERVAL_MS = 20L
+        const val MIN_UI_EMIT_INTERVAL_MS = 16L
         const val FIELD_LOW_PASS_ALPHA = 0.15f
         const val POSTURE_ACCEL_LOW_PASS_ALPHA = 0.15f
         const val PITCH_LOW_PASS_ALPHA = 0.20f
@@ -750,5 +442,3 @@ fun rememberCompassHeading(
         detectedPosture = detectedPosture,
     )
 }
-
-fun Float.roundedDegrees(): Int = (DirectionUtils.normalizeAngle(this).roundToInt()) % 360

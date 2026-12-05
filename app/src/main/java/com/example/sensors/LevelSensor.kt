@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +28,7 @@ import kotlin.math.sqrt
 /**
  * UI-ready state of the device bubble level sensor.
  */
+@Immutable
 sealed interface LevelSensorStatus {
     data object WaitingForSensor : LevelSensorStatus
     data class Active(

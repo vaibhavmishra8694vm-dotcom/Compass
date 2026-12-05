@@ -10,6 +10,7 @@ import android.view.Display
 import android.view.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,12 +19,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.HeadingSmoothing
+import com.example.utils.AppErrorReporter
 import com.example.utils.DirectionUtils
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
+private const val SKY_UI_EMIT_INTERVAL_NS = 16_000_000L // ~60 fps UI cap
+
+@Immutable
 data class SkyOrientationState(
     val azimuthDeg: Double = 0.0,
     val altitudeDeg: Double = 35.0,
@@ -160,6 +165,7 @@ fun rememberSkyOrientation(
         val rotMatrix = FloatArray(9)
         val remapped = FloatArray(9)
         var isRegistered = false
+        var lastEmitNs = 0L
 
         fun currentDisplayRotation(): Int {
             return runCatching {
@@ -169,40 +175,48 @@ fun rememberSkyOrientation(
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                val azTarget = latestAzimuthRef.value?.toDouble() ?: state.value.azimuthDeg
-                val (altTarget, rollTarget) = when (event.sensor.type) {
-                    Sensor.TYPE_GAME_ROTATION_VECTOR -> {
-                        SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
-                        computeSkyPitchAndRollFromRotationMatrix(
-                            rotationMatrix = rotMatrix,
-                            displayRotation = currentDisplayRotation(),
-                            remappedBuffer = remapped
+                try {
+                    val azTarget = latestAzimuthRef.value?.toDouble() ?: state.value.azimuthDeg
+                    val (altTarget, rollTarget) = when (event.sensor.type) {
+                        Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                            SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                            computeSkyPitchAndRollFromRotationMatrix(
+                                rotationMatrix = rotMatrix,
+                                displayRotation = currentDisplayRotation(),
+                                remappedBuffer = remapped
+                            )
+                        }
+                        else -> {
+                            // Fallback gravity/accelerometer pitch estimate when held upright
+                            val gx = event.values.getOrElse(0) { 0f }.toDouble()
+                            val gy = event.values.getOrElse(1) { 0f }.toDouble()
+                            val gz = event.values.getOrElse(2) { 0f }.toDouble()
+                            val norm = sqrt(gx * gx + gy * gy + gz * gz).coerceAtLeast(1e-4)
+                            val alt = Math.toDegrees(asin((-gz / norm).coerceIn(-1.0, 1.0))).coerceIn(-89.0, 89.0)
+                            val roll = Math.toDegrees(atan2(-gx, gy)).coerceIn(-180.0, 180.0)
+                            alt to roll
+                        }
+                    }
+                    val (sAz, sAlt, sRoll) = filter.update(
+                        targetAzDeg = azTarget,
+                        targetAltDeg = altTarget,
+                        targetRollDeg = rollTarget,
+                        smoothing = latestSmoothingRef.value
+                    )
+                    val nowNs = event.timestamp
+                    if (lastEmitNs == 0L || nowNs - lastEmitNs >= SKY_UI_EMIT_INTERVAL_NS) {
+                        lastEmitNs = nowNs
+                        state.value = SkyOrientationState(
+                            azimuthDeg = sAz,
+                            altitudeDeg = sAlt,
+                            rollDeg = sRoll,
+                            hasGameRotationSensor = gameRotSensor != null,
+                            isActive = true
                         )
                     }
-                    else -> {
-                        // Fallback gravity/accelerometer pitch estimate when held upright
-                        val gx = event.values.getOrElse(0) { 0f }.toDouble()
-                        val gy = event.values.getOrElse(1) { 0f }.toDouble()
-                        val gz = event.values.getOrElse(2) { 0f }.toDouble()
-                        val norm = sqrt(gx * gx + gy * gy + gz * gz).coerceAtLeast(1e-4)
-                        val alt = Math.toDegrees(asin((-gz / norm).coerceIn(-1.0, 1.0))).coerceIn(-89.0, 89.0)
-                        val roll = Math.toDegrees(atan2(-gx, gy)).coerceIn(-180.0, 180.0)
-                        alt to roll
-                    }
+                } catch (err: Throwable) {
+                    AppErrorReporter.recordError("SkyOrientationSensor", err)
                 }
-                val (sAz, sAlt, sRoll) = filter.update(
-                    targetAzDeg = azTarget,
-                    targetAltDeg = altTarget,
-                    targetRollDeg = rollTarget,
-                    smoothing = latestSmoothingRef.value
-                )
-                state.value = SkyOrientationState(
-                    azimuthDeg = sAz,
-                    altitudeDeg = sAlt,
-                    rollDeg = sRoll,
-                    hasGameRotationSensor = gameRotSensor != null,
-                    isActive = true
-                )
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -212,15 +226,24 @@ fun rememberSkyOrientation(
             if (isRegistered || sensorManager == null) return
             val targetSensor = gameRotSensor ?: fallbackGravity
             if (targetSensor != null) {
-                sensorManager.registerListener(listener, targetSensor, SensorManager.SENSOR_DELAY_GAME)
-                isRegistered = true
+                try {
+                    sensorManager.registerListener(listener, targetSensor, SensorManager.SENSOR_DELAY_GAME)
+                    isRegistered = true
+                } catch (err: Throwable) {
+                    AppErrorReporter.recordError("SkyOrientationReg", err)
+                }
             }
         }
 
         fun unregister() {
             if (!isRegistered || sensorManager == null) return
-            sensorManager.unregisterListener(listener)
-            isRegistered = false
+            try {
+                sensorManager.unregisterListener(listener)
+            } catch (err: Throwable) {
+                AppErrorReporter.recordError("SkyOrientationUnreg", err)
+            } finally {
+                isRegistered = false
+            }
         }
 
         val observer = LifecycleEventObserver { _, event ->

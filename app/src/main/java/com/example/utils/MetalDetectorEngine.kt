@@ -2,456 +2,7 @@ package com.example.utils
 
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
-
-/**
- * Full-scale magnetic delta thresholds (in µT) for the Metal / EMF Detector.
- */
-enum class MetalDetectorSensitivity(val fullScaleDeltaUt: Float) {
-    LOW(60f),
-    MEDIUM(30f),
-    HIGH(15f),
-}
-
-/**
- * Operating mode for baseline tracking:
- * - [MOTION]: continuously tracking baseline (all-metal sweep mode).
- * - [PINPOINT]: baseline locked at a calibrated spot for exact proximity pinpointing.
- */
-enum class MetalDetectorMode {
-    MOTION,
-    PINPOINT,
-}
-
-/**
- * Audio feedback style for the Metal / EMF Detector.
- */
-enum class MetalAudioStyle {
-    TONE,
-    PULSE,
-    OFF,
-}
-
-/**
- * Status of the stability-gated "Calibrate here" / "Pinpoint here" request.
- */
-enum class CalibrationGateStatus {
-    IDLE,
-    HOLD_STILL,
-    CALIBRATED,
-}
-
-/**
- * Environmental magnetometer noise classification derived from measured sigma.
- */
-enum class NoiseLevel {
-    QUIET,
-    NOISY,
-}
-
-/**
- * Device hard-iron residual magnetic bias (in µT) in device coordinates.
- */
-data class SensorBias(
-    val xUt: Float = 0f,
-    val yUt: Float = 0f,
-    val zUt: Float = 0f,
-    val isCalibrated: Boolean = false,
-) {
-    val magnitudeUt: Float
-        get() = sqrt(xUt * xUt + yUt * yUt + zUt * zUt)
-}
-
-/**
- * Result of the linear least-squares sphere fit used for 3D sensor bias calibration.
- */
-sealed interface SphereFitResult {
-    data class Success(
-        val bias: SensorBias,
-        val radiusUt: Float,
-        val rmsErrorUt: Float,
-        val octantsCovered: Int,
-    ) : SphereFitResult
-
-    data class InsufficientCoverage(val octantsCovered: Int) : SphereFitResult
-    data class HighFitError(val rmsErrorUt: Float) : SphereFitResult
-    data class AbnormalFieldRadius(val radiusUt: Float) : SphereFitResult
-    data object InsufficientSamples : SphereFitResult
-}
-
-/**
- * Single magnetic field sample in microtesla (µT).
- *
- * - [xUt], [yUt], [zUt] are raw `TYPE_MAGNETIC_FIELD` readings in device coordinates.
- *   Primary detection uses the rotation-invariant magnitude of `(B - sensorBias)`.
- * - [worldXUt], [worldYUt], [worldZUt] are optional gyroscope-stabilized world-frame components
- *   (from `TYPE_GAME_ROTATION_VECTOR`) used strictly for the live X/Y/Z graph overlay.
- */
-data class MagneticSample(
-    val xUt: Float,
-    val yUt: Float,
-    val zUt: Float,
-    val timestampMillis: Long,
-    val angularSpeedRadPerSec: Float = 0f,
-    val worldXUt: Float = xUt,
-    val worldYUt: Float = yUt,
-    val worldZUt: Float = zUt,
-) {
-    val magnitudeUt: Float get() = sqrt(xUt * xUt + yUt * yUt + zUt * zUt)
-}
-
-data class MetalGraphPoint(
-    val timestampMillis: Long,
-    val deltaUt: Float,
-    val deltaXUt: Float,
-    val deltaYUt: Float,
-    val deltaZUt: Float,
-)
-
-data class MetalDetectorReading(
-    val magnitudeUt: Float = 0f,
-    val baselineUt: Float = 0f,
-    val rawDeltaUt: Float = 0f,
-    val deltaUt: Float = 0f,
-    val smoothedDeltaUt: Float = 0f,
-    val thresholdUt: Float = MetalDetectorEngine.DEFAULT_THRESHOLD_UT,
-    val noiseSigmaUt: Float = MetalDetectorEngine.DEFAULT_NOISE_SIGMA_UT,
-    val noiseLevel: NoiseLevel = NoiseLevel.QUIET,
-    val signalLevel: Int = 0,
-    val isDetecting: Boolean = false,
-    val deltaXUt: Float = 0f,
-    val deltaYUt: Float = 0f,
-    val deltaZUt: Float = 0f,
-    val peakHoldDeltaUt: Float = 0f,
-    val isRotatingTooFast: Boolean = false,
-    val isStrongBackgroundField: Boolean = false,
-    val calibrationGateStatus: CalibrationGateStatus = CalibrationGateStatus.IDLE,
-    val needsRecalibration: Boolean = false,
-    val mode: MetalDetectorMode = MetalDetectorMode.MOTION,
-    val isBaselineCalibrated: Boolean = false,
-    val timestampMillis: Long = 0L,
-)
-
-data class MetalToneParameters(
-    val shouldSound: Boolean,
-    val frequencyHz: Float,
-    val amplitude: Float,
-)
-
-data class MetalBeepParameters(
-    val shouldSound: Boolean,
-    val isContinuous: Boolean,
-    val intervalMillis: Long,
-    val pitchHz: Float,
-    val pulseDurationMillis: Int,
-)
-
-/**
- * Threshold-based signal level mapping:
- * - Exactly 0 when not in active detection state or when `smoothedDeltaUt <= thresholdUt`.
- * - `100 * clamp((smoothedDelta - T) / (F - T), 0, 1)^0.7` above `T`.
- */
-fun computeSignalLevel(
-    smoothedDeltaUt: Float,
-    thresholdUt: Float,
-    fullScaleUt: Float,
-    isDetecting: Boolean = true,
-): Int {
-    if (!isDetecting || !smoothedDeltaUt.isFinite() || !thresholdUt.isFinite() || !fullScaleUt.isFinite()) {
-        return 0
-    }
-    if (smoothedDeltaUt <= thresholdUt) {
-        return 0
-    }
-    val denom = (fullScaleUt - thresholdUt).coerceAtLeast(1f)
-    val norm = ((smoothedDeltaUt - thresholdUt) / denom).coerceIn(0f, 1f)
-    val mapped = (100.0 * norm.toDouble().pow(0.7)).roundToInt()
-    return mapped.coerceIn(1, 100)
-}
-
-/**
- * Continuous Tone mode mapping:
- * - Silent at level 0.
- * - Pitch rises monotonically from 300 Hz to 1500 Hz across levels 1..100.
- * - Amplitude rises monotonically from 0.08 to 0.60 across levels 1..100.
- */
-fun computeMetalToneParameters(signalLevel: Int): MetalToneParameters {
-    val clamped = signalLevel.coerceIn(0, 100)
-    if (clamped <= 0) {
-        return MetalToneParameters(
-            shouldSound = false,
-            frequencyHz = 0f,
-            amplitude = 0f,
-        )
-    }
-    val t = (clamped - 1).toFloat() / 99f
-    val freqHz = MIN_TONE_FREQ_HZ + (MAX_TONE_FREQ_HZ - MIN_TONE_FREQ_HZ) * t
-    val amp = MIN_TONE_AMPLITUDE + (MAX_TONE_AMPLITUDE - MIN_TONE_AMPLITUDE) * t
-    return MetalToneParameters(
-        shouldSound = true,
-        frequencyHz = freqHz,
-        amplitude = amp,
-    )
-}
-
-/**
- * Pulse mode / haptic rhythm mapping:
- * - Silent at level 0.
- * - Monotonically increasing pitch and decreasing interval as level rises 1..100.
- */
-fun computeMetalBeepParameters(signalLevel: Int): MetalBeepParameters {
-    val clamped = signalLevel.coerceIn(0, 100)
-    if (clamped <= 0) {
-        return MetalBeepParameters(
-            shouldSound = false,
-            isContinuous = false,
-            intervalMillis = Long.MAX_VALUE,
-            pitchHz = 0f,
-            pulseDurationMillis = 0,
-        )
-    }
-    if (clamped >= CONTINUOUS_TONE_LEVEL_THRESHOLD) {
-        val frac = (clamped - CONTINUOUS_TONE_LEVEL_THRESHOLD).toFloat() /
-            (100 - CONTINUOUS_TONE_LEVEL_THRESHOLD).toFloat()
-        val pitchHz = 1380f + frac * 120f
-        return MetalBeepParameters(
-            shouldSound = true,
-            isContinuous = true,
-            intervalMillis = 0L,
-            pitchHz = pitchHz,
-            pulseDurationMillis = 120,
-        )
-    }
-
-    val t = (clamped - 1).toFloat() / (CONTINUOUS_TONE_LEVEL_THRESHOLD - 2).toFloat()
-    val curved = (1.0 - t.toDouble()).pow(1.35)
-    val intervalMs = (MIN_BEEP_INTERVAL_MS + (MAX_BEEP_INTERVAL_MS - MIN_BEEP_INTERVAL_MS) * curved)
-        .roundToLongCompat()
-        .coerceIn(MIN_BEEP_INTERVAL_MS, MAX_BEEP_INTERVAL_MS)
-    val pitchHz = MIN_BEEP_PITCH_HZ + (MAX_PULSED_PITCH_HZ - MIN_BEEP_PITCH_HZ) * t
-    val pulseDurationMs = (60f - 18f * t).roundToInt().coerceIn(40, 60)
-    return MetalBeepParameters(
-        shouldSound = true,
-        isContinuous = false,
-        intervalMillis = intervalMs,
-        pitchHz = pitchHz,
-        pulseDurationMillis = pulseDurationMs,
-    )
-}
-
-/**
- * Counts how many of the 8 3D octants around `(centerX, centerY, centerZ)` are covered by
- * samples at least [minRadiusUt] away from the center (so stationary noise does not falsely
- * light up octants).
- */
-fun countCoveredOctants(
-    samples: List<MagneticSample>,
-    centerX: Double,
-    centerY: Double,
-    centerZ: Double,
-    minRadiusUt: Double = MIN_OCTANT_RADIUS_UT,
-): Int {
-    val minRadiusSq = minRadiusUt * minRadiusUt
-    var mask = 0
-    for (s in samples) {
-        if (!s.xUt.isFinite() || !s.yUt.isFinite() || !s.zUt.isFinite()) continue
-        val dx = s.xUt.toDouble() - centerX
-        val dy = s.yUt.toDouble() - centerY
-        val dz = s.zUt.toDouble() - centerZ
-        if (dx * dx + dy * dy + dz * dz < minRadiusSq) continue
-        val octant = (if (dx >= 0.0) 1 else 0) or
-            (if (dy >= 0.0) 2 else 0) or
-            (if (dz >= 0.0) 4 else 0)
-        mask = mask or (1 shl octant)
-    }
-    return Integer.bitCount(mask)
-}
-
-/**
- * Estimates live octant coverage during the 8-second guided sensor calibration flow.
- */
-fun estimateLiveCoveredOctants(samples: List<MagneticSample>): Int {
-    val valid = samples.filter { it.xUt.isFinite() && it.yUt.isFinite() && it.zUt.isFinite() }
-    if (valid.size < 4) return 0
-    var minX = Double.POSITIVE_INFINITY
-    var maxX = Double.NEGATIVE_INFINITY
-    var minY = Double.POSITIVE_INFINITY
-    var maxY = Double.NEGATIVE_INFINITY
-    var minZ = Double.POSITIVE_INFINITY
-    var maxZ = Double.NEGATIVE_INFINITY
-    for (s in valid) {
-        val x = s.xUt.toDouble()
-        val y = s.yUt.toDouble()
-        val z = s.zUt.toDouble()
-        if (x < minX) minX = x
-        if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
-        if (z < minZ) minZ = z
-        if (z > maxZ) maxZ = z
-    }
-    val cx = (minX + maxX) * 0.5
-    val cy = (minY + maxY) * 0.5
-    val cz = (minZ + maxZ) * 0.5
-    return countCoveredOctants(valid, cx, cy, cz, minRadiusUt = MIN_OCTANT_RADIUS_UT)
-}
-
-/**
- * Linear least-squares sphere fit for hard-iron sensor bias calibration:
- *
- * Solves `x^2 + y^2 + z^2 = 2 a x + 2 b y + 2 c z + d` via centered 4x4 normal equations
- * `(A^T A) p = A^T y` with partial-pivoting Gaussian elimination.
- *
- * Acceptance gates:
- * - At least [MIN_SPHERE_SAMPLES] finite samples
- * - At least [MIN_SPHERE_OCTANTS] (6 of 8) octants covered relative to fitted center
- * - Fitted sphere radius within `20..70 µT` (Earth's geomagnetic field range)
- * - Radial RMS fit error `< 1.5 µT`
- */
-fun fitSphereBias(samples: List<MagneticSample>): SphereFitResult {
-    val valid = samples.filter { it.xUt.isFinite() && it.yUt.isFinite() && it.zUt.isFinite() }
-    if (valid.size < MIN_SPHERE_SAMPLES) {
-        return SphereFitResult.InsufficientSamples
-    }
-
-    val n = valid.size.toDouble()
-    var meanX = 0.0
-    var meanY = 0.0
-    var meanZ = 0.0
-    for (s in valid) {
-        meanX += s.xUt.toDouble()
-        meanY += s.yUt.toDouble()
-        meanZ += s.zUt.toDouble()
-    }
-    meanX /= n
-    meanY /= n
-    meanZ /= n
-
-    // Assemble symmetric 4x4 normal matrix M = A^T A and rhs = A^T y in mean-centered coords
-    val m = Array(4) { DoubleArray(4) }
-    val rhs = DoubleArray(4)
-    for (s in valid) {
-        val x = s.xUt.toDouble() - meanX
-        val y = s.yUt.toDouble() - meanY
-        val z = s.zUt.toDouble() - meanZ
-        val r2 = x * x + y * y + z * z
-        val row = doubleArrayOf(x, y, z, 1.0)
-        for (r in 0 until 4) {
-            rhs[r] += row[r] * r2
-            for (c in 0 until 4) {
-                m[r][c] += row[r] * row[c]
-            }
-        }
-    }
-
-    val sol = solveLinearSystem4x4(m, rhs)
-        ?: return SphereFitResult.InsufficientCoverage(
-            countCoveredOctants(valid, meanX, meanY, meanZ),
-        )
-
-    val sa = sol[0] * 0.5
-    val sb = sol[1] * 0.5
-    val sc = sol[2] * 0.5
-    val sd = sol[3]
-
-    val centerX = meanX + sa
-    val centerY = meanY + sb
-    val centerZ = meanZ + sc
-    val radiusSq = sd + sa * sa + sb * sb + sc * sc
-
-    val octants = countCoveredOctants(valid, centerX, centerY, centerZ)
-    if (octants < MIN_SPHERE_OCTANTS) {
-        return SphereFitResult.InsufficientCoverage(octants)
-    }
-
-    if (!radiusSq.isFinite() || radiusSq <= 0.0) {
-        return SphereFitResult.AbnormalFieldRadius(0f)
-    }
-    val radius = sqrt(radiusSq)
-    if (!radius.isFinite() || radius < MIN_VALID_FIELD_RADIUS_UT || radius > MAX_VALID_FIELD_RADIUS_UT) {
-        return SphereFitResult.AbnormalFieldRadius(radius.toFloat())
-    }
-
-    var sumSqErr = 0.0
-    for (s in valid) {
-        val dx = s.xUt.toDouble() - centerX
-        val dy = s.yUt.toDouble() - centerY
-        val dz = s.zUt.toDouble() - centerZ
-        val err = sqrt(dx * dx + dy * dy + dz * dz) - radius
-        sumSqErr += err * err
-    }
-    val rms = sqrt(sumSqErr / n)
-    if (!rms.isFinite() || rms >= MAX_SPHERE_FIT_RMS_UT) {
-        return SphereFitResult.HighFitError(rms.toFloat())
-    }
-
-    return SphereFitResult.Success(
-        bias = SensorBias(
-            xUt = centerX.toFloat(),
-            yUt = centerY.toFloat(),
-            zUt = centerZ.toFloat(),
-            isCalibrated = true,
-        ),
-        radiusUt = radius.toFloat(),
-        rmsErrorUt = rms.toFloat(),
-        octantsCovered = octants,
-    )
-}
-
-private fun solveLinearSystem4x4(matrix: Array<DoubleArray>, rhs: DoubleArray): DoubleArray? {
-    val a = Array(4) { r -> DoubleArray(5) { c -> if (c < 4) matrix[r][c] else rhs[r] } }
-    for (col in 0 until 4) {
-        var pivotRow = col
-        var maxAbs = abs(a[col][col])
-        for (r in col + 1 until 4) {
-            val v = abs(a[r][col])
-            if (v > maxAbs) {
-                maxAbs = v
-                pivotRow = r
-            }
-        }
-        if (!maxAbs.isFinite() || maxAbs < 1e-9) return null
-        if (pivotRow != col) {
-            val tmp = a[col]
-            a[col] = a[pivotRow]
-            a[pivotRow] = tmp
-        }
-        val pivot = a[col][col]
-        for (c in col until 5) {
-            a[col][c] /= pivot
-        }
-        for (r in 0 until 4) {
-            if (r == col) continue
-            val factor = a[r][col]
-            for (c in col until 5) {
-                a[r][c] -= factor * a[col][c]
-            }
-        }
-    }
-    return DoubleArray(4) { r -> a[r][4] }
-}
-
-private fun Double.roundToLongCompat(): Long = kotlin.math.round(this).toLong()
-
-private const val MIN_TONE_FREQ_HZ = 300f
-private const val MAX_TONE_FREQ_HZ = 1_500f
-private const val MIN_TONE_AMPLITUDE = 0.08f
-private const val MAX_TONE_AMPLITUDE = 0.60f
-
-private const val CONTINUOUS_TONE_LEVEL_THRESHOLD = 92
-private const val MIN_BEEP_INTERVAL_MS = 75L
-private const val MAX_BEEP_INTERVAL_MS = 900L
-private const val MIN_BEEP_PITCH_HZ = 440f
-private const val MAX_PULSED_PITCH_HZ = 1_360f
-
-private const val MIN_SPHERE_SAMPLES = 24
-private const val MIN_SPHERE_OCTANTS = 6
-private const val MIN_OCTANT_RADIUS_UT = 10.0
-private const val MIN_VALID_FIELD_RADIUS_UT = 20.0
-private const val MAX_VALID_FIELD_RADIUS_UT = 70.0
-private const val MAX_SPHERE_FIT_RMS_UT = 1.5
 
 /**
  * Pure Kotlin metal/EMF detection signal-processing engine (zero Android dependencies).
@@ -491,6 +42,16 @@ class MetalDetectorEngine(
         val worldXUt: Float,
         val worldYUt: Float,
         val worldZUt: Float,
+    )
+
+    private data class StabilityStats(
+        val meanMagUt: Float,
+        val stdDevUt: Float,
+        val maxAngularSpeedRadPerSec: Float,
+        val meanWorldXUt: Float,
+        val meanWorldYUt: Float,
+        val meanWorldZUt: Float,
+        val isSteady: Boolean,
     )
 
     private val magMedianBuffer = ArrayDeque<Float>()
@@ -543,13 +104,8 @@ class MetalDetectorEngine(
 
     /**
      * Stability-gated "Calibrate here" / "Pinpoint here" action.
-     *
      * Accepts immediately only when the last 1 second of samples is steady:
      * `angularSpeed < 0.15 rad/s` AND magnitude standard deviation `< 1.0 µT`.
-     * Otherwise enters [CalibrationGateStatus.HOLD_STILL] and waits until a steady 1-second
-     * window is observed (never silently accepts bad/moving data).
-     *
-     * @return `true` if calibration was accepted immediately, `false` if waiting in HOLD_STILL.
      */
     fun calibrateHere(): Boolean {
         val stats = evaluateStabilityWindow()
@@ -577,9 +133,7 @@ class MetalDetectorEngine(
     }
 
     private fun resetTrackingState(keepBias: Boolean) {
-        if (!keepBias) {
-            sensorBias = SensorBias()
-        }
+        if (!keepBias) sensorBias = SensorBias()
         magMedianBuffer.clear()
         worldXMedianBuffer.clear()
         worldYMedianBuffer.clear()
@@ -604,15 +158,11 @@ class MetalDetectorEngine(
     }
 
     fun processSample(sample: MagneticSample): MetalDetectorReading? {
-        if (!sample.xUt.isFinite() || !sample.yUt.isFinite() || !sample.zUt.isFinite()) {
-            return null
-        }
+        if (!sample.xUt.isFinite() || !sample.yUt.isFinite() || !sample.zUt.isFinite()) return null
 
         val nowMs = sample.timestampMillis
         val prevMs = lastTimestampMillis
-        if (prevMs != null && nowMs < prevMs) {
-            return null
-        }
+        if (prevMs != null && nowMs < prevMs) return null
         val dtMs = if (prevMs != null && nowMs > prevMs) {
             (nowMs - prevMs).coerceAtMost(MAX_DT_MS)
         } else {
@@ -629,32 +179,18 @@ class MetalDetectorEngine(
         val worldX = if (sample.worldXUt.isFinite()) sample.worldXUt else cx
         val worldY = if (sample.worldYUt.isFinite()) sample.worldYUt else cy
         val worldZ = if (sample.worldZUt.isFinite()) sample.worldZUt else cz
-
-        val angularSpeed = if (sample.angularSpeedRadPerSec.isFinite()) {
-            abs(sample.angularSpeedRadPerSec)
-        } else {
-            0f
-        }
+        val angularSpeed = if (sample.angularSpeedRadPerSec.isFinite()) abs(sample.angularSpeedRadPerSec) else 0f
         val isRotatingTooFast = angularSpeed > ROTATION_SPEED_GUARD_RAD_PER_SEC
 
         // 2. Maintain 1-second stability window on corrected raw magnitudes
         stabilityWindow.addLast(
-            StabilityEntry(
-                timestampMillis = nowMs,
-                rawMagnitudeUt = correctedMagUt,
-                angularSpeedRadPerSec = angularSpeed,
-                worldXUt = worldX,
-                worldYUt = worldY,
-                worldZUt = worldZ,
-            ),
+            StabilityEntry(nowMs, correctedMagUt, angularSpeed, worldX, worldY, worldZ),
         )
-        while (stabilityWindow.size > 1 &&
-            (nowMs - stabilityWindow.first().timestampMillis) > STABILITY_WINDOW_MS
-        ) {
+        while (stabilityWindow.size > 1 && (nowMs - stabilityWindow.first().timestampMillis) > STABILITY_WINDOW_MS) {
             stabilityWindow.removeFirst()
         }
 
-        // 3. 5-sample median filter on scalar magnitude (rotation-invariant) and world-frame axes
+        // 3. 5-sample median filter on scalar magnitude and world-frame axes
         val filteredMagUt = pushMedian(magMedianBuffer, correctedMagUt)
         val filteredWorldX = pushMedian(worldXMedianBuffer, worldX)
         val filteredWorldY = pushMedian(worldYMedianBuffer, worldY)
@@ -681,7 +217,6 @@ class MetalDetectorEngine(
             noiseSigmaUt = stabilityStats.stdDevUt
             thresholdUt = computeAdaptiveThreshold(noiseSigmaUt)
             hasMeasuredNoise = true
-            // Lock clean initial baseline on first steady 1s window if no detection is active
             if (!isDetecting) {
                 baselineMagnitudeUt = stabilityStats.meanMagUt
                 baselineWorldXUt = stabilityStats.meanWorldXUt
@@ -690,68 +225,23 @@ class MetalDetectorEngine(
             }
         }
 
-        // 6. Compute instantaneous magnitude delta relative to baseline
+        // 6-7. Mode-specific baseline update (frozen when rotating too fast)
         val preAdaptDeltaUt = abs(filteredMagUt - baselineMagnitudeUt)
-
-        // 7. Mode-specific baseline update (frozen when rotating too fast)
-        if (!isRotatingTooFast) {
-            when (mode) {
-                MetalDetectorMode.MOTION -> {
-                    val dtSec = dtMs / 1000.0
-                    if (preAdaptDeltaUt > thresholdUt || isDetecting) {
-                        // Slow tracking 10x while above T and decay slope so stationary targets fade slowly
-                        val slowAlpha = (1.0 - exp(-dtMs.toDouble() / MOTION_SLOW_BASELINE_TAU_MS))
-                            .toFloat()
-                            .coerceIn(0f, 1f)
-                        baselineSlopeUtPerSec *= exp(-dtMs.toDouble() / MOTION_SLOPE_DECAY_TAU_MS).toFloat()
-                        baselineMagnitudeUt += slowAlpha * (filteredMagUt - baselineMagnitudeUt)
-                        baselineWorldXUt += slowAlpha * (filteredWorldX - baselineWorldXUt)
-                        baselineWorldYUt += slowAlpha * (filteredWorldY - baselineWorldYUt)
-                        baselineWorldZUt += slowAlpha * (filteredWorldZ - baselineWorldZUt)
-                    } else {
-                        // Critically damped alpha-beta baseline tracker (tau ~ 2.0 s) so slow
-                        // environmental ramps (e.g. 0.5 uT/s) track with near-zero steady-state lag
-                        val w = 1000.0 / MOTION_BASELINE_TAU_MS
-                        val predicted = baselineMagnitudeUt + baselineSlopeUtPerSec * dtSec.toFloat()
-                        val err = filteredMagUt - predicted
-                        val posAlpha = (1.0 - exp(-2.0 * w * dtSec)).toFloat().coerceIn(0f, 1f)
-                        baselineMagnitudeUt = predicted + posAlpha * err
-                        val slopeDelta = (w * w * dtSec * err.toDouble()).toFloat()
-                        baselineSlopeUtPerSec = (baselineSlopeUtPerSec + slopeDelta)
-                            .coerceIn(-MOTION_MAX_SLOPE_UT_PER_SEC, MOTION_MAX_SLOPE_UT_PER_SEC)
-
-                        val worldAlpha = (1.0 - exp(-dtMs.toDouble() / MOTION_BASELINE_TAU_MS))
-                            .toFloat()
-                            .coerceIn(0f, 1f)
-                        baselineWorldXUt += worldAlpha * (filteredWorldX - baselineWorldXUt)
-                        baselineWorldYUt += worldAlpha * (filteredWorldY - baselineWorldYUt)
-                        baselineWorldZUt += worldAlpha * (filteredWorldZ - baselineWorldZUt)
-                    }
-                }
-
-                MetalDetectorMode.PINPOINT -> {
-                    baselineSlopeUtPerSec = 0f
-                    if (preAdaptDeltaUt < thresholdUt && !isDetecting) {
-                        val alpha = (1.0 - exp(-dtMs.toDouble() / PINPOINT_DRIFT_TAU_MS))
-                            .toFloat()
-                            .coerceIn(0f, 1f)
-                        baselineMagnitudeUt += alpha * (filteredMagUt - baselineMagnitudeUt)
-                        baselineWorldXUt += alpha * (filteredWorldX - baselineWorldXUt)
-                        baselineWorldYUt += alpha * (filteredWorldY - baselineWorldYUt)
-                        baselineWorldZUt += alpha * (filteredWorldZ - baselineWorldZUt)
-                    }
-                }
-            }
-        } else {
-            baselineSlopeUtPerSec *= exp(-dtMs.toDouble() / MOTION_SLOPE_DECAY_TAU_MS).toFloat()
-        }
+        updateBaseline(
+            dtMs = dtMs,
+            isRotatingTooFast = isRotatingTooFast,
+            preAdaptDeltaUt = preAdaptDeltaUt,
+            filteredMagUt = filteredMagUt,
+            filteredWorldX = filteredWorldX,
+            filteredWorldY = filteredWorldY,
+            filteredWorldZ = filteredWorldZ,
+        )
 
         val rawDeltaUt = abs(filteredMagUt - baselineMagnitudeUt)
         val exitThresholdUt = HYSTERESIS_EXIT_FACTOR * thresholdUt
 
         // 8. Consecutive-sample confirmation (3 samples > T) + hysteresis (exit < 0.6 * T)
         if (isRotatingTooFast) {
-            // Never start new detections while rotating quickly
             consecutiveAboveThreshold = 0
         } else if (!isDetecting) {
             if (rawDeltaUt > thresholdUt) {
@@ -773,7 +263,6 @@ class MetalDetectorEngine(
             smoothedDeltaUt = 0f
         }
 
-        // Exit hysteresis once signal decays below 0.6 * T
         if (isDetecting) {
             val shouldExit = if (isRotatingTooFast) {
                 smoothedDeltaUt < exitThresholdUt
@@ -786,35 +275,23 @@ class MetalDetectorEngine(
             }
         }
 
-        // 10. Threshold-based signal level (strictly 0 below T or when not detecting)
+        // 10-11. Signal level and 3-second peak hold
         val signalLevel = computeSignalLevel(
             smoothedDeltaUt = smoothedDeltaUt,
             thresholdUt = thresholdUt,
             fullScaleUt = sensitivity.fullScaleDeltaUt,
             isDetecting = isDetecting,
         )
-
-        // 11. 3-second peak hold (paused while rotating fast)
         if (!isRotatingTooFast && isDetecting) {
-            val peakCandidate = maxOf(rawDeltaUt, smoothedDeltaUt)
-            peakWindow.addLast(TimestampedValue(nowMs, peakCandidate))
+            peakWindow.addLast(TimestampedValue(nowMs, maxOf(rawDeltaUt, smoothedDeltaUt)))
         }
         while (peakWindow.isNotEmpty() && (nowMs - peakWindow.first().timestampMillis) > PEAK_HOLD_WINDOW_MS) {
             peakWindow.removeFirst()
         }
         var peakHoldUt = 0f
         for (entry in peakWindow) {
-            if (entry.value > peakHoldUt) {
-                peakHoldUt = entry.value
-            }
+            if (entry.value > peakHoldUt) peakHoldUt = entry.value
         }
-
-        val noiseLevel = if (noiseSigmaUt <= QUIET_NOISE_SIGMA_UT) {
-            NoiseLevel.QUIET
-        } else {
-            NoiseLevel.NOISY
-        }
-        val isStrongBackgroundField = filteredMagUt < EARTH_FIELD_MIN_UT || filteredMagUt > EARTH_FIELD_MAX_UT
 
         return MetalDetectorReading(
             magnitudeUt = filteredMagUt,
@@ -824,7 +301,7 @@ class MetalDetectorEngine(
             smoothedDeltaUt = smoothedDeltaUt,
             thresholdUt = thresholdUt,
             noiseSigmaUt = noiseSigmaUt,
-            noiseLevel = noiseLevel,
+            noiseLevel = if (noiseSigmaUt <= QUIET_NOISE_SIGMA_UT) NoiseLevel.QUIET else NoiseLevel.NOISY,
             signalLevel = signalLevel,
             isDetecting = isDetecting,
             deltaXUt = filteredWorldX - baselineWorldXUt,
@@ -832,7 +309,7 @@ class MetalDetectorEngine(
             deltaZUt = filteredWorldZ - baselineWorldZUt,
             peakHoldDeltaUt = peakHoldUt,
             isRotatingTooFast = isRotatingTooFast,
-            isStrongBackgroundField = isStrongBackgroundField,
+            isStrongBackgroundField = filteredMagUt < EARTH_FIELD_MIN_UT || filteredMagUt > EARTH_FIELD_MAX_UT,
             calibrationGateStatus = calibrationGateStatus,
             needsRecalibration = needsRecalibration,
             mode = mode,
@@ -841,15 +318,60 @@ class MetalDetectorEngine(
         )
     }
 
-    private data class StabilityStats(
-        val meanMagUt: Float,
-        val stdDevUt: Float,
-        val maxAngularSpeedRadPerSec: Float,
-        val meanWorldXUt: Float,
-        val meanWorldYUt: Float,
-        val meanWorldZUt: Float,
-        val isSteady: Boolean,
-    )
+    private fun updateBaseline(
+        dtMs: Long,
+        isRotatingTooFast: Boolean,
+        preAdaptDeltaUt: Float,
+        filteredMagUt: Float,
+        filteredWorldX: Float,
+        filteredWorldY: Float,
+        filteredWorldZ: Float,
+    ) {
+        if (isRotatingTooFast) {
+            baselineSlopeUtPerSec *= exp(-dtMs.toDouble() / MOTION_SLOPE_DECAY_TAU_MS).toFloat()
+            return
+        }
+        when (mode) {
+            MetalDetectorMode.MOTION -> {
+                val dtSec = dtMs / 1000.0
+                if (preAdaptDeltaUt > thresholdUt || isDetecting) {
+                    val slowAlpha = (1.0 - exp(-dtMs.toDouble() / MOTION_SLOW_BASELINE_TAU_MS))
+                        .toFloat().coerceIn(0f, 1f)
+                    baselineSlopeUtPerSec *= exp(-dtMs.toDouble() / MOTION_SLOPE_DECAY_TAU_MS).toFloat()
+                    baselineMagnitudeUt += slowAlpha * (filteredMagUt - baselineMagnitudeUt)
+                    baselineWorldXUt += slowAlpha * (filteredWorldX - baselineWorldXUt)
+                    baselineWorldYUt += slowAlpha * (filteredWorldY - baselineWorldYUt)
+                    baselineWorldZUt += slowAlpha * (filteredWorldZ - baselineWorldZUt)
+                } else {
+                    val w = 1000.0 / MOTION_BASELINE_TAU_MS
+                    val predicted = baselineMagnitudeUt + baselineSlopeUtPerSec * dtSec.toFloat()
+                    val err = filteredMagUt - predicted
+                    val posAlpha = (1.0 - exp(-2.0 * w * dtSec)).toFloat().coerceIn(0f, 1f)
+                    baselineMagnitudeUt = predicted + posAlpha * err
+                    val slopeDelta = (w * w * dtSec * err.toDouble()).toFloat()
+                    baselineSlopeUtPerSec = (baselineSlopeUtPerSec + slopeDelta)
+                        .coerceIn(-MOTION_MAX_SLOPE_UT_PER_SEC, MOTION_MAX_SLOPE_UT_PER_SEC)
+
+                    val worldAlpha = (1.0 - exp(-dtMs.toDouble() / MOTION_BASELINE_TAU_MS))
+                        .toFloat().coerceIn(0f, 1f)
+                    baselineWorldXUt += worldAlpha * (filteredWorldX - baselineWorldXUt)
+                    baselineWorldYUt += worldAlpha * (filteredWorldY - baselineWorldYUt)
+                    baselineWorldZUt += worldAlpha * (filteredWorldZ - baselineWorldZUt)
+                }
+            }
+            MetalDetectorMode.PINPOINT -> {
+                baselineSlopeUtPerSec = 0f
+                if (preAdaptDeltaUt < thresholdUt && !isDetecting) {
+                    val alpha = (1.0 - exp(-dtMs.toDouble() / PINPOINT_DRIFT_TAU_MS))
+                        .toFloat().coerceIn(0f, 1f)
+                    baselineMagnitudeUt += alpha * (filteredMagUt - baselineMagnitudeUt)
+                    baselineWorldXUt += alpha * (filteredWorldX - baselineWorldXUt)
+                    baselineWorldYUt += alpha * (filteredWorldY - baselineWorldYUt)
+                    baselineWorldZUt += alpha * (filteredWorldZ - baselineWorldZUt)
+                }
+            }
+        }
+    }
 
     private fun evaluateStabilityWindow(): StabilityStats? {
         val count = stabilityWindow.size
@@ -867,9 +389,7 @@ class MetalDetectorEngine(
             sumWx += e.worldXUt.toDouble()
             sumWy += e.worldYUt.toDouble()
             sumWz += e.worldZUt.toDouble()
-            if (e.angularSpeedRadPerSec > maxAng) {
-                maxAng = e.angularSpeedRadPerSec
-            }
+            if (e.angularSpeedRadPerSec > maxAng) maxAng = e.angularSpeedRadPerSec
         }
         val n = count.toDouble()
         val meanMag = sumMag / n
@@ -915,9 +435,7 @@ class MetalDetectorEngine(
 
     private fun pushMedian(buffer: ArrayDeque<Float>, value: Float): Float {
         buffer.addLast(value)
-        while (buffer.size > MEDIAN_WINDOW_SIZE) {
-            buffer.removeFirst()
-        }
+        while (buffer.size > MEDIAN_WINDOW_SIZE) buffer.removeFirst()
         val sorted = buffer.sorted()
         return sorted[sorted.size / 2]
     }

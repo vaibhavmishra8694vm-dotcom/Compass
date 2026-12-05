@@ -98,7 +98,6 @@
     <string name="onboarding_biometrics_title">Biometrics &amp; PIN</string>
     <string name="onboarding_biometrics_description">Optional app lock to protect your saved places.</string>
     <string name="onboarding_on_device_banner">Everything stays on your device. No internet access, no tracking, and nothing is ever sent anywhere.</string>
-    <string name="onboarding_location_rationale">Used only on your device to calculate true north. Nothing is sent anywhere.</string>
     <string name="onboarding_enable_location_button">Enable Location</string>
     <string name="onboarding_continue_button">Continue</string>
     <string name="onboarding_skip_button">Continue in Magnetic North</string>
@@ -122,6 +121,7 @@
     <string name="widget_updated_minutes_ago">Updated %1$dm ago</string>
     <string name="widget_updated_hours_ago">Updated %1$dh ago</string>
     <string name="widget_updated_at">Updated %1$s</string>
+    <string name="widget_preview_sample_heading">NE 45°</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -130,7 +130,6 @@
     <string name="settings_section_compass">Compass</string>
     <string name="settings_section_units">Units</string>
     <string name="settings_section_trip">Trip</string>
-    <string name="settings_section_feedback">Feedback</string>
     <string name="settings_section_about">About</string>
     <string name="settings_theme_title">Theme</string>
     <string name="theme_system">System</string>
@@ -188,8 +187,6 @@
     <string name="settings_time_format_title">Time format</string>
     <string name="time_format_12h">12-hour</string>
     <string name="time_format_24h">24-hour</string>
-    <string name="settings_haptics_title">Haptics</string>
-    <string name="settings_haptics_subtitle">Tactile feedback on toggles and Qibla alignment</string>
     <string name="settings_about_version_format">Version %1$s</string>
     <string name="settings_about_offline_title">Works fully offline</string>
     <string name="settings_about_offline_subtitle">Magnetic declination, Qibla bearing, Sun &amp; Moon tracking, and GPS coordinates compute locally with no network access.</string>
@@ -201,7 +198,6 @@
     <string name="dialog_cancel">Cancel</string>
 
     <!-- Bearing Lock -->
-    <string name="lock_bearing_button">Lock bearing</string>
     <string name="locked_bearing_badge">Locked: %1$d°</string>
     <string name="bearing_deviation_left">Deviation: +%1$d° (turn left)</string>
     <string name="bearing_deviation_right">Deviation: -%1$d° (turn right)</string>
@@ -213,13 +209,11 @@
     <string name="facing_target_badge">Facing target</string>
     <string name="clear_target_button">Clear</string>
     <string name="target_location_needed_title">Target bearing needs GPS</string>
-    <string name="target_location_needed_subtitle">Enable offline GPS location to compute distance and bearing to %1$s.</string>
 
     <!-- Places (Encrypted Waypoints) Screen -->
     <string name="places_title">Saved places</string>
     <string name="places_encrypted_badge">AES-256 Encrypted</string>
     <string name="places_encrypted_badge_description">Saved places are encrypted on your device using AES-256</string>
-    <string name="add_current_location_button">Add current location</string>
     <string name="places_waiting_gps_hint">Waiting for a GPS fix before saving a waypoint.</string>
     <string name="places_gps_needed_hint">Location access is required to capture your current coordinates.</string>
     <string name="places_empty_title">No saved places yet</string>
@@ -350,7 +344,6 @@
     <string name="trip_resume_button">Resume</string>
     <string name="trip_pause_button">Pause</string>
     <string name="trip_reset_button">Reset</string>
-    <string name="trip_poor_accuracy_note">Waiting for GPS accuracy under 25 m…</string>
     <string name="trip_poor_accuracy_format">Waiting for GPS accuracy under %1$d m…</string>
     <string name="trip_keep_screen_on_label">Keep screen on during trip</string>
     <string name="trip_while_app_open_note">Trip tracking works while the app is open.</string>
@@ -366,7 +359,6 @@
     <string name="settings_keep_screen_on_trip_subtitle">Prevent the display from sleeping while trip tracking is active</string>
     <string name="settings_speed_unit_title">Speed unit</string>
     <string name="settings_trip_accuracy_title">Minimum GPS accuracy</string>
-    <string name="settings_trip_accuracy_format">Up to %1$d m</string>
     <string name="settings_trip_accuracy_value">Reject fixes worse than %1$d m</string>
     <string name="settings_trip_accuracy_15m">Strict (15 m)</string>
     <string name="settings_trip_accuracy_25m">Normal (25 m)</string>
@@ -381,7 +373,6 @@
     <string name="settings_section_privacy">Privacy &amp; security</string>
     <string name="settings_app_lock_title">App lock</string>
     <string name="settings_app_lock_subtitle">Require biometrics or screen lock based on timeout and scope</string>
-    <string name="settings_app_lock_unavailable">Set up a device PIN, pattern, or biometric in system settings first.</string>
     <string name="settings_app_lock_timeout_title">Lock timeout</string>
     <string name="app_lock_timeout_immediately">Immediately</string>
     <string name="app_lock_timeout_30s">30 s</string>
@@ -390,7 +381,6 @@
     <string name="settings_app_lock_scope_title">Lock scope</string>
     <string name="app_lock_scope_entire_app">Entire app</string>
     <string name="app_lock_scope_places_sharing">Places &amp; sharing</string>
-    <string name="app_lock_scope_places_sharing_full">Places and sharing only</string>
     <string name="settings_screenshot_protection_title">Screenshot protection</string>
     <string name="settings_screenshot_protection_description">Blocks screenshots and screen recording. It cannot stop another camera from photographing the screen.</string>
     <string name="screenshot_protection_off">Off</string>
@@ -405,8 +395,6 @@
     <string name="precision_11m">~11 m</string>
     <string name="precision_110m">~110 m</string>
     <string name="precision_1km">~1 km</string>
-    <string name="settings_hide_recents_title">Hide in recent apps</string>
-    <string name="settings_hide_recents_subtitle">Block screenshots and conceal app previews in Recents</string>
     <string name="settings_share_notice_title">Sharing warning</string>
     <string name="settings_share_notice_subtitle">Show a confirmation prompt before sharing your location</string>
     <string name="settings_delete_all_places_title">Delete all saved places</string>
@@ -580,6 +568,7 @@
     <string name="metal_detector_graph_axes_toggle">X / Y / Z</string>
     <string name="metal_detector_graph_threshold_label">T %1$.1f µT</string>
     <string name="metal_detector_graph_description">Live scrolling magnetic delta graph with adaptive threshold line</string>
+    <string name="metal_detector_graph_now_label">Now</string>
     <string name="metal_detector_electrical_note">This tool cannot detect electrical wires. Never drill or cut based on this tool alone.</string>
     <string name="metal_detector_guide_title">How to scan</string>
     <string name="metal_detector_guide_body">Use Motion mode to sweep slowly (~5 cm/s) across a surface. Switch to Pinpoint and tap Pinpoint here in a clear spot to lock the baseline and center over a target.</string>
@@ -651,11 +640,9 @@
     <string name="vibration_peak_freq_badge">Peak %1$.1f Hz</string>
     <string name="vibration_metric_rms">RMS</string>
     <string name="vibration_metric_peak">Peak (1s)</string>
-    <string name="vibration_metric_peak_hold">Peak hold (3s)</string>
     <string name="vibration_metric_peak_to_peak">Peak-to-Peak</string>
     <string name="vibration_metric_crest_factor">Crest factor</string>
     <string name="vibration_metric_dominant_hz">Dominant Hz</string>
-    <string name="vibration_metric_velocity">Velocity RMS</string>
     <string name="vibration_metric_sample_rate">Sample rate</string>
     <string name="vibration_metric_noise_floor">Noise floor σ</string>
     <string name="vibration_metric_pga">PGA</string>
@@ -747,6 +734,9 @@
     <string name="sky_lang_indian">Indian</string>
     <string name="sky_lang_both">Both</string>
     <string name="sky_label_density_label">Label Density</string>
+    <string name="sky_density_minimal">Minimal</string>
+    <string name="sky_density_normal">Normal</string>
+    <string name="sky_density_detailed">Detailed</string>
     <string name="sky_layer_night_red">Night Vision Red Mode</string>
     <string name="sky_layer_ar_camera">AR Camera Sky Overlay</string>
     <string name="sky_layer_constellation_lines">Constellation Lines</string>
@@ -781,30 +771,48 @@
     <string name="sky_longitude_label">Longitude (-180 to +180)</string>
     <string name="sky_apply">Apply</string>
 
-    <!-- Indian / Traditional Astronomical Names (translatable) -->
-    <string name="sky_indian_saptarishi">Saptarishi</string>
-    <string name="sky_indian_dhruva">Dhruva</string>
-    <string name="sky_indian_agastya">Agastya</string>
-    <string name="sky_indian_vyadha">Vyadha</string>
-    <string name="sky_indian_rohini">Rohini</string>
-    <string name="sky_indian_chitra">Chitra</string>
-    <string name="sky_indian_jyeshtha">Jyeshtha</string>
-    <string name="sky_indian_swati">Swati</string>
-    <string name="sky_indian_abhijit">Abhijit</string>
-    <string name="sky_indian_shravana">Shravana</string>
-    <string name="sky_indian_trishanku">Trishanku</string>
-    <string name="sky_indian_rashi_mesha">Mesha</string>
-    <string name="sky_indian_rashi_vrishabha">Vrishabha</string>
-    <string name="sky_indian_rashi_mithuna">Mithuna</string>
-    <string name="sky_indian_rashi_karka">Karka</string>
-    <string name="sky_indian_rashi_simha">Simha</string>
-    <string name="sky_indian_rashi_kanya">Kanya</string>
-    <string name="sky_indian_rashi_tula">Tula</string>
-    <string name="sky_indian_rashi_vrishchika">Vrishchika</string>
-    <string name="sky_indian_rashi_dhanu">Dhanu</string>
-    <string name="sky_indian_rashi_makara">Makara</string>
-    <string name="sky_indian_rashi_kumbha">Kumbha</string>
-    <string name="sky_indian_rashi_meena">Meena</string>
+    <!-- Sky Map HUD, Detail & Sheet Formats -->
+    <string name="sky_hud_status_format">%1$s %2$.0f° · Alt %3$.0f° · %4$s</string>
+    <string name="sky_facing_target">Facing %1$s</string>
+    <string name="sky_dir_right">right</string>
+    <string name="sky_dir_left">left</string>
+    <string name="sky_dir_up">up</string>
+    <string name="sky_dir_down">down</string>
+    <string name="sky_find_instruction_format">Find %1$s · Turn %2$.0f° %3$s · %4$.0f° %5$s</string>
+    <string name="sky_aligned_reset_format">Aligned (%1$+.1f°) · Reset</string>
+    <string name="sky_timelapse_now_format">Time-lapse %1$s · Now</string>
+    <string name="sky_time_travel_now">Time Travel · Now</string>
+    <string name="sky_polaris_guide_hide">Polaris Guide · Hide</string>
+    <string name="sky_crux_guide_hide">Crux Guide · Hide</string>
+    <string name="sky_camera_unavailable">Camera unavailable</string>
+    <string name="sky_mag_limit_format">Magnitude Limit: %1$.1f</string>
+    <string name="sky_constellation_chip_format">Con: %1$s</string>
+    <string name="sky_mag_detail_format">Mag %1$.2f</string>
+    <string name="sky_mag_short_format">Mag %1$.1f</string>
+    <string name="sky_alt_short_format">Alt %1$.0f°</string>
+    <string name="sky_detail_alt_az">Alt / Az</string>
+    <string name="sky_detail_alt_az_value">%1$.1f° / %2$.1f° (%3$s)</string>
+    <string name="sky_detail_ra_dec">RA / Dec</string>
+    <string name="sky_detail_distance">Distance</string>
+    <string name="sky_detail_phase">Phase</string>
+    <string name="sky_detail_rise_set">Rise / Set</string>
+    <string name="sky_rts_circumpolar">Always up · Transit %1$s (%2$.0f°)</string>
+    <string name="sky_rts_never_rises">Never rises at this latitude</string>
+    <string name="sky_rts_normal">Rise %1$s · Transit %2$s · Set %3$s</string>
+    <string name="sky_search_subtitle_alt_format">%1$s · Alt %2$.0f°</string>
+    <string name="sky_time_range_12h">±12 hours</string>
+    <string name="sky_time_range_30d">±30 days</string>
+    <string name="sky_tonight_sunset">Sunset</string>
+    <string name="sky_tonight_civil_nautical">Civil / Nautical Dusk</string>
+    <string name="sky_tonight_astro_dark">Astronomical Dark</string>
+    <string name="sky_tonight_dark_window">Dark Sky Window</string>
+    <string name="sky_tonight_no_dark_window">None (Moon or twilight all night)</string>
+    <string name="sky_tonight_planet_best_format">Best at %1$s · Max Alt %2$.0f°</string>
+    <string name="sky_tonight_shower_approx_format">%1$s (approx.)</string>
+    <string name="sky_tonight_shower_peak_format">Peak ~%1$s %2$d · ZHR %3$d · %4$d km/s</string>
+    <string name="sky_fav_alt_rise_set_format">Alt %1$.0f° · Rise %2$s / Set %3$s</string>
+    <string name="sky_above_horizon_row_format">Direction %1$s (%2$.0f°), Altitude %3$.0f° above horizon, Mag %4$.1f</string>
+    <string name="sky_manual_location_error">Enter latitude (-90..90) and longitude (-180..180)</string>
 
     <!-- Sky Map Settings & Attribution -->
     <string name="settings_section_sky">Sky Map</string>

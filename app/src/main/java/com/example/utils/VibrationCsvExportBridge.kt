@@ -52,11 +52,11 @@ object VibrationCsvExportBridge {
         val callback = pendingCallback
         clearPending()
 
-        if (resultCode != Activity.RESULT_OK || data?.data == null || csv == null) {
+        val targetUri = data?.data
+        if (resultCode != Activity.RESULT_OK || targetUri == null || csv == null) {
             return true
         }
 
-        val targetUri = data.data!!
         val resolver = activity.applicationContext.contentResolver
         CoroutineScope(Dispatchers.IO).launch {
             val writeResult = runCatching {
@@ -67,6 +67,8 @@ object VibrationCsvExportBridge {
                     out.flush()
                 }
                 targetUri
+            }.onFailure { err ->
+                AppErrorReporter.recordError("VibrationCsvExport", err)
             }
             withContext(Dispatchers.Main) {
                 callback?.invoke(writeResult)

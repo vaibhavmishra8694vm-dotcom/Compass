@@ -8,8 +8,6 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +17,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,24 +25,18 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.sensors.SensorAccuracy
-import com.example.ui.CompassScreen
+import com.example.ui.CompassAppNavHost
 import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
-import com.example.ui.MetalDetectorScreen
 import com.example.ui.OnboardingScreen
-import com.example.ui.SettingsScreen
-import com.example.ui.VibrationMeterScreen
-import com.example.ui.sky.SkyMapScreen
-import com.example.ui.components.AppLockGateScreen
-import com.example.ui.components.CalibrationBottomSheet
-import com.example.ui.components.DeviceCredentialBridge
-import com.example.ui.components.LocalSecureFlagPolicy
-import com.example.ui.components.canAuthenticateAppLock
+import com.example.ui.ROUTE_SETTINGS
+import com.example.ui.common.AppLockGateScreen
+import com.example.ui.common.DeviceCredentialBridge
+import com.example.ui.common.LocalSecureFlagPolicy
+import com.example.ui.common.canAuthenticateAppLock
 import com.example.ui.theme.CompassTheme
 import com.example.ui.theme.resolveIsDarkTheme
 import com.example.utils.AppErrorReporter
@@ -54,17 +45,10 @@ import com.example.utils.DebugErrorBanner
 import com.example.utils.LocalPermissionRevision
 import com.example.utils.PermissionManager
 import com.example.utils.VibrationCsvExportBridge
-import com.example.widget.CompassWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-
-private const val ROUTE_COMPASS = "compass"
-private const val ROUTE_SETTINGS = "settings"
-private const val ROUTE_METAL_DETECTOR = "metal_detector"
-private const val ROUTE_VIBRATION_METER = "vibration_meter"
-private const val ROUTE_SKY_MAP = "sky_map"
 
 class MainActivity : FragmentActivity() {
 
@@ -74,22 +58,15 @@ class MainActivity : FragmentActivity() {
     private val _resumeRevision = MutableStateFlow(0)
 
     private val viewModel: CompassViewModel by viewModels {
-        CompassViewModel.Factory.fromContext(
-            context = applicationContext,
-            onWidgetHeadingSaved = {
-                runCatching {
-                    CompassWidget.updateAllInstances(applicationContext)
-                }.onFailure { err ->
-                    AppErrorReporter.recordError("Widget", err)
-                }
-            },
-        )
+        AppContainer.getInstance(applicationContext).compassViewModelFactory()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         runCatching { installSplashScreen() }
+            .onFailure { AppErrorReporter.recordError("SplashScreen", it) }
         super.onCreate(savedInstanceState)
         runCatching { enableEdgeToEdge() }
+            .onFailure { AppErrorReporter.recordError("EdgeToEdge", it) }
         if (savedInstanceState == null) {
             handleLaunchShortcut(intent)
         }
@@ -166,7 +143,6 @@ class MainActivity : FragmentActivity() {
                 isSensitiveSurfaceVisible = isSensitiveSurfaceVisible,
             )
 
-            // Apply FLAG_SECURE & recent-apps thumbnail concealment immediately whenever policy changes
             DisposableEffect(isScreenProtectionActive) {
                 runCatching {
                     if (isScreenProtectionActive) {
@@ -229,248 +205,42 @@ class MainActivity : FragmentActivity() {
                                 }
 
                                 else -> {
-                                    NavHost(
+                                    CompassAppNavHost(
                                         navController = navController,
-                                        startDestination = ROUTE_COMPASS,
-                                        enterTransition = { EnterTransition.None },
-                                        exitTransition = { ExitTransition.None },
-                                    ) {
-                                        composable(ROUTE_COMPASS) {
-                                            CompassScreen(
-                                                selectedTab = selectedTab,
-                                                isDarkTheme = isDarkTheme,
-                                                settings = settings,
-                                                isQiblaEnabled = isQiblaEnabled,
-                                                isSunMoonEnabled = isSunMoonEnabled,
-                                                isVastuEnabled = isVastuEnabled,
-                                                markedPlotDirection = markedPlotDirection,
-                                                tripState = tripState,
-                                                declinationDegrees = declinationDegrees,
-                                                waypointsState = waypointsState,
-                                                selectedTargetId = selectedTargetId,
-                                                targetWaypoint = targetWaypoint,
-                                                lockedBearingDegrees = lockedBearingDegrees,
-                                                showCalibrationPrompt = showCalibrationPrompt,
-                                                calibratedConfirmationCount = calibratedConfirmationCount,
-                                                onSelectTab = viewModel::selectTab,
-                                                onSetNorthMode = viewModel::setNorthMode,
-                                                onToggleQibla = viewModel::toggleQibla,
-                                                onToggleSunMoon = viewModel::toggleSunMoon,
-                                                onToggleVastu = viewModel::toggleVastu,
-                                                onMarkPlotDirection = viewModel::markPlotDirection,
-                                                onClearPlotDirection = viewModel::clearPlotDirection,
-                                                onStartTrip = { viewModel.startTrip() },
-                                                onPauseTrip = { viewModel.pauseTrip() },
-                                                onResetTrip = viewModel::resetTrip,
-                                                onTripTick = viewModel::onTripTick,
-                                                onSelectSpeedUnit = viewModel::setSpeedUnit,
-                                                onSetKeepScreenOnDuringTrip = viewModel::setKeepScreenOnDuringTrip,
-                                                onDismissShareLocationNoticeForever = {
-                                                    viewModel.setShowShareLocationNotice(false)
-                                                },
-                                                isPlacesLocked = isPlacesLocked,
-                                                isShareLocked = isShareLocked,
-                                                onPromptActiveChanged = viewModel::setBiometricPromptActive,
-                                                onUnlocked = viewModel::unlockApp,
-                                                onSensitiveSurfaceChanged = { _, isSheetOpen ->
-                                                    isCompassSensitiveSheetOpen = isSheetOpen
-                                                },
-                                                onToggleBearingLock = viewModel::toggleBearingLock,
-                                                onClearBearingLock = viewModel::clearBearingLock,
-                                                onAddWaypoint = viewModel::addWaypoint,
-                                                onRenameWaypoint = viewModel::renameWaypoint,
-                                                onDeleteWaypoint = viewModel::deleteWaypoint,
-                                                onSelectTargetWaypoint = viewModel::selectTargetWaypoint,
-                                                onResetSavedPlaces = viewModel::resetSavedPlaces,
-                                                onOpenSettings = {
-                                                    runCatching {
-                                                        if (navController.currentDestination?.route != ROUTE_SETTINGS) {
-                                                            navController.navigate(ROUTE_SETTINGS)
-                                                        }
-                                                    }
-                                                },
-                                                onOpenCalibrationManually = viewModel::openCalibrationManually,
-                                                onDismissCalibration = viewModel::dismissCalibration,
-                                                onSensorAccuracyObserved = { accuracy, nowMs ->
-                                                    latestObservedAccuracy = accuracy
-                                                    viewModel.onSensorAccuracyObserved(accuracy, nowMs)
-                                                },
-                                                onLocationStatusChanged = viewModel::onLocationStatusChanged,
-                                                onHeadingObserved = viewModel::onHeadingObserved,
-                                                backtrackPathsState = backtrackPathsState,
-                                                backtrackRecordingSnapshot = backtrackRecordingSnapshot,
-                                                stoppedBacktrackSession = stoppedBacktrackSession,
-                                                backtrackGuideState = backtrackGuideState,
-                                                backtrackSaveFullPrompt = backtrackSaveFullPrompt,
-                                                onMarkBacktrackWarningShown = viewModel::markBacktrackWarningShown,
-                                                onSetShowBacktrackCard = viewModel::setShowBacktrackCard,
-                                                onStartBacktrackGuideFromPath = viewModel::startBacktrackGuideFromPath,
-                                                onStartBacktrackGuideFromUnkept = viewModel::startBacktrackGuideFromUnkept,
-                                                onSetBacktrackReturnMode = viewModel::setBacktrackReturnMode,
-                                                onStopBacktrackGuide = viewModel::stopBacktrackGuide,
-                                                onSaveUnkeptBacktrackPath = viewModel::saveUnkeptBacktrackPath,
-                                                onConfirmReplaceOldestBacktrackPath = viewModel::confirmReplaceOldestBacktrackPath,
-                                                onDismissBacktrackSaveFullPrompt = viewModel::dismissBacktrackSaveFullPrompt,
-                                                onDiscardUnkeptBacktrackSession = viewModel::discardUnkeptBacktrackSession,
-                                                onDismissBacktrackStopReason = viewModel::dismissBacktrackStopReason,
-                                                onDeleteBacktrackPath = viewModel::deleteBacktrackPath,
-                                                onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
-                                                onOpenMetalDetector = {
-                                                    runCatching {
-                                                        if (navController.currentDestination?.route != ROUTE_METAL_DETECTOR) {
-                                                            navController.navigate(ROUTE_METAL_DETECTOR)
-                                                        }
-                                                    }
-                                                },
-                                                onOpenVibrationMeter = {
-                                                    runCatching {
-                                                        if (navController.currentDestination?.route != ROUTE_VIBRATION_METER) {
-                                                            navController.navigate(ROUTE_VIBRATION_METER)
-                                                        }
-                                                    }
-                                                },
-                                                onOpenSkyMap = {
-                                                    runCatching {
-                                                        if (navController.currentDestination?.route != ROUTE_SKY_MAP) {
-                                                            navController.navigate(ROUTE_SKY_MAP)
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                        }
-
-                                        composable(ROUTE_METAL_DETECTOR) {
-                                            MetalDetectorScreen(
-                                                settings = settings,
-                                                isDarkTheme = isDarkTheme,
-                                                onNavigateBack = { runCatching { navController.popBackStack() } },
-                                                onSelectSensitivity = viewModel::setMetalDetectorSensitivity,
-                                                onSelectAudioStyle = viewModel::setMetalDetectorAudioStyle,
-                                                onSetHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
-                                                onSaveSensorBias = viewModel::saveMetalDetectorSensorBias,
-                                                onClearSensorBias = viewModel::clearMetalDetectorSensorBias,
-                                                onDismissLimitsInfoForever = viewModel::markMetalDetectorInfoShown,
-                                            )
-                                        }
-
-                                        composable(ROUTE_VIBRATION_METER) {
-                                            VibrationMeterScreen(
-                                                settings = settings,
-                                                isDarkTheme = isDarkTheme,
-                                                onNavigateBack = { runCatching { navController.popBackStack() } },
-                                                onSelectUnit = viewModel::setVibrationUnit,
-                                                onSetKeepScreenOn = viewModel::setVibrationKeepScreenOn,
-                                            )
-                                        }
-
-                                        composable(ROUTE_SKY_MAP) {
-                                            SkyMapScreen(
-                                                viewModel = viewModel,
-                                                onNavigateBack = { runCatching { navController.popBackStack() } },
-                                                onOpenSettings = {
-                                                    runCatching {
-                                                        if (navController.currentDestination?.route != ROUTE_SETTINGS) {
-                                                            navController.navigate(ROUTE_SETTINGS)
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                        }
-
-                                        composable(ROUTE_SETTINGS) {
-                                            SettingsScreen(
-                                                settings = settings,
-                                                onNavigateBack = { runCatching { navController.popBackStack() } },
-                                                onSelectTheme = viewModel::setTheme,
-                                                onSetDynamicColor = viewModel::setDynamicColor,
-                                                onSelectNorthMode = viewModel::setNorthMode,
-                                                onSelectSmoothing = viewModel::setHeadingSmoothing,
-                                                onSelectVerticalMode = viewModel::setVerticalMode,
-                                                onSetKeepScreenOn = viewModel::setKeepScreenOn,
-                                                onSelectDistanceUnit = viewModel::setDistanceUnit,
-                                                onSelectAltitudeUnit = viewModel::setAltitudeUnit,
-                                                onSelectCoordinateFormat = viewModel::setCoordinateFormat,
-                                                onSetHapticsEnabled = viewModel::setHapticsEnabled,
-                                                onResetToDefaults = viewModel::resetSettingsToDefaults,
-                                                onSetAppLockEnabled = viewModel::setAppLockEnabled,
-                                                onSetAppLockTimeout = viewModel::setAppLockTimeout,
-                                                onSetAppLockScope = viewModel::setAppLockScope,
-                                                onSetScreenshotProtection = viewModel::setScreenshotProtection,
-                                                onSetHideInRecents = viewModel::setHideInRecents,
-                                                onSetPrivacyModeEnabled = viewModel::setPrivacyModeEnabled,
-                                                onSetSharedCoordinatePrecision = viewModel::setSharedCoordinatePrecision,
-                                                onSetShowShareLocationNotice = viewModel::setShowShareLocationNotice,
-                                                onSelectSpeedUnit = viewModel::setSpeedUnit,
-                                                onSelectTimeFormat = viewModel::setTimeFormat,
-                                                onSelectHapticStrength = viewModel::setHapticStrength,
-                                                onSetKeepScreenOnDuringTrip = viewModel::setKeepScreenOnDuringTrip,
-                                                onSetTripMaxAccuracyMeters = viewModel::setTripMaxAccuracyMeters,
-                                                onSetQiblaToleranceDegrees = viewModel::setQiblaToleranceDegrees,
-                                                onSetMagneticInterferenceWarningEnabled =
-                                                    viewModel::setMagneticInterferenceWarningEnabled,
-                                                onSelectInterferenceSensitivity = viewModel::setInterferenceSensitivity,
-                                                onSetShowSensorStatusCard = viewModel::setShowSensorStatusCard,
-                                                onSetShowDeclinationCard = viewModel::setShowDeclinationCard,
-                                                onSetShowGpsCard = viewModel::setShowGpsCard,
-                                                onSetShowTripCard = viewModel::setShowTripCard,
-                                                onSetShowQiblaMarker = viewModel::setShowQiblaMarker,
-                                                onSetShowSunMoonMarkers = viewModel::setShowSunMoonMarkers,
-                                                onPromptActiveChanged = viewModel::setBiometricPromptActive,
-                                                onDeleteAllSavedPlaces = viewModel::resetSavedPlaces,
-                                                onEraseAllAppData = viewModel::eraseAllAppData,
-                                                onCalibrateNow = { showCalibrationFromSettings = true },
-                                                onSetBacktrackSpacingMeters = viewModel::setBacktrackSpacingMeters,
-                                                onSetBacktrackMinAccuracyMeters = viewModel::setBacktrackMinAccuracyMeters,
-                                                onSetBacktrackDefaultReturnMode = viewModel::setBacktrackDefaultReturnMode,
-                                                onSetBacktrackAutoStop = viewModel::setBacktrackAutoStop,
-                                                onSetBacktrackWaypointHapticsEnabled = viewModel::setBacktrackWaypointHapticsEnabled,
-                                                onSetShowBacktrackCard = viewModel::setShowBacktrackCard,
-                                                onDeleteAllBacktrackPaths = viewModel::deleteAllBacktrackPaths,
-                                                onSelectMetalDetectorSensitivity = viewModel::setMetalDetectorSensitivity,
-                                                onSelectMetalDetectorDefaultMode = viewModel::setMetalDetectorDefaultMode,
-                                                onSelectMetalDetectorAudioStyle = viewModel::setMetalDetectorAudioStyle,
-                                                onSetMetalDetectorHapticsEnabled = viewModel::setMetalDetectorHapticsEnabled,
-                                                onSetMetalDetectorGraphWindowSeconds = viewModel::setMetalDetectorGraphWindowSeconds,
-                                                onClearMetalDetectorSensorBias = viewModel::clearMetalDetectorSensorBias,
-                                                onSelectVibrationDefaultMode = viewModel::setVibrationDefaultMode,
-                                                onSelectVibrationUnit = viewModel::setVibrationUnit,
-                                                onSetVibrationGraphWindowSeconds = viewModel::setVibrationGraphWindowSeconds,
-                                                onSetVibrationFftWindowSize = viewModel::setVibrationFftWindowSize,
-                                                onSetVibrationTriggerThresholdMps2 = viewModel::setVibrationTriggerThresholdMps2,
-                                                onSelectVibrationAlertMode = viewModel::setVibrationAlertMode,
-                                                onSetVibrationKeepScreenOn = viewModel::setVibrationKeepScreenOn,
-                                                onSetSkyMagnitudeLimit = viewModel::setSkyMagnitudeLimit,
-                                                onSelectSkyLabelDensity = viewModel::setSkyLabelDensity,
-                                                onSelectSkyNamesLanguage = viewModel::setSkyNamesLanguage,
-                                                onSetSkyShowConstellationLines = viewModel::setSkyShowConstellationLines,
-                                                onSetSkyShowConstellationLabels = viewModel::setSkyShowConstellationLabels,
-                                                onSetSkyShowStarLabels = viewModel::setSkyShowStarLabels,
-                                                onSetSkyShowPlanets = viewModel::setSkyShowPlanets,
-                                                onSetSkyShowSunMoon = viewModel::setSkyShowSunMoon,
-                                                onSetSkyShowDsos = viewModel::setSkyShowDsos,
-                                                onSetSkyShowMeteorShowers = viewModel::setSkyShowMeteorShowers,
-                                                onSetSkyShowHorizon = viewModel::setSkyShowHorizon,
-                                                onSetSkyShowEquator = viewModel::setSkyShowEquator,
-                                                onSetSkyShowEcliptic = viewModel::setSkyShowEcliptic,
-                                                onSetSkyShowRaDecGrid = viewModel::setSkyShowRaDecGrid,
-                                                onSetSkyShowAltAzGrid = viewModel::setSkyShowAltAzGrid,
-                                                onSetSkyShowMilkyWay = viewModel::setSkyShowMilkyWay,
-                                                onSetSkyNightVisionRed = viewModel::setSkyNightVisionRed,
-                                                onSetSkySensorModeDefault = viewModel::setSkySensorModeDefault,
-                                                onSelectSkySensorSmoothing = viewModel::setSkySensorSmoothing,
-                                                onSetSkyDefaultFovDeg = viewModel::setSkyDefaultFovDeg,
-                                                onSelectSkyTimelapseSpeed = viewModel::setSkyTimelapseSpeed,
-                                            )
-                                        }
-                                    }
-
-                                    if (showCalibrationFromSettings && isSettingsOnTop) {
-                                        CalibrationBottomSheet(
-                                            accuracy = latestObservedAccuracy,
-                                            isDarkTheme = isDarkTheme,
-                                            onDismiss = { showCalibrationFromSettings = false },
-                                        )
-                                    }
+                                        viewModel = viewModel,
+                                        settings = settings,
+                                        isDarkTheme = isDarkTheme,
+                                        selectedTab = selectedTab,
+                                        isQiblaEnabled = isQiblaEnabled,
+                                        isSunMoonEnabled = isSunMoonEnabled,
+                                        isVastuEnabled = isVastuEnabled,
+                                        markedPlotDirection = markedPlotDirection,
+                                        tripState = tripState,
+                                        declinationDegrees = declinationDegrees,
+                                        waypointsState = waypointsState,
+                                        selectedTargetId = selectedTargetId,
+                                        targetWaypoint = targetWaypoint,
+                                        lockedBearingDegrees = lockedBearingDegrees,
+                                        showCalibrationPrompt = showCalibrationPrompt,
+                                        calibratedConfirmationCount = calibratedConfirmationCount,
+                                        backtrackPathsState = backtrackPathsState,
+                                        backtrackRecordingSnapshot = backtrackRecordingSnapshot,
+                                        stoppedBacktrackSession = stoppedBacktrackSession,
+                                        backtrackGuideState = backtrackGuideState,
+                                        backtrackSaveFullPrompt = backtrackSaveFullPrompt,
+                                        isPlacesLocked = isPlacesLocked,
+                                        isShareLocked = isShareLocked,
+                                        isSettingsOnTop = isSettingsOnTop,
+                                        showCalibrationFromSettings = showCalibrationFromSettings,
+                                        latestObservedAccuracy = latestObservedAccuracy,
+                                        onCompassSensitiveSheetChanged = { isCompassSensitiveSheetOpen = it },
+                                        onSensorAccuracyObserved = { accuracy, nowMs ->
+                                            latestObservedAccuracy = accuracy
+                                            viewModel.onSensorAccuracyObserved(accuracy, nowMs)
+                                        },
+                                        onOpenCalibrationFromSettings = { showCalibrationFromSettings = true },
+                                        onDismissCalibrationFromSettings = { showCalibrationFromSettings = false },
+                                    )
                                 }
                             }
                         }
@@ -511,6 +281,8 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         runCatching {
             viewModel.onAppForegrounded(SystemClock.elapsedRealtime())
+        }.onFailure { err ->
+            AppErrorReporter.recordError("AppForeground", err)
         }
     }
 
@@ -526,6 +298,8 @@ class MainActivity : FragmentActivity() {
                 nowElapsedMs = SystemClock.elapsedRealtime(),
                 isChangingConfigurations = isChangingConfigurations,
             )
+        }.onFailure { err ->
+            AppErrorReporter.recordError("AppBackground", err)
         }
     }
 

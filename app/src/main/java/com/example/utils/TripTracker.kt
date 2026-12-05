@@ -1,84 +1,6 @@
 package com.example.utils
 
 import kotlin.math.abs
-import kotlin.math.pow
-
-/**
- * Pure location sample consumed by [TripTracker] (zero Android dependencies).
- */
-data class TripFix(
-    val latitude: Double,
-    val longitude: Double,
-    val accuracyMeters: Float?,
-    val speedMetersPerSecond: Float? = null,
-    val speedAccuracyMetersPerSecond: Float? = null,
-    val timestampMillis: Long,
-) {
-    val lat: Double get() = latitude
-    val lon: Double get() = longitude
-    val speedMps: Float? get() = speedMetersPerSecond
-    val speedAccuracyMps: Float? get() = speedAccuracyMetersPerSecond
-    val timeMillis: Long get() = timestampMillis
-
-    companion object {
-        operator fun invoke(
-            lat: Double,
-            lon: Double,
-            accuracyMeters: Float?,
-            speedMps: Float? = null,
-            speedAccuracyMps: Float? = null,
-            timeMillis: Long,
-        ): TripFix = TripFix(
-            latitude = lat,
-            longitude = lon,
-            accuracyMeters = accuracyMeters,
-            speedMetersPerSecond = speedMps,
-            speedAccuracyMetersPerSecond = speedAccuracyMps,
-            timestampMillis = timeMillis,
-        )
-    }
-}
-
-/**
- * In-memory snapshot of an active, paused, or reset trip session (never persisted to disk).
- */
-data class TripState(
-    val isRunning: Boolean = false,
-    val isPaused: Boolean = false,
-    val hasStarted: Boolean = false,
-    val currentSpeedMps: Float = 0f,
-    val smoothedSpeedMps: Float = 0f,
-    val maxSpeedMps: Float = 0f,
-    val distanceMeters: Double = 0.0,
-    val accumulatedElapsedMs: Long = 0L,
-    val activeSegmentStartMs: Long? = null,
-    val lastAcceptedFix: TripFix? = null,
-    val previousAcceptedFix: TripFix? = null,
-    val lastValidFixTimestampMs: Long? = null,
-    val firstAcceptedFixTimestampMs: Long? = null,
-    val lastValidSpeedMps: Float = 0f,
-    val lastValidSpeedTimestampMs: Long? = null,
-    val latestAccuracyMeters: Float? = null,
-    val lastRejectedAccuracyMeters: Float? = null,
-    val smoothedLatitude: Double? = null,
-    val smoothedLongitude: Double? = null,
-    val velocityLatDegPerSec: Double = 0.0,
-    val velocityLonDegPerSec: Double = 0.0,
-    val acceptedFixCount: Int = 0,
-    val isAccelerometerStationary: Boolean = false,
-) {
-    /**
-     * True once at least one fix meeting the Trip accuracy threshold has been accepted.
-     */
-    val hasReceivedGoodFix: Boolean
-        get() = firstAcceptedFixTimestampMs != null || lastAcceptedFix != null
-
-    val hasValidFix: Boolean
-        get() = hasReceivedGoodFix
-
-    val currentAccuracyMeters: Float?
-        get() = latestAccuracyMeters
-}
 
 /**
  * Pure, deterministic trip speed & distance tracker with zero Android dependencies:
@@ -148,7 +70,7 @@ class TripTracker(
             speedMetersPerSecond = speedMps,
             speedAccuracyMetersPerSecond = speedAccuracyMps,
             timestampMillis = timeMillis,
-        )
+        ),
     )
 
     fun onLocationUpdate(fix: TripFix): TripState = onFix(fix)
@@ -177,6 +99,7 @@ class TripTracker(
         const val SPEED_DECAY_PER_SECOND: Double = 0.55
         const val MAX_STALE_PRE_START_MS: Long = 10_000L
 
+        private const val MAX_STALE_WALL_FIX_MS = 15_000L
         private const val SHORT_INTERVAL_THRESHOLD_SECONDS = 5.0
         private const val ALPHA_BETA_POSITION_GAIN = 0.28
         private const val ALPHA_BETA_VELOCITY_GAIN = 0.05
@@ -271,7 +194,6 @@ class TripTracker(
         ): TripState {
             if (!state.isRunning) return state
 
-            // Validate coordinates
             if (
                 !fix.latitude.isFinite() ||
                 !fix.longitude.isFinite() ||
@@ -281,17 +203,14 @@ class TripTracker(
                 return state
             }
 
-            // Reject stale fixes relative to wall/system clock if nowMs is provided (> 15 s old)
-            if (nowMs != null && fix.timestampMillis > 0L && (nowMs - fix.timestampMillis) > 15_000L) {
+            if (nowMs != null && fix.timestampMillis > 0L && (nowMs - fix.timestampMillis) > MAX_STALE_WALL_FIX_MS) {
                 return state
             }
 
-            // Reject stale or out-of-order fixes relative to any previously processed fix
             val lastSeenTime = state.lastValidFixTimestampMs ?: state.lastAcceptedFix?.timestampMillis
             if (lastSeenTime != null && fix.timestampMillis <= lastSeenTime) {
                 return state
             }
-            // Reject cached fixes significantly older than trip start before first fix is accepted
             val segStart = state.activeSegmentStartMs
             if (
                 lastSeenTime == null &&
@@ -303,7 +222,6 @@ class TripTracker(
                 return state
             }
 
-            // Reject fixes with missing, non-positive, or worse-than-threshold accuracy
             val accuracy = fix.accuracyMeters
             val effectiveMaxAccuracy = maxAccuracyMeters.coerceAtLeast(MIN_CONFIGURABLE_ACCURACY_METERS)
             if (accuracy == null || !accuracy.isFinite() || accuracy <= 0f || accuracy > effectiveMaxAccuracy) {
@@ -327,7 +245,7 @@ class TripTracker(
 
             val previousAnchor = state.lastAcceptedFix
             if (previousAnchor == null) {
-                val initialSpeed = resolveInitialSpeed(
+                val initialSpeed = TripSpeedResolver.resolveInitialSpeed(
                     fix = fix,
                     isAccelerometerStationary = state.isAccelerometerStationary,
                 )
@@ -352,21 +270,14 @@ class TripTracker(
                 )
             }
 
-            // Ignore duplicate or out-of-order timestamps relative to the last accepted fix
             if (fix.timestampMillis <= previousAnchor.timestampMillis) {
-                return state.copy(
-                    latestAccuracyMeters = accuracy,
-                    lastRejectedAccuracyMeters = null,
-                )
+                return state.copy(latestAccuracyMeters = accuracy, lastRejectedAccuracyMeters = null)
             }
 
             val prevFixTime = state.lastValidFixTimestampMs ?: previousAnchor.timestampMillis
             val dtSeconds = (fix.timestampMillis - prevFixTime) / 1000.0
             if (dtSeconds <= 0.0) {
-                return state.copy(
-                    latestAccuracyMeters = accuracy,
-                    lastRejectedAccuracyMeters = null,
-                )
+                return state.copy(latestAccuracyMeters = accuracy, lastRejectedAccuracyMeters = null)
             }
 
             val rawDistFromAnchor = GeoUtils.distanceMeters(
@@ -376,10 +287,9 @@ class TripTracker(
                 lon2 = fix.longitude,
             )
 
-            val dopplerSpeed = extractValidDopplerSpeed(fix)
+            val dopplerSpeed = TripSpeedResolver.extractValidDopplerSpeed(fix)
             val isDopplerStationary = dopplerSpeed != null && dopplerSpeed < STATIONARY_SPEED_THRESHOLD_MPS
 
-            // Compute filtered coordinates to suppress 1 Hz GPS random noise while tracking real movement
             val prevSmoothedLat = state.smoothedLatitude ?: previousAnchor.latitude
             val prevSmoothedLon = state.smoothedLongitude ?: previousAnchor.longitude
 
@@ -416,8 +326,7 @@ class TripTracker(
                     ALPHA_BETA_VELOCITY_DAMPING
             }
 
-            // Refine initial anchor gently during first 2 stationary fixes so a single noisy first fix
-            // at the edge of a 5 m noise circle does not create a false initial step.
+            // Refine initial anchor gently during first 2 stationary fixes to prevent false startup step
             val effectiveAnchor = if (
                 state.distanceMeters == 0.0 &&
                 state.acceptedFixCount < 3 &&
@@ -434,7 +343,6 @@ class TripTracker(
                 previousAnchor
             }
 
-            // Compare candidate position against LAST ACCEPTED fix, never the previous raw fix
             val deltaMeters = GeoUtils.distanceMeters(
                 lat1 = effectiveAnchor.latitude,
                 lon1 = effectiveAnchor.longitude,
@@ -446,13 +354,8 @@ class TripTracker(
                 MIN_DISTANCE_STEP_METERS,
                 ACCURACY_STEP_MULTIPLIER * accuracy.toDouble(),
             )
-
             val impliedSpeedMps = if (gapSeconds > 0.0) deltaMeters / gapSeconds else Double.POSITIVE_INFINITY
-            val isPlausibleGapSpeed = if (gapSeconds > LONG_GAP_THRESHOLD_SECONDS) {
-                impliedSpeedMps < MAX_GAP_IMPLIED_SPEED_MPS
-            } else {
-                impliedSpeedMps < MAX_GAP_IMPLIED_SPEED_MPS
-            }
+            val isPlausibleGapSpeed = impliedSpeedMps < MAX_GAP_IMPLIED_SPEED_MPS
 
             val shouldAcceptSegment = deltaMeters > minStepMeters &&
                 gapSeconds > 0.0 &&
@@ -460,10 +363,7 @@ class TripTracker(
                 !(isDopplerStationary && state.isAccelerometerStationary && deltaMeters < maxOf(6.0, accuracy.toDouble()))
 
             val acceptedFixForState = if (shouldAcceptSegment) {
-                fix.copy(
-                    latitude = newSmoothedLat,
-                    longitude = newSmoothedLon,
-                )
+                fix.copy(latitude = newSmoothedLat, longitude = newSmoothedLon)
             } else {
                 effectiveAnchor
             }
@@ -474,7 +374,7 @@ class TripTracker(
                 null
             }
 
-            val speedUpdate = resolveUpdatedSpeed(
+            val speedUpdate = TripSpeedResolver.resolveUpdatedSpeed(
                 state = state,
                 fixTimestampMs = fix.timestampMillis,
                 dopplerSpeedMps = dopplerSpeed,
@@ -483,11 +383,7 @@ class TripTracker(
             )
 
             return state.copy(
-                distanceMeters = if (shouldAcceptSegment) {
-                    state.distanceMeters + deltaMeters
-                } else {
-                    state.distanceMeters
-                },
+                distanceMeters = if (shouldAcceptSegment) state.distanceMeters + deltaMeters else state.distanceMeters,
                 currentSpeedMps = speedUpdate.displaySpeedMps,
                 smoothedSpeedMps = speedUpdate.smoothedSpeedMps,
                 maxSpeedMps = maxOf(state.maxSpeedMps, speedUpdate.displaySpeedMps),
@@ -507,149 +403,16 @@ class TripTracker(
             )
         }
 
-        private data class SpeedResolution(
-            val displaySpeedMps: Float,
-            val smoothedSpeedMps: Float,
-            val lastValidSpeedMps: Float,
-            val lastValidSpeedTimestampMs: Long?,
-        )
-
-        private fun resolveInitialSpeed(
-            fix: TripFix,
-            isAccelerometerStationary: Boolean,
-        ): Float {
-            if (isAccelerometerStationary) return 0f
-            val doppler = extractValidDopplerSpeed(fix) ?: return 0f
-            return if (doppler < STATIONARY_SPEED_THRESHOLD_MPS) 0f else doppler
-        }
-
-        private fun extractValidDopplerSpeed(fix: TripFix): Float? {
-            val raw = fix.speedMetersPerSecond ?: return null
-            if (!raw.isFinite() || raw < 0f || raw >= MAX_GAP_IMPLIED_SPEED_MPS.toFloat()) {
-                return null
-            }
-            val speedAcc = fix.speedAccuracyMetersPerSecond
-            if (speedAcc != null && (!speedAcc.isFinite() || speedAcc < 0f || speedAcc > 25f)) {
-                return null
-            }
-            return raw
-        }
-
-        private fun resolveUpdatedSpeed(
-            state: TripState,
-            fixTimestampMs: Long,
-            dopplerSpeedMps: Float?,
-            derivedSpeedMps: Float?,
-            segmentAccepted: Boolean,
-        ): SpeedResolution {
-            // 1. Prefer GPS Doppler speed when hasSpeed() is true
-            if (dopplerSpeedMps != null) {
-                if (state.isAccelerometerStationary && dopplerSpeedMps < 1.0f) {
-                    return SpeedResolution(
-                        displaySpeedMps = 0f,
-                        smoothedSpeedMps = 0f,
-                        lastValidSpeedMps = 0f,
-                        lastValidSpeedTimestampMs = fixTimestampMs,
-                    )
-                }
-
-                if (dopplerSpeedMps >= STATIONARY_SPEED_THRESHOLD_MPS) {
-                    val newSmoothed = if (state.smoothedSpeedMps < STATIONARY_SPEED_THRESHOLD_MPS) {
-                        dopplerSpeedMps
-                    } else {
-                        state.smoothedSpeedMps + SPEED_SMOOTHING_ALPHA * (dopplerSpeedMps - state.smoothedSpeedMps)
-                    }
-                    val display = if (newSmoothed < STATIONARY_SPEED_THRESHOLD_MPS) 0f else newSmoothed
-                    return SpeedResolution(
-                        displaySpeedMps = display,
-                        smoothedSpeedMps = newSmoothed,
-                        lastValidSpeedMps = display,
-                        lastValidSpeedTimestampMs = fixTimestampMs,
-                    )
-                } else {
-                    // Doppler reported < 0.5 m/s: if a segment just advanced at walking speed, smooth with derived
-                    if (segmentAccepted && derivedSpeedMps != null && derivedSpeedMps >= 1.0f) {
-                        val newSmoothed = if (state.smoothedSpeedMps < STATIONARY_SPEED_THRESHOLD_MPS) {
-                            derivedSpeedMps
-                        } else {
-                            state.smoothedSpeedMps + SPEED_SMOOTHING_ALPHA * (derivedSpeedMps - state.smoothedSpeedMps)
-                        }
-                        val display = if (newSmoothed < STATIONARY_SPEED_THRESHOLD_MPS) 0f else newSmoothed
-                        return SpeedResolution(
-                            displaySpeedMps = display,
-                            smoothedSpeedMps = newSmoothed,
-                            lastValidSpeedMps = display,
-                            lastValidSpeedTimestampMs = fixTimestampMs,
-                        )
-                    }
-
-                    // Otherwise smooth toward 0 and clamp < 0.5 m/s to a steady 0.0 without flicker
-                    val newSmoothed = if (state.smoothedSpeedMps < STATIONARY_SPEED_THRESHOLD_MPS) {
-                        0f
-                    } else {
-                        state.smoothedSpeedMps + SPEED_SMOOTHING_ALPHA * (dopplerSpeedMps - state.smoothedSpeedMps)
-                    }
-                    val display = if (newSmoothed < STATIONARY_SPEED_THRESHOLD_MPS) 0f else newSmoothed
-                    return SpeedResolution(
-                        displaySpeedMps = display,
-                        smoothedSpeedMps = display,
-                        lastValidSpeedMps = display,
-                        lastValidSpeedTimestampMs = if (display > 0f) state.lastValidSpeedTimestampMs else null,
-                    )
-                }
-            }
-
-            // 2. Otherwise (no Doppler speed on this update), compute from the last two accepted fixes if a segment was accepted
-            if (segmentAccepted && derivedSpeedMps != null) {
-                if (derivedSpeedMps >= STATIONARY_SPEED_THRESHOLD_MPS && !state.isAccelerometerStationary) {
-                    val newSmoothed = if (state.smoothedSpeedMps < STATIONARY_SPEED_THRESHOLD_MPS) {
-                        derivedSpeedMps
-                    } else {
-                        state.smoothedSpeedMps + SPEED_SMOOTHING_ALPHA * (derivedSpeedMps - state.smoothedSpeedMps)
-                    }
-                    val display = if (newSmoothed < STATIONARY_SPEED_THRESHOLD_MPS) 0f else newSmoothed
-                    return SpeedResolution(
-                        displaySpeedMps = display,
-                        smoothedSpeedMps = newSmoothed,
-                        lastValidSpeedMps = display,
-                        lastValidSpeedTimestampMs = fixTimestampMs,
-                    )
-                }
-            }
-
-            // 3. No speed on this update: never drop to 0 because one update had no speed.
-            // Hold the last valid speed for up to 4 s, then decay.
-            val heldOrDecayed = computeHeldOrDecayedSpeed(
-                lastValidSpeedMps = state.lastValidSpeedMps,
-                lastValidSpeedTimestampMs = state.lastValidSpeedTimestampMs,
-                nowMs = fixTimestampMs,
-                isAccelerometerStationary = state.isAccelerometerStationary,
-            )
-            return SpeedResolution(
-                displaySpeedMps = heldOrDecayed,
-                smoothedSpeedMps = heldOrDecayed,
-                lastValidSpeedMps = state.lastValidSpeedMps,
-                lastValidSpeedTimestampMs = if (heldOrDecayed > 0f) state.lastValidSpeedTimestampMs else null,
-            )
-        }
-
         fun computeHeldOrDecayedSpeed(
             lastValidSpeedMps: Float,
             lastValidSpeedTimestampMs: Long?,
             nowMs: Long,
             isAccelerometerStationary: Boolean = false,
-        ): Float {
-            if (isAccelerometerStationary) return 0f
-            if (lastValidSpeedTimestampMs == null || lastValidSpeedMps < STATIONARY_SPEED_THRESHOLD_MPS) {
-                return 0f
-            }
-            val ageMs = (nowMs - lastValidSpeedTimestampMs).coerceAtLeast(0L)
-            if (ageMs <= SPEED_HOLD_DURATION_MS) {
-                return lastValidSpeedMps
-            }
-            val decaySeconds = (ageMs - SPEED_HOLD_DURATION_MS) / 1000.0
-            val decayed = (lastValidSpeedMps * SPEED_DECAY_PER_SECOND.pow(decaySeconds)).toFloat()
-            return if (decayed < STATIONARY_SPEED_THRESHOLD_MPS) 0f else decayed
-        }
+        ): Float = TripSpeedResolver.computeHeldOrDecayedSpeed(
+            lastValidSpeedMps = lastValidSpeedMps,
+            lastValidSpeedTimestampMs = lastValidSpeedTimestampMs,
+            nowMs = nowMs,
+            isAccelerometerStationary = isAccelerometerStationary,
+        )
     }
 }
