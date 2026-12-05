@@ -724,7 +724,7 @@ fun ArCompassScreen(
  * unbinds when the screen is not visible or disposed.
  */
 @Composable
-private fun CameraXPreviewSurface(
+internal fun CameraXPreviewSurface(
     onCameraBound: (Camera) -> Unit,
     onCameraUnavailable: (String?) -> Unit,
     modifier: Modifier = Modifier,

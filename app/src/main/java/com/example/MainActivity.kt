@@ -40,6 +40,7 @@ import com.example.ui.MetalDetectorScreen
 import com.example.ui.OnboardingScreen
 import com.example.ui.SettingsScreen
 import com.example.ui.VibrationMeterScreen
+import com.example.ui.sky.SkyMapScreen
 import com.example.ui.components.AppLockGateScreen
 import com.example.ui.components.CalibrationBottomSheet
 import com.example.ui.components.DeviceCredentialBridge
@@ -63,6 +64,7 @@ private const val ROUTE_COMPASS = "compass"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_METAL_DETECTOR = "metal_detector"
 private const val ROUTE_VIBRATION_METER = "vibration_meter"
+private const val ROUTE_SKY_MAP = "sky_map"
 
 class MainActivity : FragmentActivity() {
 
@@ -327,6 +329,13 @@ class MainActivity : FragmentActivity() {
                                                         }
                                                     }
                                                 },
+                                                onOpenSkyMap = {
+                                                    runCatching {
+                                                        if (navController.currentDestination?.route != ROUTE_SKY_MAP) {
+                                                            navController.navigate(ROUTE_SKY_MAP)
+                                                        }
+                                                    }
+                                                },
                                             )
                                         }
 
@@ -351,6 +360,20 @@ class MainActivity : FragmentActivity() {
                                                 onNavigateBack = { runCatching { navController.popBackStack() } },
                                                 onSelectUnit = viewModel::setVibrationUnit,
                                                 onSetKeepScreenOn = viewModel::setVibrationKeepScreenOn,
+                                            )
+                                        }
+
+                                        composable(ROUTE_SKY_MAP) {
+                                            SkyMapScreen(
+                                                viewModel = viewModel,
+                                                onNavigateBack = { runCatching { navController.popBackStack() } },
+                                                onOpenSettings = {
+                                                    runCatching {
+                                                        if (navController.currentDestination?.route != ROUTE_SETTINGS) {
+                                                            navController.navigate(ROUTE_SETTINGS)
+                                                        }
+                                                    }
+                                                },
                                             )
                                         }
 
@@ -416,6 +439,27 @@ class MainActivity : FragmentActivity() {
                                                 onSetVibrationTriggerThresholdMps2 = viewModel::setVibrationTriggerThresholdMps2,
                                                 onSelectVibrationAlertMode = viewModel::setVibrationAlertMode,
                                                 onSetVibrationKeepScreenOn = viewModel::setVibrationKeepScreenOn,
+                                                onSetSkyMagnitudeLimit = viewModel::setSkyMagnitudeLimit,
+                                                onSelectSkyLabelDensity = viewModel::setSkyLabelDensity,
+                                                onSelectSkyNamesLanguage = viewModel::setSkyNamesLanguage,
+                                                onSetSkyShowConstellationLines = viewModel::setSkyShowConstellationLines,
+                                                onSetSkyShowConstellationLabels = viewModel::setSkyShowConstellationLabels,
+                                                onSetSkyShowStarLabels = viewModel::setSkyShowStarLabels,
+                                                onSetSkyShowPlanets = viewModel::setSkyShowPlanets,
+                                                onSetSkyShowSunMoon = viewModel::setSkyShowSunMoon,
+                                                onSetSkyShowDsos = viewModel::setSkyShowDsos,
+                                                onSetSkyShowMeteorShowers = viewModel::setSkyShowMeteorShowers,
+                                                onSetSkyShowHorizon = viewModel::setSkyShowHorizon,
+                                                onSetSkyShowEquator = viewModel::setSkyShowEquator,
+                                                onSetSkyShowEcliptic = viewModel::setSkyShowEcliptic,
+                                                onSetSkyShowRaDecGrid = viewModel::setSkyShowRaDecGrid,
+                                                onSetSkyShowAltAzGrid = viewModel::setSkyShowAltAzGrid,
+                                                onSetSkyShowMilkyWay = viewModel::setSkyShowMilkyWay,
+                                                onSetSkyNightVisionRed = viewModel::setSkyNightVisionRed,
+                                                onSetSkySensorModeDefault = viewModel::setSkySensorModeDefault,
+                                                onSelectSkySensorSmoothing = viewModel::setSkySensorSmoothing,
+                                                onSetSkyDefaultFovDeg = viewModel::setSkyDefaultFovDeg,
+                                                onSelectSkyTimelapseSpeed = viewModel::setSkyTimelapseSpeed,
                                             )
                                         }
                                     }

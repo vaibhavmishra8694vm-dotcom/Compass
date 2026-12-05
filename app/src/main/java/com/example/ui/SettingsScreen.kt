@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
+import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PrivacyTip
@@ -91,6 +92,9 @@ import com.example.data.HeadingSmoothing
 import com.example.data.InterferenceSensitivity
 import com.example.data.NorthMode
 import com.example.data.ScreenshotProtection
+import com.example.data.SkyLabelDensity
+import com.example.data.SkyNamesLanguage
+import com.example.data.SkyTimelapseSpeed
 import com.example.data.SpeedUnit
 import com.example.data.ThemePreference
 import com.example.data.TimeFormat
@@ -199,6 +203,27 @@ fun SettingsScreen(
     onSetVibrationTriggerThresholdMps2: (Float) -> Unit = {},
     onSelectVibrationAlertMode: (VibrationAlertMode) -> Unit = {},
     onSetVibrationKeepScreenOn: (Boolean) -> Unit = {},
+    onSetSkyMagnitudeLimit: (Float) -> Unit = {},
+    onSelectSkyLabelDensity: (SkyLabelDensity) -> Unit = {},
+    onSelectSkyNamesLanguage: (SkyNamesLanguage) -> Unit = {},
+    onSetSkyShowConstellationLines: (Boolean) -> Unit = {},
+    onSetSkyShowConstellationLabels: (Boolean) -> Unit = {},
+    onSetSkyShowStarLabels: (Boolean) -> Unit = {},
+    onSetSkyShowPlanets: (Boolean) -> Unit = {},
+    onSetSkyShowSunMoon: (Boolean) -> Unit = {},
+    onSetSkyShowDsos: (Boolean) -> Unit = {},
+    onSetSkyShowMeteorShowers: (Boolean) -> Unit = {},
+    onSetSkyShowHorizon: (Boolean) -> Unit = {},
+    onSetSkyShowEquator: (Boolean) -> Unit = {},
+    onSetSkyShowEcliptic: (Boolean) -> Unit = {},
+    onSetSkyShowRaDecGrid: (Boolean) -> Unit = {},
+    onSetSkyShowAltAzGrid: (Boolean) -> Unit = {},
+    onSetSkyShowMilkyWay: (Boolean) -> Unit = {},
+    onSetSkyNightVisionRed: (Boolean) -> Unit = {},
+    onSetSkySensorModeDefault: (Boolean) -> Unit = {},
+    onSelectSkySensorSmoothing: (HeadingSmoothing) -> Unit = {},
+    onSetSkyDefaultFovDeg: (Float) -> Unit = {},
+    onSelectSkyTimelapseSpeed: (SkyTimelapseSpeed) -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -1283,7 +1308,277 @@ fun SettingsScreen(
                     }
                 }
 
-                // 9. About & Reset
+                // 9. Sky Map
+                item {
+                    SettingsSectionCard(
+                        title = stringResource(R.string.settings_section_sky),
+                        isDarkTheme = isDarkTheme,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    SettingIconBadge(icon = Icons.Outlined.NightsStay)
+                                    Text(
+                                        text = stringResource(R.string.settings_sky_mag_limit_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.settings_sky_mag_limit_value, settings.skyMagnitudeLimit),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = settings.skyMagnitudeLimit.coerceIn(3.0f, 6.5f),
+                                onValueChange = { raw ->
+                                    val snapped = (raw * 10f).roundToInt() / 10f
+                                    onSetSkyMagnitudeLimit(snapped)
+                                },
+                                valueRange = 3.0f..6.5f,
+                                modifier = Modifier.fillMaxWidth().testTag("setting_sky_mag_limit_slider"),
+                            )
+                        }
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.sky_names_language_label),
+                            icon = Icons.Outlined.Explore,
+                            options = listOf(
+                                SkyNamesLanguage.ENGLISH to stringResource(R.string.sky_lang_english),
+                                SkyNamesLanguage.INDIAN to stringResource(R.string.sky_lang_indian),
+                                SkyNamesLanguage.BOTH to stringResource(R.string.sky_lang_both),
+                            ),
+                            selected = settings.skyNamesLanguage,
+                            onSelect = { lang ->
+                                if (lang != settings.skyNamesLanguage) {
+                                    pulseIfEnabled()
+                                    onSelectSkyNamesLanguage(lang)
+                                }
+                            },
+                            testTagPrefix = "setting_sky_names_lang",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.sky_label_density_label),
+                            icon = Icons.Outlined.Tune,
+                            options = listOf(
+                                SkyLabelDensity.MINIMAL to "Minimal",
+                                SkyLabelDensity.NORMAL to "Normal",
+                                SkyLabelDensity.DETAILED to "Detailed",
+                            ),
+                            selected = settings.skyLabelDensity,
+                            onSelect = { density ->
+                                if (density != settings.skyLabelDensity) {
+                                    pulseIfEnabled()
+                                    onSelectSkyLabelDensity(density)
+                                }
+                            },
+                            testTagPrefix = "setting_sky_label_density",
+                        )
+
+                        SectionDivider()
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_sky_default_fov_title),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_sky_default_fov_value, settings.skyDefaultFovDeg.roundToInt()),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = settings.skyDefaultFovDeg.coerceIn(10f, 120f),
+                                onValueChange = { raw -> onSetSkyDefaultFovDeg((raw / 5f).roundToInt() * 5f) },
+                                valueRange = 10f..120f,
+                                modifier = Modifier.fillMaxWidth().testTag("setting_sky_fov_slider"),
+                            )
+                        }
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.settings_sky_sensor_mode_title),
+                            supporting = stringResource(R.string.settings_sky_sensor_mode_subtitle),
+                            icon = Icons.Outlined.Sensors,
+                            checked = settings.skySensorModeDefault,
+                            onCheckedChange = { enabled -> pulseIfEnabled(); onSetSkySensorModeDefault(enabled) },
+                            testTag = "setting_sky_sensor_mode_switch",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_sky_smoothing_title),
+                            icon = Icons.Outlined.Speed,
+                            options = listOf(
+                                HeadingSmoothing.LOW to stringResource(R.string.smoothing_low),
+                                HeadingSmoothing.MEDIUM to stringResource(R.string.smoothing_medium),
+                                HeadingSmoothing.HIGH to stringResource(R.string.smoothing_high),
+                            ),
+                            selected = settings.skySensorSmoothing,
+                            onSelect = { sm ->
+                                if (sm != settings.skySensorSmoothing) {
+                                    pulseIfEnabled()
+                                    onSelectSkySensorSmoothing(sm)
+                                }
+                            },
+                            testTagPrefix = "setting_sky_smoothing",
+                        )
+
+                        SectionDivider()
+
+                        SegmentedSettingItem(
+                            headline = stringResource(R.string.settings_sky_timelapse_speed_title),
+                            icon = Icons.Outlined.Schedule,
+                            options = SkyTimelapseSpeed.entries.map { it to it.label },
+                            selected = settings.skyTimelapseSpeed,
+                            onSelect = { spd ->
+                                if (spd != settings.skyTimelapseSpeed) {
+                                    pulseIfEnabled()
+                                    onSelectSkyTimelapseSpeed(spd)
+                                }
+                            },
+                            testTagPrefix = "setting_sky_timelapse_speed",
+                        )
+
+                        SectionDivider()
+
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_night_red),
+                            icon = Icons.Outlined.VisibilityOff,
+                            checked = settings.skyNightVisionRed,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyNightVisionRed(it) },
+                            testTag = "setting_sky_night_red_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_constellation_lines),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowConstellationLines,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowConstellationLines(it) },
+                            testTag = "setting_sky_con_lines_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_constellation_labels),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowConstellationLabels,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowConstellationLabels(it) },
+                            testTag = "setting_sky_con_labels_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_star_labels),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowStarLabels,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowStarLabels(it) },
+                            testTag = "setting_sky_star_labels_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_planets),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowPlanets,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowPlanets(it) },
+                            testTag = "setting_sky_planets_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_sun_moon),
+                            icon = Icons.Outlined.WbSunny,
+                            checked = settings.skyShowSunMoon,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowSunMoon(it) },
+                            testTag = "setting_sky_sun_moon_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_dsos),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowDsos,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowDsos(it) },
+                            testTag = "setting_sky_dsos_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_meteors),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowMeteorShowers,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowMeteorShowers(it) },
+                            testTag = "setting_sky_meteors_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_milky_way),
+                            icon = Icons.Outlined.NightsStay,
+                            checked = settings.skyShowMilkyWay,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowMilkyWay(it) },
+                            testTag = "setting_sky_milky_way_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_horizon),
+                            icon = Icons.Outlined.Explore,
+                            checked = settings.skyShowHorizon,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowHorizon(it) },
+                            testTag = "setting_sky_horizon_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_ecliptic),
+                            icon = Icons.Outlined.Explore,
+                            checked = settings.skyShowEcliptic,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowEcliptic(it) },
+                            testTag = "setting_sky_ecliptic_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_equator),
+                            icon = Icons.Outlined.Explore,
+                            checked = settings.skyShowEquator,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowEquator(it) },
+                            testTag = "setting_sky_equator_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_radec_grid),
+                            icon = Icons.Outlined.Tune,
+                            checked = settings.skyShowRaDecGrid,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowRaDecGrid(it) },
+                            testTag = "setting_sky_radec_grid_switch",
+                        )
+                        SwitchSettingItem(
+                            headline = stringResource(R.string.sky_layer_altaz_grid),
+                            icon = Icons.Outlined.Tune,
+                            checked = settings.skyShowAltAzGrid,
+                            onCheckedChange = { pulseIfEnabled(); onSetSkyShowAltAzGrid(it) },
+                            testTag = "setting_sky_altaz_grid_switch",
+                        )
+                    }
+                }
+
+                // 10. About & Reset
                 item {
                     SettingsSectionCard(
                         title = stringResource(R.string.settings_section_about),
@@ -1327,6 +1622,24 @@ fun SettingsScreen(
                             },
                             leadingContent = {
                                 SettingIconBadge(icon = Icons.Outlined.WifiOff)
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+
+                        SectionDivider()
+
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    text = stringResource(R.string.settings_about_sky_catalog_title),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            },
+                            supportingContent = {
+                                Text(text = stringResource(R.string.settings_about_sky_catalog_subtitle))
+                            },
+                            leadingContent = {
+                                SettingIconBadge(icon = Icons.Outlined.NightsStay)
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )

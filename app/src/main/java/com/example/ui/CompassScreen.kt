@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mosque
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddLocationAlt
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mosque
+import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Route
@@ -286,6 +288,7 @@ fun CompassScreen(
     onDeleteAllBacktrackPaths: () -> Unit = {},
     onOpenMetalDetector: () -> Unit = {},
     onOpenVibrationMeter: () -> Unit = {},
+    onOpenSkyMap: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -810,6 +813,19 @@ fun CompassScreen(
                     },
                     label = { Text(stringResource(R.string.tab_ar)) },
                     modifier = Modifier.testTag("nav_tab_ar"),
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { onOpenSkyMap() },
+                    colors = navItemColors,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.NightsStay,
+                            contentDescription = null,
+                        )
+                    },
+                    label = { Text(stringResource(R.string.tab_sky)) },
+                    modifier = Modifier.testTag("nav_tab_sky"),
                 )
             }
         },

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackRecorder
@@ -127,6 +128,25 @@ enum class VerticalMode {
     ALWAYS_VERTICAL,
 }
 
+enum class SkyLabelDensity {
+    MINIMAL,
+    NORMAL,
+    DETAILED,
+}
+
+enum class SkyNamesLanguage {
+    ENGLISH,
+    INDIAN,
+    BOTH,
+}
+
+enum class SkyTimelapseSpeed(val multiplier: Int, val label: String) {
+    X1(1, "1×"),
+    X60(60, "60×"),
+    X600(600, "600×"),
+    X3600(3600, "3600×"),
+}
+
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val dynamicColor: Boolean = false,
@@ -180,6 +200,28 @@ data class AppSettings(
     val vibrationTriggerThresholdMps2: Float = VibrationEngine.DEFAULT_USER_TRIGGER_THRESHOLD_MPS2,
     val vibrationAlertMode: VibrationAlertMode = VibrationAlertMode.VIBRATE,
     val vibrationKeepScreenOn: Boolean = true,
+    val skyMagnitudeLimit: Float = 5.0f,
+    val skyLabelDensity: SkyLabelDensity = SkyLabelDensity.NORMAL,
+    val skyNamesLanguage: SkyNamesLanguage = SkyNamesLanguage.ENGLISH,
+    val skyShowConstellationLines: Boolean = true,
+    val skyShowConstellationLabels: Boolean = true,
+    val skyShowStarLabels: Boolean = true,
+    val skyShowPlanets: Boolean = true,
+    val skyShowSunMoon: Boolean = true,
+    val skyShowDsos: Boolean = true,
+    val skyShowMeteorShowers: Boolean = true,
+    val skyShowHorizon: Boolean = true,
+    val skyShowEquator: Boolean = false,
+    val skyShowEcliptic: Boolean = true,
+    val skyShowRaDecGrid: Boolean = false,
+    val skyShowAltAzGrid: Boolean = false,
+    val skyShowMilkyWay: Boolean = true,
+    val skyNightVisionRed: Boolean = false,
+    val skySensorModeDefault: Boolean = true,
+    val skySensorSmoothing: HeadingSmoothing = HeadingSmoothing.MEDIUM,
+    val skyDefaultFovDeg: Float = 65f,
+    val skyTimelapseSpeed: SkyTimelapseSpeed = SkyTimelapseSpeed.X60,
+    val skyFavorites: Set<String> = emptySet(),
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -253,6 +295,28 @@ interface SettingsRepository {
     suspend fun setVibrationTriggerThresholdMps2(thresholdMps2: Float) {}
     suspend fun setVibrationAlertMode(alertMode: VibrationAlertMode) {}
     suspend fun setVibrationKeepScreenOn(enabled: Boolean) {}
+    suspend fun setSkyMagnitudeLimit(mag: Float) {}
+    suspend fun setSkyLabelDensity(density: SkyLabelDensity) {}
+    suspend fun setSkyNamesLanguage(language: SkyNamesLanguage) {}
+    suspend fun setSkyShowConstellationLines(enabled: Boolean) {}
+    suspend fun setSkyShowConstellationLabels(enabled: Boolean) {}
+    suspend fun setSkyShowStarLabels(enabled: Boolean) {}
+    suspend fun setSkyShowPlanets(enabled: Boolean) {}
+    suspend fun setSkyShowSunMoon(enabled: Boolean) {}
+    suspend fun setSkyShowDsos(enabled: Boolean) {}
+    suspend fun setSkyShowMeteorShowers(enabled: Boolean) {}
+    suspend fun setSkyShowHorizon(enabled: Boolean) {}
+    suspend fun setSkyShowEquator(enabled: Boolean) {}
+    suspend fun setSkyShowEcliptic(enabled: Boolean) {}
+    suspend fun setSkyShowRaDecGrid(enabled: Boolean) {}
+    suspend fun setSkyShowAltAzGrid(enabled: Boolean) {}
+    suspend fun setSkyShowMilkyWay(enabled: Boolean) {}
+    suspend fun setSkyNightVisionRed(enabled: Boolean) {}
+    suspend fun setSkySensorModeDefault(enabled: Boolean) {}
+    suspend fun setSkySensorSmoothing(smoothing: HeadingSmoothing) {}
+    suspend fun setSkyDefaultFovDeg(fovDeg: Float) {}
+    suspend fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) {}
+    suspend fun toggleSkyFavorite(targetId: String) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()
@@ -425,6 +489,28 @@ class DataStoreSettingsRepository private constructor(
                 defaults.vibrationAlertMode,
             ),
             vibrationKeepScreenOn = prefs[KEY_VIBRATION_KEEP_SCREEN_ON] ?: defaults.vibrationKeepScreenOn,
+            skyMagnitudeLimit = (prefs[KEY_SKY_MAG_LIMIT] ?: defaults.skyMagnitudeLimit).coerceIn(3.0f, 6.5f),
+            skyLabelDensity = parseEnum(prefs[KEY_SKY_LABEL_DENSITY], defaults.skyLabelDensity),
+            skyNamesLanguage = parseEnum(prefs[KEY_SKY_NAMES_LANGUAGE], defaults.skyNamesLanguage),
+            skyShowConstellationLines = prefs[KEY_SKY_SHOW_CON_LINES] ?: defaults.skyShowConstellationLines,
+            skyShowConstellationLabels = prefs[KEY_SKY_SHOW_CON_LABELS] ?: defaults.skyShowConstellationLabels,
+            skyShowStarLabels = prefs[KEY_SKY_SHOW_STAR_LABELS] ?: defaults.skyShowStarLabels,
+            skyShowPlanets = prefs[KEY_SKY_SHOW_PLANETS] ?: defaults.skyShowPlanets,
+            skyShowSunMoon = prefs[KEY_SKY_SHOW_SUN_MOON] ?: defaults.skyShowSunMoon,
+            skyShowDsos = prefs[KEY_SKY_SHOW_DSOS] ?: defaults.skyShowDsos,
+            skyShowMeteorShowers = prefs[KEY_SKY_SHOW_METEORS] ?: defaults.skyShowMeteorShowers,
+            skyShowHorizon = prefs[KEY_SKY_SHOW_HORIZON] ?: defaults.skyShowHorizon,
+            skyShowEquator = prefs[KEY_SKY_SHOW_EQUATOR] ?: defaults.skyShowEquator,
+            skyShowEcliptic = prefs[KEY_SKY_SHOW_ECLIPTIC] ?: defaults.skyShowEcliptic,
+            skyShowRaDecGrid = prefs[KEY_SKY_SHOW_RADEC_GRID] ?: defaults.skyShowRaDecGrid,
+            skyShowAltAzGrid = prefs[KEY_SKY_SHOW_ALTAZ_GRID] ?: defaults.skyShowAltAzGrid,
+            skyShowMilkyWay = prefs[KEY_SKY_SHOW_MILKY_WAY] ?: defaults.skyShowMilkyWay,
+            skyNightVisionRed = prefs[KEY_SKY_NIGHT_RED] ?: defaults.skyNightVisionRed,
+            skySensorModeDefault = prefs[KEY_SKY_SENSOR_MODE] ?: defaults.skySensorModeDefault,
+            skySensorSmoothing = parseEnum(prefs[KEY_SKY_SENSOR_SMOOTHING], defaults.skySensorSmoothing),
+            skyDefaultFovDeg = (prefs[KEY_SKY_DEFAULT_FOV] ?: defaults.skyDefaultFovDeg).coerceIn(10f, 120f),
+            skyTimelapseSpeed = parseEnum(prefs[KEY_SKY_TIMELAPSE_SPEED], defaults.skyTimelapseSpeed),
+            skyFavorites = prefs[KEY_SKY_FAVORITES] ?: defaults.skyFavorites,
         )
     }
 
@@ -711,6 +797,103 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[KEY_VIBRATION_KEEP_SCREEN_ON] = enabled }
     }
 
+    override suspend fun setSkyMagnitudeLimit(mag: Float) {
+        if (!mag.isFinite()) return
+        dataStore.edit { it[KEY_SKY_MAG_LIMIT] = mag.coerceIn(3.0f, 6.5f) }
+    }
+
+    override suspend fun setSkyLabelDensity(density: SkyLabelDensity) {
+        dataStore.edit { it[KEY_SKY_LABEL_DENSITY] = density.name }
+    }
+
+    override suspend fun setSkyNamesLanguage(language: SkyNamesLanguage) {
+        dataStore.edit { it[KEY_SKY_NAMES_LANGUAGE] = language.name }
+    }
+
+    override suspend fun setSkyShowConstellationLines(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_CON_LINES] = enabled }
+    }
+
+    override suspend fun setSkyShowConstellationLabels(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_CON_LABELS] = enabled }
+    }
+
+    override suspend fun setSkyShowStarLabels(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_STAR_LABELS] = enabled }
+    }
+
+    override suspend fun setSkyShowPlanets(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_PLANETS] = enabled }
+    }
+
+    override suspend fun setSkyShowSunMoon(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_SUN_MOON] = enabled }
+    }
+
+    override suspend fun setSkyShowDsos(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_DSOS] = enabled }
+    }
+
+    override suspend fun setSkyShowMeteorShowers(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_METEORS] = enabled }
+    }
+
+    override suspend fun setSkyShowHorizon(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_HORIZON] = enabled }
+    }
+
+    override suspend fun setSkyShowEquator(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_EQUATOR] = enabled }
+    }
+
+    override suspend fun setSkyShowEcliptic(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_ECLIPTIC] = enabled }
+    }
+
+    override suspend fun setSkyShowRaDecGrid(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_RADEC_GRID] = enabled }
+    }
+
+    override suspend fun setSkyShowAltAzGrid(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_ALTAZ_GRID] = enabled }
+    }
+
+    override suspend fun setSkyShowMilkyWay(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SHOW_MILKY_WAY] = enabled }
+    }
+
+    override suspend fun setSkyNightVisionRed(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_NIGHT_RED] = enabled }
+    }
+
+    override suspend fun setSkySensorModeDefault(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKY_SENSOR_MODE] = enabled }
+    }
+
+    override suspend fun setSkySensorSmoothing(smoothing: HeadingSmoothing) {
+        dataStore.edit { it[KEY_SKY_SENSOR_SMOOTHING] = smoothing.name }
+    }
+
+    override suspend fun setSkyDefaultFovDeg(fovDeg: Float) {
+        if (!fovDeg.isFinite()) return
+        dataStore.edit { it[KEY_SKY_DEFAULT_FOV] = fovDeg.coerceIn(10f, 120f) }
+    }
+
+    override suspend fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) {
+        dataStore.edit { it[KEY_SKY_TIMELAPSE_SPEED] = speed.name }
+    }
+
+    override suspend fun toggleSkyFavorite(targetId: String) {
+        if (targetId.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_SKY_FAVORITES]?.toMutableSet() ?: mutableSetOf()
+            if (!current.add(targetId)) {
+                current.remove(targetId)
+            }
+            prefs[KEY_SKY_FAVORITES] = current
+        }
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         dataStore.edit { prefs ->
             prefs[KEY_LAST_HEADING_DEGREES] = headingDegrees
@@ -783,6 +966,28 @@ class DataStoreSettingsRepository private constructor(
             prefs.remove(KEY_VIBRATION_TRIGGER_THRESHOLD_MPS2)
             prefs.remove(KEY_VIBRATION_ALERT_MODE)
             prefs.remove(KEY_VIBRATION_KEEP_SCREEN_ON)
+            prefs.remove(KEY_SKY_MAG_LIMIT)
+            prefs.remove(KEY_SKY_LABEL_DENSITY)
+            prefs.remove(KEY_SKY_NAMES_LANGUAGE)
+            prefs.remove(KEY_SKY_SHOW_CON_LINES)
+            prefs.remove(KEY_SKY_SHOW_CON_LABELS)
+            prefs.remove(KEY_SKY_SHOW_STAR_LABELS)
+            prefs.remove(KEY_SKY_SHOW_PLANETS)
+            prefs.remove(KEY_SKY_SHOW_SUN_MOON)
+            prefs.remove(KEY_SKY_SHOW_DSOS)
+            prefs.remove(KEY_SKY_SHOW_METEORS)
+            prefs.remove(KEY_SKY_SHOW_HORIZON)
+            prefs.remove(KEY_SKY_SHOW_EQUATOR)
+            prefs.remove(KEY_SKY_SHOW_ECLIPTIC)
+            prefs.remove(KEY_SKY_SHOW_RADEC_GRID)
+            prefs.remove(KEY_SKY_SHOW_ALTAZ_GRID)
+            prefs.remove(KEY_SKY_SHOW_MILKY_WAY)
+            prefs.remove(KEY_SKY_NIGHT_RED)
+            prefs.remove(KEY_SKY_SENSOR_MODE)
+            prefs.remove(KEY_SKY_SENSOR_SMOOTHING)
+            prefs.remove(KEY_SKY_DEFAULT_FOV)
+            prefs.remove(KEY_SKY_TIMELAPSE_SPEED)
+            prefs.remove(KEY_SKY_FAVORITES)
         }
     }
 
@@ -855,6 +1060,28 @@ class DataStoreSettingsRepository private constructor(
         private val KEY_VIBRATION_TRIGGER_THRESHOLD_MPS2 = floatPreferencesKey("vibration_trigger_threshold_mps2")
         private val KEY_VIBRATION_ALERT_MODE = stringPreferencesKey("vibration_alert_mode")
         private val KEY_VIBRATION_KEEP_SCREEN_ON = booleanPreferencesKey("vibration_keep_screen_on")
+        private val KEY_SKY_MAG_LIMIT = floatPreferencesKey("sky_mag_limit")
+        private val KEY_SKY_LABEL_DENSITY = stringPreferencesKey("sky_label_density")
+        private val KEY_SKY_NAMES_LANGUAGE = stringPreferencesKey("sky_names_language")
+        private val KEY_SKY_SHOW_CON_LINES = booleanPreferencesKey("sky_show_con_lines")
+        private val KEY_SKY_SHOW_CON_LABELS = booleanPreferencesKey("sky_show_con_labels")
+        private val KEY_SKY_SHOW_STAR_LABELS = booleanPreferencesKey("sky_show_star_labels")
+        private val KEY_SKY_SHOW_PLANETS = booleanPreferencesKey("sky_show_planets")
+        private val KEY_SKY_SHOW_SUN_MOON = booleanPreferencesKey("sky_show_sun_moon")
+        private val KEY_SKY_SHOW_DSOS = booleanPreferencesKey("sky_show_dsos")
+        private val KEY_SKY_SHOW_METEORS = booleanPreferencesKey("sky_show_meteors")
+        private val KEY_SKY_SHOW_HORIZON = booleanPreferencesKey("sky_show_horizon")
+        private val KEY_SKY_SHOW_EQUATOR = booleanPreferencesKey("sky_show_equator")
+        private val KEY_SKY_SHOW_ECLIPTIC = booleanPreferencesKey("sky_show_ecliptic")
+        private val KEY_SKY_SHOW_RADEC_GRID = booleanPreferencesKey("sky_show_radec_grid")
+        private val KEY_SKY_SHOW_ALTAZ_GRID = booleanPreferencesKey("sky_show_altaz_grid")
+        private val KEY_SKY_SHOW_MILKY_WAY = booleanPreferencesKey("sky_show_milky_way")
+        private val KEY_SKY_NIGHT_RED = booleanPreferencesKey("sky_night_red")
+        private val KEY_SKY_SENSOR_MODE = booleanPreferencesKey("sky_sensor_mode")
+        private val KEY_SKY_SENSOR_SMOOTHING = stringPreferencesKey("sky_sensor_smoothing")
+        private val KEY_SKY_DEFAULT_FOV = floatPreferencesKey("sky_default_fov")
+        private val KEY_SKY_TIMELAPSE_SPEED = stringPreferencesKey("sky_timelapse_speed")
+        private val KEY_SKY_FAVORITES = stringSetPreferencesKey("sky_favorites")
         private val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
         private val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")

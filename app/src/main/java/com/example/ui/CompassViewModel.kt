@@ -27,6 +27,9 @@ import com.example.data.NorthMode
 import com.example.data.SaveBacktrackPathResult
 import com.example.data.ScreenshotProtection
 import com.example.data.SettingsRepository
+import com.example.data.SkyLabelDensity
+import com.example.data.SkyNamesLanguage
+import com.example.data.SkyTimelapseSpeed
 import com.example.data.SpeedUnit
 import com.example.data.ThemePreference
 import com.example.data.TimeFormat
@@ -477,6 +480,94 @@ class CompassViewModel(
 
     fun setVibrationKeepScreenOn(enabled: Boolean) {
         viewModelScope.launch { runCatching { settingsRepository.setVibrationKeepScreenOn(enabled) } }
+    }
+
+    fun setSkyMagnitudeLimit(mag: Float) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyMagnitudeLimit(mag) } }
+    }
+
+    fun setSkyLabelDensity(density: SkyLabelDensity) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyLabelDensity(density) } }
+    }
+
+    fun setSkyNamesLanguage(language: SkyNamesLanguage) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyNamesLanguage(language) } }
+    }
+
+    fun setSkyShowConstellationLines(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowConstellationLines(enabled) } }
+    }
+
+    fun setSkyShowConstellationLabels(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowConstellationLabels(enabled) } }
+    }
+
+    fun setSkyShowStarLabels(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowStarLabels(enabled) } }
+    }
+
+    fun setSkyShowPlanets(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowPlanets(enabled) } }
+    }
+
+    fun setSkyShowSunMoon(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowSunMoon(enabled) } }
+    }
+
+    fun setSkyShowDsos(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowDsos(enabled) } }
+    }
+
+    fun setSkyShowMeteorShowers(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowMeteorShowers(enabled) } }
+    }
+
+    fun setSkyShowHorizon(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowHorizon(enabled) } }
+    }
+
+    fun setSkyShowEquator(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowEquator(enabled) } }
+    }
+
+    fun setSkyShowEcliptic(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowEcliptic(enabled) } }
+    }
+
+    fun setSkyShowRaDecGrid(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowRaDecGrid(enabled) } }
+    }
+
+    fun setSkyShowAltAzGrid(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowAltAzGrid(enabled) } }
+    }
+
+    fun setSkyShowMilkyWay(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyShowMilkyWay(enabled) } }
+    }
+
+    fun setSkyNightVisionRed(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyNightVisionRed(enabled) } }
+    }
+
+    fun setSkySensorModeDefault(enabled: Boolean) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkySensorModeDefault(enabled) } }
+    }
+
+    fun setSkySensorSmoothing(smoothing: HeadingSmoothing) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkySensorSmoothing(smoothing) } }
+    }
+
+    fun setSkyDefaultFovDeg(fovDeg: Float) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyDefaultFovDeg(fovDeg) } }
+    }
+
+    fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) {
+        viewModelScope.launch { runCatching { settingsRepository.setSkyTimelapseSpeed(speed) } }
+    }
+
+    fun toggleSkyFavorite(targetId: String) {
+        viewModelScope.launch { runCatching { settingsRepository.toggleSkyFavorite(targetId) } }
     }
 
     fun resetSettingsToDefaults() {

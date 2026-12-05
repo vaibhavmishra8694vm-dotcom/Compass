@@ -16,6 +16,9 @@ import com.example.data.LastKnownHeading
 import com.example.data.NorthMode
 import com.example.data.ScreenshotProtection
 import com.example.data.SettingsRepository
+import com.example.data.SkyLabelDensity
+import com.example.data.SkyNamesLanguage
+import com.example.data.SkyTimelapseSpeed
 import com.example.data.SpeedUnit
 import com.example.data.ThemePreference
 import com.example.data.TimeFormat
@@ -291,6 +294,96 @@ private class FakeSettingsRepository : SettingsRepository {
         _settings.value = _settings.value.copy(vibrationKeepScreenOn = enabled)
     }
 
+    override suspend fun setSkyMagnitudeLimit(mag: Float) {
+        _settings.value = _settings.value.copy(skyMagnitudeLimit = mag.coerceIn(3.0f, 6.5f))
+    }
+
+    override suspend fun setSkyLabelDensity(density: SkyLabelDensity) {
+        _settings.value = _settings.value.copy(skyLabelDensity = density)
+    }
+
+    override suspend fun setSkyNamesLanguage(language: SkyNamesLanguage) {
+        _settings.value = _settings.value.copy(skyNamesLanguage = language)
+    }
+
+    override suspend fun setSkyShowConstellationLines(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowConstellationLines = enabled)
+    }
+
+    override suspend fun setSkyShowConstellationLabels(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowConstellationLabels = enabled)
+    }
+
+    override suspend fun setSkyShowStarLabels(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowStarLabels = enabled)
+    }
+
+    override suspend fun setSkyShowPlanets(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowPlanets = enabled)
+    }
+
+    override suspend fun setSkyShowSunMoon(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowSunMoon = enabled)
+    }
+
+    override suspend fun setSkyShowDsos(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowDsos = enabled)
+    }
+
+    override suspend fun setSkyShowMeteorShowers(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowMeteorShowers = enabled)
+    }
+
+    override suspend fun setSkyShowHorizon(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowHorizon = enabled)
+    }
+
+    override suspend fun setSkyShowEquator(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowEquator = enabled)
+    }
+
+    override suspend fun setSkyShowEcliptic(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowEcliptic = enabled)
+    }
+
+    override suspend fun setSkyShowRaDecGrid(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowRaDecGrid = enabled)
+    }
+
+    override suspend fun setSkyShowAltAzGrid(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowAltAzGrid = enabled)
+    }
+
+    override suspend fun setSkyShowMilkyWay(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyShowMilkyWay = enabled)
+    }
+
+    override suspend fun setSkyNightVisionRed(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skyNightVisionRed = enabled)
+    }
+
+    override suspend fun setSkySensorModeDefault(enabled: Boolean) {
+        _settings.value = _settings.value.copy(skySensorModeDefault = enabled)
+    }
+
+    override suspend fun setSkySensorSmoothing(smoothing: HeadingSmoothing) {
+        _settings.value = _settings.value.copy(skySensorSmoothing = smoothing)
+    }
+
+    override suspend fun setSkyDefaultFovDeg(fovDeg: Float) {
+        _settings.value = _settings.value.copy(skyDefaultFovDeg = fovDeg.coerceIn(10f, 120f))
+    }
+
+    override suspend fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) {
+        _settings.value = _settings.value.copy(skyTimelapseSpeed = speed)
+    }
+
+    override suspend fun toggleSkyFavorite(targetId: String) {
+        val cur = _settings.value.skyFavorites.toMutableSet()
+        if (!cur.add(targetId)) cur.remove(targetId)
+        _settings.value = _settings.value.copy(skyFavorites = cur)
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         headingSaveCount.add(headingDegrees to timestampMillis)
         _lastHeading.value = LastKnownHeading(headingDegrees, timestampMillis)
@@ -383,6 +476,28 @@ class SettingsRepositoryTest {
         assertEquals(VibrationEngine.DEFAULT_USER_TRIGGER_THRESHOLD_MPS2, defaults.vibrationTriggerThresholdMps2, 0.001f)
         assertEquals(VibrationAlertMode.VIBRATE, defaults.vibrationAlertMode)
         assertTrue(defaults.vibrationKeepScreenOn)
+        assertEquals(5.0f, defaults.skyMagnitudeLimit, 0.001f)
+        assertEquals(SkyLabelDensity.NORMAL, defaults.skyLabelDensity)
+        assertEquals(SkyNamesLanguage.ENGLISH, defaults.skyNamesLanguage)
+        assertTrue(defaults.skyShowConstellationLines)
+        assertTrue(defaults.skyShowConstellationLabels)
+        assertTrue(defaults.skyShowStarLabels)
+        assertTrue(defaults.skyShowPlanets)
+        assertTrue(defaults.skyShowSunMoon)
+        assertTrue(defaults.skyShowDsos)
+        assertTrue(defaults.skyShowMeteorShowers)
+        assertTrue(defaults.skyShowHorizon)
+        assertFalse(defaults.skyShowEquator)
+        assertTrue(defaults.skyShowEcliptic)
+        assertFalse(defaults.skyShowRaDecGrid)
+        assertFalse(defaults.skyShowAltAzGrid)
+        assertTrue(defaults.skyShowMilkyWay)
+        assertFalse(defaults.skyNightVisionRed)
+        assertTrue(defaults.skySensorModeDefault)
+        assertEquals(HeadingSmoothing.MEDIUM, defaults.skySensorSmoothing)
+        assertEquals(65f, defaults.skyDefaultFovDeg, 0.001f)
+        assertEquals(SkyTimelapseSpeed.X60, defaults.skyTimelapseSpeed)
+        assertTrue(defaults.skyFavorites.isEmpty())
     }
 
     @Test
@@ -440,6 +555,28 @@ class SettingsRepositoryTest {
         repo.setVibrationTriggerThresholdMps2(1.25f)
         repo.setVibrationAlertMode(VibrationAlertMode.SOUND)
         repo.setVibrationKeepScreenOn(false)
+        repo.setSkyMagnitudeLimit(6.2f)
+        repo.setSkyLabelDensity(SkyLabelDensity.DETAILED)
+        repo.setSkyNamesLanguage(SkyNamesLanguage.BOTH)
+        repo.setSkyShowConstellationLines(false)
+        repo.setSkyShowConstellationLabels(false)
+        repo.setSkyShowStarLabels(false)
+        repo.setSkyShowPlanets(false)
+        repo.setSkyShowSunMoon(false)
+        repo.setSkyShowDsos(false)
+        repo.setSkyShowMeteorShowers(false)
+        repo.setSkyShowHorizon(false)
+        repo.setSkyShowEquator(true)
+        repo.setSkyShowEcliptic(false)
+        repo.setSkyShowRaDecGrid(true)
+        repo.setSkyShowAltAzGrid(true)
+        repo.setSkyShowMilkyWay(false)
+        repo.setSkyNightVisionRed(true)
+        repo.setSkySensorModeDefault(false)
+        repo.setSkySensorSmoothing(HeadingSmoothing.LOW)
+        repo.setSkyDefaultFovDeg(90f)
+        repo.setSkyTimelapseSpeed(SkyTimelapseSpeed.X3600)
+        repo.toggleSkyFavorite("dso_M31")
 
         val modified = repo.settingsFlow.first()
         assertEquals(ThemePreference.LIGHT, modified.theme)
@@ -495,6 +632,28 @@ class SettingsRepositoryTest {
         assertEquals(1.25f, modified.vibrationTriggerThresholdMps2, 0.001f)
         assertEquals(VibrationAlertMode.SOUND, modified.vibrationAlertMode)
         assertFalse(modified.vibrationKeepScreenOn)
+        assertEquals(6.2f, modified.skyMagnitudeLimit, 0.001f)
+        assertEquals(SkyLabelDensity.DETAILED, modified.skyLabelDensity)
+        assertEquals(SkyNamesLanguage.BOTH, modified.skyNamesLanguage)
+        assertFalse(modified.skyShowConstellationLines)
+        assertFalse(modified.skyShowConstellationLabels)
+        assertFalse(modified.skyShowStarLabels)
+        assertFalse(modified.skyShowPlanets)
+        assertFalse(modified.skyShowSunMoon)
+        assertFalse(modified.skyShowDsos)
+        assertFalse(modified.skyShowMeteorShowers)
+        assertFalse(modified.skyShowHorizon)
+        assertTrue(modified.skyShowEquator)
+        assertFalse(modified.skyShowEcliptic)
+        assertTrue(modified.skyShowRaDecGrid)
+        assertTrue(modified.skyShowAltAzGrid)
+        assertFalse(modified.skyShowMilkyWay)
+        assertTrue(modified.skyNightVisionRed)
+        assertFalse(modified.skySensorModeDefault)
+        assertEquals(HeadingSmoothing.LOW, modified.skySensorSmoothing)
+        assertEquals(90f, modified.skyDefaultFovDeg, 0.001f)
+        assertEquals(SkyTimelapseSpeed.X3600, modified.skyTimelapseSpeed)
+        assertEquals(setOf("dso_M31"), modified.skyFavorites)
 
         repo.resetToDefaults()
         assertEquals(AppSettings(), repo.settingsFlow.first())
@@ -614,5 +773,27 @@ class SettingsRepositoryTest {
         viewModel.deleteWaypoint(added.id)
         advanceUntilIdle()
         assertEquals(null, viewModel.selectedTargetId.value)
+    }
+
+    @Test
+    fun `sky viewModel toggles favorites and clamps magnitude and fov`() = runTest(testDispatcher) {
+        val repo = FakeSettingsRepository()
+        val viewModel = CompassViewModel(settingsRepository = repo)
+
+        viewModel.setSkyMagnitudeLimit(9.0f)
+        viewModel.setSkyDefaultFovDeg(5f)
+        viewModel.toggleSkyFavorite("star_1")
+        viewModel.toggleSkyFavorite("planet_jupiter")
+        advanceUntilIdle()
+
+        var settings = repo.settingsFlow.first()
+        assertEquals(6.5f, settings.skyMagnitudeLimit, 0.001f)
+        assertEquals(10f, settings.skyDefaultFovDeg, 0.001f)
+        assertEquals(setOf("star_1", "planet_jupiter"), settings.skyFavorites)
+
+        viewModel.toggleSkyFavorite("star_1")
+        advanceUntilIdle()
+        settings = repo.settingsFlow.first()
+        assertEquals(setOf("planet_jupiter"), settings.skyFavorites)
     }
 }

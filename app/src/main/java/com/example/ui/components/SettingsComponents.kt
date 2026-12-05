@@ -163,7 +163,7 @@ internal fun ClickableSettingItem(
 @Composable
 internal fun SwitchSettingItem(
     headline: String,
-    supporting: String,
+    supporting: String = "",
     icon: ImageVector,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -173,8 +173,10 @@ internal fun SwitchSettingItem(
         headlineContent = {
             Text(text = headline, fontWeight = FontWeight.Medium)
         },
-        supportingContent = {
-            Text(text = supporting)
+        supportingContent = if (supporting.isNotBlank()) {
+            { Text(text = supporting) }
+        } else {
+            null
         },
         leadingContent = {
             SettingIconBadge(icon = icon, highlighted = checked)
