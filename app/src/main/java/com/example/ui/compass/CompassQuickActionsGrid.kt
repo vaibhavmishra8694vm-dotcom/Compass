@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -70,6 +72,8 @@ internal fun QuickActionsGrid(
     onOpenMetalDetector: () -> Unit,
     onOpenVibrationMeter: () -> Unit,
     onOpenPlanner: () -> Unit = {},
+    onOpenPanchang: () -> Unit = {},
+    onOpenNamaz: () -> Unit = {},
 ) {
     val isTrueNorth = northMode == NorthMode.TRUE_NORTH
 
@@ -214,8 +218,29 @@ internal fun QuickActionsGrid(
                     .testTag("planner_chip"),
             )
 
-            Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.weight(1f))
+            QuickActionGridTile(
+                label = stringResource(R.string.panchang_chip_label),
+                icon = Icons.Outlined.CalendarMonth,
+                isSelected = false,
+                isDarkTheme = isDarkTheme,
+                onClick = onOpenPanchang,
+                accessibilityDescription = stringResource(R.string.panchang_screen_title),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("panchang_chip"),
+            )
+
+            QuickActionGridTile(
+                label = stringResource(R.string.namaz_chip_label),
+                icon = Icons.Outlined.AccessTime,
+                isSelected = false,
+                isDarkTheme = isDarkTheme,
+                onClick = onOpenNamaz,
+                accessibilityDescription = stringResource(R.string.panchang_tab_namaz),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("namaz_chip"),
+            )
         }
     }
 }

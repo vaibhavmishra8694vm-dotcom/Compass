@@ -32,6 +32,8 @@ import com.example.ui.CompassAppNavHost
 import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
 import com.example.ui.OnboardingScreen
+import com.example.ui.ROUTE_NAMAZ
+import com.example.ui.ROUTE_PANCHANG
 import com.example.ui.ROUTE_PLANNER
 import com.example.ui.ROUTE_SETTINGS
 import com.example.ui.common.AppLockGateScreen
@@ -44,6 +46,7 @@ import com.example.utils.AppErrorReporter
 import com.example.utils.AppLockManager
 import com.example.utils.DebugErrorBanner
 import com.example.utils.LocalPermissionRevision
+import com.example.utils.PanchangReminderScheduler
 import com.example.utils.PermissionManager
 import com.example.utils.VibrationCsvExportBridge
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +107,7 @@ class MainActivity : FragmentActivity() {
             val currentRoute = navBackStackEntry?.destination?.route
             val isSettingsOnTop = currentRoute == ROUTE_SETTINGS
             val isPlannerOnTop = currentRoute == ROUTE_PLANNER
+            val isPanchangOnTop = currentRoute == ROUTE_PANCHANG || currentRoute == ROUTE_NAMAZ
 
             var isCompassSensitiveSheetOpen by remember { mutableStateOf(false) }
             var showCalibrationFromSettings by remember { mutableStateOf(false) }
@@ -130,6 +134,7 @@ class MainActivity : FragmentActivity() {
 
             val isSensitiveSurfaceVisible = hasCompletedOnboarding == true && (
                 isPlannerOnTop ||
+                    isPanchangOnTop ||
                     (!isSettingsOnTop && (
                         selectedTab == CompassTab.PLACES ||
                             tripState.isRunning ||
@@ -285,6 +290,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         runCatching {
             viewModel.onAppForegrounded(SystemClock.elapsedRealtime())
+            PanchangReminderScheduler.rescheduleFromStoredState(applicationContext)
         }.onFailure { err ->
             AppErrorReporter.recordError("AppForeground", err)
         }

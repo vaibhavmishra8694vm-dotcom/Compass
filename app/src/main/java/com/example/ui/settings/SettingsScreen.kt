@@ -59,10 +59,18 @@ import com.example.data.ThemePreference
 import com.example.data.TimeFormat
 import com.example.data.VerticalMode
 import com.example.ui.common.promptBiometricUnlock
+import com.example.utils.AsrJuristicSchool
+import com.example.utils.AyanamsaSystem
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.HighLatitudeRule
+import com.example.utils.HinduMonthSystem
+import com.example.utils.HinduYearSystem
 import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
+import com.example.utils.PanchangNamesLanguage
+import com.example.utils.PrayerAdjustments
+import com.example.utils.PrayerCalculationMethod
 import com.example.utils.MetalDetectorSensitivity
 import com.example.utils.VibrationAlertMode
 import com.example.utils.VibrationMode
@@ -158,6 +166,19 @@ fun SettingsScreen(
     onSetPlannerDefaultObserverHeightMeters: (Float) -> Unit = {},
     onSetPlannerRefractionEnabled: (Boolean) -> Unit = {},
     onSetPlannerDefaultDateRangeDays: (Int) -> Unit = {},
+    onSelectPanchangAyanamsa: (AyanamsaSystem) -> Unit = {},
+    onSelectPanchangMonthSystem: (HinduMonthSystem) -> Unit = {},
+    onSelectPanchangYearSystem: (HinduYearSystem) -> Unit = {},
+    onSelectPanchangNamesLanguage: (PanchangNamesLanguage) -> Unit = {},
+    onSelectPanchangCityId: (String) -> Unit = {},
+    onSelectPrayerMethod: (PrayerCalculationMethod) -> Unit = {},
+    onSelectPrayerAsrSchool: (AsrJuristicSchool) -> Unit = {},
+    onSelectPrayerHighLatRule: (HighLatitudeRule) -> Unit = {},
+    onSetPrayerAdjustments: (PrayerAdjustments) -> Unit = {},
+    onSetHijriAdjustmentDays: (Int) -> Unit = {},
+    onSetPrayerRemindersEnabled: (Boolean) -> Unit = {},
+    onSetRahuKaalReminderEnabled: (Boolean) -> Unit = {},
+    onSetShowPanchangSummaryCard: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -395,6 +416,27 @@ fun SettingsScreen(
                         onSetPlannerDefaultObserverHeightMeters = onSetPlannerDefaultObserverHeightMeters,
                         onSetPlannerRefractionEnabled = onSetPlannerRefractionEnabled,
                         onSetPlannerDefaultDateRangeDays = onSetPlannerDefaultDateRangeDays,
+                        onSelectTimeFormat = onSelectTimeFormat,
+                    )
+                }
+                item(key = "panchang_prayer") {
+                    PanchangAndPrayerSettingsSection(
+                        settings = settings,
+                        isDarkTheme = isDarkTheme,
+                        pulseIfEnabled = { pulseIfEnabled() },
+                        onSelectAyanamsa = onSelectPanchangAyanamsa,
+                        onSelectMonthSystem = onSelectPanchangMonthSystem,
+                        onSelectYearSystem = onSelectPanchangYearSystem,
+                        onSelectNamesLanguage = onSelectPanchangNamesLanguage,
+                        onSelectCityId = onSelectPanchangCityId,
+                        onSelectPrayerMethod = onSelectPrayerMethod,
+                        onSelectAsrSchool = onSelectPrayerAsrSchool,
+                        onSelectHighLatRule = onSelectPrayerHighLatRule,
+                        onSetPrayerAdjustments = onSetPrayerAdjustments,
+                        onSetHijriAdjustmentDays = onSetHijriAdjustmentDays,
+                        onSetPrayerRemindersEnabled = onSetPrayerRemindersEnabled,
+                        onSetRahuKaalReminderEnabled = onSetRahuKaalReminderEnabled,
+                        onSetShowPanchangSummaryCard = onSetShowPanchangSummaryCard,
                         onSelectTimeFormat = onSelectTimeFormat,
                     )
                 }

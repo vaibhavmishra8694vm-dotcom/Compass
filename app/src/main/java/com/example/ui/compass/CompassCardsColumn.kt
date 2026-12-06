@@ -21,6 +21,7 @@ import com.example.sensors.CompassSensorStatus
 import com.example.ui.backtrack.BacktrackGuideSessionState
 import com.example.ui.backtrack.BacktrackCard
 import com.example.ui.backtrack.BacktrackGuideCard
+import com.example.ui.panchang.CompassPanchangSummaryCard
 import com.example.ui.trip.TripInfoCard
 import com.example.utils.BacktrackReturnMode
 import com.example.utils.TripState
@@ -88,6 +89,8 @@ internal fun CompassInfoCardsColumn(
     onRequestDeleteAllBacktrackPaths: () -> Unit,
     onUnlockSavedPaths: () -> Unit,
     onBacktrackCardPositioned: (Int) -> Unit,
+    onOpenPanchang: () -> Unit = {},
+    onOpenNamaz: () -> Unit = {},
 ) {
     if (backtrackGuideState != null) {
         Spacer(modifier = Modifier.height(16.dp))
@@ -165,6 +168,16 @@ internal fun CompassInfoCardsColumn(
             onRequestLocation = locationController.requestPermission,
             goldenBlueHours = sunMoonSnapshot?.goldenBlueHours,
             timeFormat = settings.timeFormat,
+        )
+    }
+
+    if (settings.showPanchangSummaryCard) {
+        Spacer(modifier = Modifier.height(16.dp))
+        CompassPanchangSummaryCard(
+            settings = settings,
+            locationStatus = locationController.status,
+            onOpenPanchang = onOpenPanchang,
+            onOpenNamaz = onOpenNamaz,
         )
     }
 

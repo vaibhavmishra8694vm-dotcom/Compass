@@ -46,12 +46,20 @@ import com.example.ui.places.PlacesStateHolder
 import com.example.ui.settings.SettingsStateHolder
 import com.example.ui.trip.TripStateHolder
 import com.example.utils.AppErrorReporter
+import com.example.utils.AsrJuristicSchool
+import com.example.utils.AyanamsaSystem
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackPoint
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.HighLatitudeRule
+import com.example.utils.HinduMonthSystem
+import com.example.utils.HinduYearSystem
 import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.PanchangNamesLanguage
+import com.example.utils.PrayerAdjustments
+import com.example.utils.PrayerCalculationMethod
 import com.example.utils.SensorBias
 import com.example.utils.TripState
 import com.example.utils.VibrationAlertMode
@@ -286,7 +294,23 @@ class CompassViewModel(
     fun setPlannerRefractionEnabled(enabled: Boolean) = settingsHolder.setPlannerRefractionEnabled(enabled)
     fun setPlannerDefaultDateRangeDays(days: Int) = settingsHolder.setPlannerDefaultDateRangeDays(days)
     fun markPlannerLimitsInfoShown() = settingsHolder.markPlannerLimitsInfoShown()
+    fun setPanchangAyanamsa(system: AyanamsaSystem) = settingsHolder.setPanchangAyanamsa(system)
+    fun setPanchangMonthSystem(system: HinduMonthSystem) = settingsHolder.setPanchangMonthSystem(system)
+    fun setPanchangYearSystem(system: HinduYearSystem) = settingsHolder.setPanchangYearSystem(system)
+    fun setPanchangNamesLanguage(language: PanchangNamesLanguage) = settingsHolder.setPanchangNamesLanguage(language)
+    fun setPanchangCityId(cityId: String) = settingsHolder.setPanchangCityId(cityId)
+    fun setPrayerMethod(method: PrayerCalculationMethod) = settingsHolder.setPrayerMethod(method)
+    fun setPrayerAsrSchool(school: AsrJuristicSchool) = settingsHolder.setPrayerAsrSchool(school)
+    fun setPrayerHighLatRule(rule: HighLatitudeRule) = settingsHolder.setPrayerHighLatRule(rule)
+    fun setPrayerAdjustments(adjustments: PrayerAdjustments) = settingsHolder.setPrayerAdjustments(adjustments)
+    fun setHijriAdjustmentDays(days: Int) = settingsHolder.setHijriAdjustmentDays(days)
+    fun setPrayerRemindersEnabled(enabled: Boolean) = settingsHolder.setPrayerRemindersEnabled(enabled)
+    fun setRahuKaalReminderEnabled(enabled: Boolean) = settingsHolder.setRahuKaalReminderEnabled(enabled)
+    fun setShowPanchangSummaryCard(visible: Boolean) = settingsHolder.setShowPanchangSummaryCard(visible)
+    fun openQiblaCompass() = compassHolder.applyShortcutLaunchMode(LAUNCH_MODE_QIBLA)
     fun completeOnboarding() = settingsHolder.completeOnboarding()
+
+    private var lastPersistedLocMs: Long = 0L
 
     fun resetSettingsToDefaults() {
         compassHolder.disableLockSession()
@@ -320,6 +344,11 @@ class CompassViewModel(
             )
             tripHolder.onLocationUpdate(status, settings.value.tripMaxAccuracyMeters)
             backtrackHolder.onLocationUpdate(status)
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastPersistedLocMs >= 5 * 60_000L) {
+                lastPersistedLocMs = nowMs
+                settingsHolder.updateLastKnownLocation(status.latitude, status.longitude)
+            }
         }.onFailure { err ->
             AppErrorReporter.recordError("LocationStatusUpdate", err)
         }

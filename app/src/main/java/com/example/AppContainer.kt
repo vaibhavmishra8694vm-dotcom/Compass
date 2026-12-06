@@ -14,6 +14,7 @@ import com.example.data.WaypointRepository
 import com.example.ui.CompassViewModel
 import com.example.ui.backtrack.BacktrackViewModel
 import com.example.ui.metal.MetalDetectorViewModel
+import com.example.ui.panchang.PanchangViewModel
 import com.example.ui.places.PlacesViewModel
 import com.example.ui.planner.PlannerViewModel
 import com.example.ui.settings.SettingsViewModel
@@ -84,6 +85,10 @@ class AppContainer private constructor(
 
     fun plannerViewModelFactory(): ViewModelProvider.Factory = singleFactory {
         PlannerViewModel(plannerRepository, settingsRepository)
+    }
+
+    fun panchangViewModelFactory(): ViewModelProvider.Factory = singleFactory {
+        PanchangViewModel(settingsRepository)
     }
 
     private inline fun <reified VM : ViewModel> singleFactory(

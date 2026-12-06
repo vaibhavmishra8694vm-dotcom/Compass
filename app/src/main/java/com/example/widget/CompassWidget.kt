@@ -54,9 +54,16 @@ import com.example.data.TimeFormat
 import com.example.sensors.roundedDegrees
 import com.example.ui.theme.CompassDarkColorScheme
 import com.example.ui.theme.CompassLightColorScheme
+import com.example.utils.ChoghadiyaType
 import com.example.utils.DirectionUtils
 import com.example.utils.Formatters
+import com.example.utils.PanchangEngine
+import com.example.utils.PrayerName
+import com.example.utils.PrayerTimesEngine
+import com.example.utils.WorldCitiesCatalog
 import kotlinx.coroutines.flow.first
+import java.util.Calendar
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 private object CompassWidgetColorScheme {
@@ -86,7 +93,7 @@ class CompassWidget : GlanceAppWidget() {
                     CompassWidgetContent(
                         context = context,
                         lastHeading = latestHeading,
-                        timeFormat = currentSettings.timeFormat,
+                        settings = currentSettings,
                     )
                 }
             } else {
@@ -94,7 +101,7 @@ class CompassWidget : GlanceAppWidget() {
                     CompassWidgetContent(
                         context = context,
                         lastHeading = latestHeading,
-                        timeFormat = currentSettings.timeFormat,
+                        settings = currentSettings,
                     )
                 }
             }
@@ -105,7 +112,7 @@ class CompassWidget : GlanceAppWidget() {
     private fun CompassWidgetContent(
         context: Context,
         lastHeading: LastKnownHeading,
-        timeFormat: TimeFormat,
+        settings: AppSettings,
     ) {
         val nowMs = System.currentTimeMillis()
         val heading = lastHeading.headingDegrees
@@ -124,7 +131,13 @@ class CompassWidget : GlanceAppWidget() {
             context = context,
             timestampMillis = if (isRecent) updatedAt else null,
             nowMillis = nowMs,
-            timeFormat = timeFormat,
+            timeFormat = settings.timeFormat,
+        )
+        val panchangSummary = buildPanchangWidgetSummary(
+            context = context,
+            lastHeading = lastHeading,
+            settings = settings,
+            nowMs = nowMs,
         )
 
         val cornerModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -211,7 +224,85 @@ class CompassWidget : GlanceAppWidget() {
                 ),
                 maxLines = 1,
             )
+
+            if (panchangSummary != null) {
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Text(
+                    text = panchangSummary,
+                    style = TextStyle(
+                        color = GlanceTheme.colors.primary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
+    }
+
+    private fun buildPanchangWidgetSummary(
+        context: Context,
+        lastHeading: LastKnownHeading,
+        settings: AppSettings,
+        nowMs: Long,
+    ): String? {
+        val city = WorldCitiesCatalog.findById(settings.panchangCityId)
+        val lat = city?.latitude ?: lastHeading.lastLatitude ?: return null
+        val lon = city?.longitude ?: lastHeading.lastLongitude ?: return null
+        val tz = if (city != null) TimeZone.getTimeZone(city.timeZoneId) else TimeZone.getDefault()
+        return runCatching {
+            val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMs }
+            val y = cal.get(Calendar.YEAR)
+            val m = cal.get(Calendar.MONTH) + 1
+            val d = cal.get(Calendar.DAY_OF_MONTH)
+            val prayers = PrayerTimesEngine.computeDailyPrayerTimes(
+                year = y,
+                month1Based = m,
+                day = d,
+                latDeg = lat,
+                lonDeg = lon,
+                method = settings.prayerMethod,
+                asrSchool = settings.prayerAsrSchool,
+                highLatitudeRule = settings.prayerHighLatRule,
+                adjustments = settings.prayerAdjustments,
+                hijriAdjustmentDays = settings.hijriAdjustmentDays,
+                timeZone = tz,
+            )
+            val nextPrayer = prayers.nextPrayerAfter(nowMs)
+            val prayerPart = nextPrayer?.let { (name, timeMs) ->
+                val pName = when (name) {
+                    PrayerName.FAJR -> context.getString(R.string.namaz_fajr)
+                    PrayerName.SUNRISE -> context.getString(R.string.namaz_sunrise)
+                    PrayerName.DHUHR -> context.getString(R.string.namaz_dhuhr)
+                    PrayerName.ASR -> context.getString(R.string.namaz_asr)
+                    PrayerName.MAGHRIB -> context.getString(R.string.namaz_maghrib)
+                    PrayerName.ISHA -> context.getString(R.string.namaz_isha)
+                }
+                "$pName ${Formatters.formatClockTimeInTimeZone(timeMs, settings.timeFormat, tz)}"
+            }
+
+            val solar = PanchangEngine.computeSolarDayEvents(y, m, d, lat, lon, timeZone = tz)
+            val muhurat = PanchangEngine.computeMuhuratFromSunTimes(
+                weekdaySunday1 = cal.get(Calendar.DAY_OF_WEEK),
+                sunriseMillis = solar.sunriseMillis,
+                sunsetMillis = solar.sunsetMillis,
+                nextSunriseMillis = null,
+            )
+            val currentChog = (muhurat.dayChoghadiyas + muhurat.nightChoghadiyas)
+                .firstOrNull { it.contains(nowMs) }
+            val chogPart = currentChog?.let { slot ->
+                when (slot.type) {
+                    ChoghadiyaType.AMRIT -> context.getString(R.string.choghadiya_amrit)
+                    ChoghadiyaType.SHUBH -> context.getString(R.string.choghadiya_shubh)
+                    ChoghadiyaType.LABH -> context.getString(R.string.choghadiya_labh)
+                    ChoghadiyaType.CHAR -> context.getString(R.string.choghadiya_char)
+                    ChoghadiyaType.UDVEG -> context.getString(R.string.choghadiya_udveg)
+                    ChoghadiyaType.ROG -> context.getString(R.string.choghadiya_rog)
+                    ChoghadiyaType.KAAL -> context.getString(R.string.choghadiya_kaal)
+                }
+            }
+            listOfNotNull(prayerPart, chogPart).joinToString(" · ").takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     private fun formatStatusText(

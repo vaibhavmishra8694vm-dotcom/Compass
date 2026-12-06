@@ -5,12 +5,20 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import com.example.utils.AsrJuristicSchool
+import com.example.utils.AyanamsaSystem
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackRecorder
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.HighLatitudeRule
+import com.example.utils.HinduMonthSystem
+import com.example.utils.HinduYearSystem
 import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.PanchangNamesLanguage
+import com.example.utils.PrayerAdjustments
+import com.example.utils.PrayerCalculationMethod
 import com.example.utils.SensorBias
 import com.example.utils.VibrationAlertMode
 import com.example.utils.VibrationEngine
@@ -45,6 +53,8 @@ class DataStoreSettingsRepository private constructor(
         LastKnownHeading(
             headingDegrees = prefs[SettingsKeys.KEY_LAST_HEADING_DEGREES],
             timestampMillis = prefs[SettingsKeys.KEY_LAST_HEADING_TIMESTAMP_MS],
+            lastLatitude = prefs[SettingsKeys.KEY_LAST_LATITUDE],
+            lastLongitude = prefs[SettingsKeys.KEY_LAST_LONGITUDE],
         )
     }
 
@@ -472,6 +482,74 @@ class DataStoreSettingsRepository private constructor(
 
     override suspend fun setHasShownPlannerLimitsInfo(shown: Boolean) {
         dataStore.edit { it[SettingsKeys.KEY_HAS_SHOWN_PLANNER_LIMITS_INFO] = shown }
+    }
+
+    override suspend fun setPanchangAyanamsa(system: AyanamsaSystem) {
+        dataStore.edit { it[SettingsKeys.KEY_PANCHANG_AYANAMSA] = system.name }
+    }
+
+    override suspend fun setPanchangMonthSystem(system: HinduMonthSystem) {
+        dataStore.edit { it[SettingsKeys.KEY_PANCHANG_MONTH_SYSTEM] = system.name }
+    }
+
+    override suspend fun setPanchangYearSystem(system: HinduYearSystem) {
+        dataStore.edit { it[SettingsKeys.KEY_PANCHANG_YEAR_SYSTEM] = system.name }
+    }
+
+    override suspend fun setPanchangNamesLanguage(language: PanchangNamesLanguage) {
+        dataStore.edit { it[SettingsKeys.KEY_PANCHANG_NAMES_LANGUAGE] = language.name }
+    }
+
+    override suspend fun setPanchangCityId(cityId: String) {
+        dataStore.edit { it[SettingsKeys.KEY_PANCHANG_CITY_ID] = cityId }
+    }
+
+    override suspend fun setPrayerMethod(method: PrayerCalculationMethod) {
+        dataStore.edit { it[SettingsKeys.KEY_PRAYER_METHOD] = method.name }
+    }
+
+    override suspend fun setPrayerAsrSchool(school: AsrJuristicSchool) {
+        dataStore.edit { it[SettingsKeys.KEY_PRAYER_ASR_SCHOOL] = school.name }
+    }
+
+    override suspend fun setPrayerHighLatRule(rule: HighLatitudeRule) {
+        dataStore.edit { it[SettingsKeys.KEY_PRAYER_HIGH_LAT_RULE] = rule.name }
+    }
+
+    override suspend fun setPrayerAdjustments(adjustments: PrayerAdjustments) {
+        val c = adjustments.clamped()
+        dataStore.edit {
+            it[SettingsKeys.KEY_PRAYER_ADJ_FAJR] = c.fajrMin
+            it[SettingsKeys.KEY_PRAYER_ADJ_SUNRISE] = c.sunriseMin
+            it[SettingsKeys.KEY_PRAYER_ADJ_DHUHR] = c.dhuhrMin
+            it[SettingsKeys.KEY_PRAYER_ADJ_ASR] = c.asrMin
+            it[SettingsKeys.KEY_PRAYER_ADJ_MAGHRIB] = c.maghribMin
+            it[SettingsKeys.KEY_PRAYER_ADJ_ISHA] = c.ishaMin
+        }
+    }
+
+    override suspend fun setHijriAdjustmentDays(days: Int) {
+        dataStore.edit { it[SettingsKeys.KEY_HIJRI_ADJUSTMENT_DAYS] = days.coerceIn(-2, 2) }
+    }
+
+    override suspend fun setPrayerRemindersEnabled(enabled: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_PRAYER_REMINDERS_ENABLED] = enabled }
+    }
+
+    override suspend fun setRahuKaalReminderEnabled(enabled: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_RAHU_KAAL_REMINDER_ENABLED] = enabled }
+    }
+
+    override suspend fun setShowPanchangSummaryCard(visible: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_SHOW_PANCHANG_SUMMARY_CARD] = visible }
+    }
+
+    override suspend fun updateLastKnownLocation(latitude: Double, longitude: Double) {
+        if (!latitude.isFinite() || !longitude.isFinite()) return
+        dataStore.edit { prefs ->
+            prefs[SettingsKeys.KEY_LAST_LATITUDE] = latitude
+            prefs[SettingsKeys.KEY_LAST_LONGITUDE] = longitude
+        }
     }
 
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {

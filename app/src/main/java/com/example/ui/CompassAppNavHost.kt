@@ -16,6 +16,8 @@ import com.example.sensors.SensorAccuracy
 import com.example.ui.common.CalibrationBottomSheet
 import com.example.ui.compass.CompassScreen
 import com.example.ui.metal.MetalDetectorScreen
+import com.example.ui.panchang.PanchangScreen
+import com.example.ui.panchang.PanchangTab
 import com.example.ui.planner.PlannerScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sky.SkyMapScreen
@@ -29,6 +31,8 @@ internal const val ROUTE_METAL_DETECTOR = "metal_detector"
 internal const val ROUTE_VIBRATION_METER = "vibration_meter"
 internal const val ROUTE_SKY_MAP = "sky_map"
 internal const val ROUTE_PLANNER = "planner"
+internal const val ROUTE_PANCHANG = "panchang"
+internal const val ROUTE_NAMAZ = "namaz"
 
 /**
  * Navigation host connecting the primary Compass tab hub with Settings, Metal/EMF Detector,
@@ -160,6 +164,8 @@ internal fun CompassAppNavHost(
                 onOpenVibrationMeter = { navigateSingleTop(ROUTE_VIBRATION_METER) },
                 onOpenSkyMap = { navigateSingleTop(ROUTE_SKY_MAP) },
                 onOpenPlanner = { navigateSingleTop(ROUTE_PLANNER) },
+                onOpenPanchang = { navigateSingleTop(ROUTE_PANCHANG) },
+                onOpenNamaz = { navigateSingleTop(ROUTE_NAMAZ) },
             )
         }
 
@@ -203,6 +209,34 @@ internal fun CompassAppNavHost(
                 onNavigateBack = ::popBackSafely,
                 onNavigateSpotWithCompass = { name, lat, lon ->
                     viewModel.navigateToPlannerSpot(name, lat, lon)
+                    popBackSafely()
+                },
+            )
+        }
+
+        composable(ROUTE_PANCHANG) {
+            PanchangScreen(
+                initialTab = PanchangTab.TODAY,
+                settings = settings,
+                waypointsState = waypointsState,
+                onNavigateBack = ::popBackSafely,
+                onOpenSettings = { navigateSingleTop(ROUTE_SETTINGS) },
+                onOpenQibla = {
+                    viewModel.openQiblaCompass()
+                    popBackSafely()
+                },
+            )
+        }
+
+        composable(ROUTE_NAMAZ) {
+            PanchangScreen(
+                initialTab = PanchangTab.NAMAZ,
+                settings = settings,
+                waypointsState = waypointsState,
+                onNavigateBack = ::popBackSafely,
+                onOpenSettings = { navigateSingleTop(ROUTE_SETTINGS) },
+                onOpenQibla = {
+                    viewModel.openQiblaCompass()
                     popBackSafely()
                 },
             )
@@ -294,6 +328,19 @@ internal fun CompassAppNavHost(
                 onSetPlannerDefaultObserverHeightMeters = viewModel::setPlannerDefaultObserverHeightMeters,
                 onSetPlannerRefractionEnabled = viewModel::setPlannerRefractionEnabled,
                 onSetPlannerDefaultDateRangeDays = viewModel::setPlannerDefaultDateRangeDays,
+                onSelectPanchangAyanamsa = viewModel::setPanchangAyanamsa,
+                onSelectPanchangMonthSystem = viewModel::setPanchangMonthSystem,
+                onSelectPanchangYearSystem = viewModel::setPanchangYearSystem,
+                onSelectPanchangNamesLanguage = viewModel::setPanchangNamesLanguage,
+                onSelectPanchangCityId = viewModel::setPanchangCityId,
+                onSelectPrayerMethod = viewModel::setPrayerMethod,
+                onSelectPrayerAsrSchool = viewModel::setPrayerAsrSchool,
+                onSelectPrayerHighLatRule = viewModel::setPrayerHighLatRule,
+                onSetPrayerAdjustments = viewModel::setPrayerAdjustments,
+                onSetHijriAdjustmentDays = viewModel::setHijriAdjustmentDays,
+                onSetPrayerRemindersEnabled = viewModel::setPrayerRemindersEnabled,
+                onSetRahuKaalReminderEnabled = viewModel::setRahuKaalReminderEnabled,
+                onSetShowPanchangSummaryCard = viewModel::setShowPanchangSummaryCard,
             )
         }
     }

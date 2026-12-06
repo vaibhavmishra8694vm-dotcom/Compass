@@ -9,6 +9,7 @@ import com.example.data.TimeFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -167,12 +168,41 @@ object Formatters {
         timestampMillis: Long,
         timeFormat: TimeFormat,
         locale: Locale = Locale.getDefault(),
+    ): String = formatClockTimeInTimeZone(timestampMillis, timeFormat, TimeZone.getDefault(), locale)
+
+    fun formatClockTimeInTimeZone(
+        timestampMillis: Long,
+        timeFormat: TimeFormat,
+        timeZone: TimeZone,
+        locale: Locale = Locale.getDefault(),
     ): String {
         val pattern = when (timeFormat) {
             TimeFormat.HOUR_12 -> "h:mm a"
             TimeFormat.HOUR_24 -> "HH:mm"
         }
-        return SimpleDateFormat(pattern, locale).format(Date(timestampMillis))
+        return SimpleDateFormat(pattern, locale).apply {
+            this.timeZone = timeZone
+        }.format(Date(timestampMillis))
+    }
+
+    fun formatDateInTimeZone(
+        timestampMillis: Long,
+        pattern: String,
+        timeZone: TimeZone,
+        locale: Locale = Locale.getDefault(),
+    ): String = SimpleDateFormat(pattern, locale).apply {
+        this.timeZone = timeZone
+    }.format(Date(timestampMillis))
+
+    fun formatDurationHoursMinutes(durationMillis: Long): String {
+        val totalMinutes = (durationMillis / 60_000L).coerceAtLeast(0L)
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%dh %02dm", hours, minutes)
+        } else {
+            String.format(Locale.US, "%dm", minutes)
+        }
     }
 
     /**

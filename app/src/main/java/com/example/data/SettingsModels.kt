@@ -1,12 +1,20 @@
 package com.example.data
 
 import androidx.compose.runtime.Immutable
+import com.example.utils.AsrJuristicSchool
+import com.example.utils.AyanamsaSystem
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackRecorder
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.HighLatitudeRule
+import com.example.utils.HinduMonthSystem
+import com.example.utils.HinduYearSystem
 import com.example.utils.MetalAudioStyle
 import com.example.utils.MetalDetectorMode
 import com.example.utils.MetalDetectorSensitivity
+import com.example.utils.PanchangNamesLanguage
+import com.example.utils.PrayerAdjustments
+import com.example.utils.PrayerCalculationMethod
 import com.example.utils.SensorBias
 import com.example.utils.VibrationAlertMode
 import com.example.utils.VibrationEngine
@@ -214,6 +222,19 @@ data class AppSettings(
     val plannerRefractionEnabled: Boolean = true,
     val plannerDefaultDateRangeDays: Int = 90,
     val hasShownPlannerLimitsInfo: Boolean = false,
+    val panchangAyanamsa: AyanamsaSystem = AyanamsaSystem.LAHIRI,
+    val panchangMonthSystem: HinduMonthSystem = HinduMonthSystem.AMANTA,
+    val panchangYearSystem: HinduYearSystem = HinduYearSystem.CHAITRADI,
+    val panchangNamesLanguage: PanchangNamesLanguage = PanchangNamesLanguage.ENGLISH,
+    val panchangCityId: String = "",
+    val prayerMethod: PrayerCalculationMethod = PrayerCalculationMethod.KARACHI,
+    val prayerAsrSchool: AsrJuristicSchool = AsrJuristicSchool.HANAFI,
+    val prayerHighLatRule: HighLatitudeRule = HighLatitudeRule.ANGLE_BASED,
+    val prayerAdjustments: PrayerAdjustments = PrayerAdjustments(),
+    val hijriAdjustmentDays: Int = 0,
+    val prayerRemindersEnabled: Boolean = false,
+    val rahuKaalReminderEnabled: Boolean = false,
+    val showPanchangSummaryCard: Boolean = true,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -226,6 +247,8 @@ data class AppSettings(
 data class LastKnownHeading(
     val headingDegrees: Float? = null,
     val timestampMillis: Long? = null,
+    val lastLatitude: Double? = null,
+    val lastLongitude: Double? = null,
 )
 
 interface SettingsRepository {
@@ -315,6 +338,20 @@ interface SettingsRepository {
     suspend fun setPlannerRefractionEnabled(enabled: Boolean) {}
     suspend fun setPlannerDefaultDateRangeDays(days: Int) {}
     suspend fun setHasShownPlannerLimitsInfo(shown: Boolean) {}
+    suspend fun setPanchangAyanamsa(system: AyanamsaSystem) {}
+    suspend fun setPanchangMonthSystem(system: HinduMonthSystem) {}
+    suspend fun setPanchangYearSystem(system: HinduYearSystem) {}
+    suspend fun setPanchangNamesLanguage(language: PanchangNamesLanguage) {}
+    suspend fun setPanchangCityId(cityId: String) {}
+    suspend fun setPrayerMethod(method: PrayerCalculationMethod) {}
+    suspend fun setPrayerAsrSchool(school: AsrJuristicSchool) {}
+    suspend fun setPrayerHighLatRule(rule: HighLatitudeRule) {}
+    suspend fun setPrayerAdjustments(adjustments: PrayerAdjustments) {}
+    suspend fun setHijriAdjustmentDays(days: Int) {}
+    suspend fun setPrayerRemindersEnabled(enabled: Boolean) {}
+    suspend fun setRahuKaalReminderEnabled(enabled: Boolean) {}
+    suspend fun setShowPanchangSummaryCard(visible: Boolean) {}
+    suspend fun updateLastKnownLocation(latitude: Double, longitude: Double) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()

@@ -153,6 +153,8 @@ fun CompassScreen(
     onOpenVibrationMeter: () -> Unit = {},
     onOpenSkyMap: () -> Unit = {},
     onOpenPlanner: () -> Unit = {},
+    onOpenPanchang: () -> Unit = {},
+    onOpenNamaz: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -603,6 +605,14 @@ fun CompassScreen(
                         onOpenPlanner = {
                             performInteractionHaptic(haptic, settings.hapticStrength)
                             onOpenPlanner()
+                        },
+                        onOpenPanchang = {
+                            performInteractionHaptic(haptic, settings.hapticStrength)
+                            onOpenPanchang()
+                        },
+                        onOpenNamaz = {
+                            performInteractionHaptic(haptic, settings.hapticStrength)
+                            onOpenNamaz()
                         },
                     )
 

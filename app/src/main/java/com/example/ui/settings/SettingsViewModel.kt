@@ -23,8 +23,16 @@ import com.example.data.ThemePreference
 import com.example.data.TimeFormat
 import com.example.data.VerticalMode
 import com.example.utils.AppErrorReporter
+import com.example.utils.AsrJuristicSchool
+import com.example.utils.AyanamsaSystem
 import com.example.utils.BacktrackAutoStop
 import com.example.utils.BacktrackReturnMode
+import com.example.utils.HighLatitudeRule
+import com.example.utils.HinduMonthSystem
+import com.example.utils.HinduYearSystem
+import com.example.utils.PanchangNamesLanguage
+import com.example.utils.PrayerAdjustments
+import com.example.utils.PrayerCalculationMethod
 import com.example.utils.VibrationAlertMode
 import com.example.utils.VibrationMode
 import com.example.utils.VibrationUnit
@@ -171,6 +179,49 @@ class SettingsStateHolder(
     }
     fun markPlannerLimitsInfoShown() = persist("SetPlannerInfoShown") {
         settingsRepository.setHasShownPlannerLimitsInfo(true)
+    }
+
+    fun setPanchangAyanamsa(system: AyanamsaSystem) = persist("SetPanchangAyanamsa") {
+        settingsRepository.setPanchangAyanamsa(system)
+    }
+    fun setPanchangMonthSystem(system: HinduMonthSystem) = persist("SetPanchangMonthSys") {
+        settingsRepository.setPanchangMonthSystem(system)
+    }
+    fun setPanchangYearSystem(system: HinduYearSystem) = persist("SetPanchangYearSys") {
+        settingsRepository.setPanchangYearSystem(system)
+    }
+    fun setPanchangNamesLanguage(language: PanchangNamesLanguage) = persist("SetPanchangLang") {
+        settingsRepository.setPanchangNamesLanguage(language)
+    }
+    fun setPanchangCityId(cityId: String) = persist("SetPanchangCity") {
+        settingsRepository.setPanchangCityId(cityId)
+    }
+    fun setPrayerMethod(method: PrayerCalculationMethod) = persist("SetPrayerMethod") {
+        settingsRepository.setPrayerMethod(method)
+    }
+    fun setPrayerAsrSchool(school: AsrJuristicSchool) = persist("SetPrayerAsr") {
+        settingsRepository.setPrayerAsrSchool(school)
+    }
+    fun setPrayerHighLatRule(rule: HighLatitudeRule) = persist("SetPrayerHighLat") {
+        settingsRepository.setPrayerHighLatRule(rule)
+    }
+    fun setPrayerAdjustments(adjustments: PrayerAdjustments) = persist("SetPrayerAdj") {
+        settingsRepository.setPrayerAdjustments(adjustments)
+    }
+    fun setHijriAdjustmentDays(days: Int) = persist("SetHijriAdj") {
+        settingsRepository.setHijriAdjustmentDays(days)
+    }
+    fun setPrayerRemindersEnabled(enabled: Boolean) = persist("SetPrayerReminders") {
+        settingsRepository.setPrayerRemindersEnabled(enabled)
+    }
+    fun setRahuKaalReminderEnabled(enabled: Boolean) = persist("SetRahuReminder") {
+        settingsRepository.setRahuKaalReminderEnabled(enabled)
+    }
+    fun setShowPanchangSummaryCard(visible: Boolean) = persist("SetShowPanchangCard") {
+        settingsRepository.setShowPanchangSummaryCard(visible)
+    }
+    fun updateLastKnownLocation(latitude: Double, longitude: Double) = persist("SaveLastLoc") {
+        settingsRepository.updateLastKnownLocation(latitude, longitude)
     }
 
     fun resetSettingsToDefaults() = persist("ResetSettings") { settingsRepository.resetToDefaults() }

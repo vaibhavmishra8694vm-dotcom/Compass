@@ -143,6 +143,8 @@ internal fun CompassTabContent(
     onOpenMetalDetector: () -> Unit = {},
     onOpenVibrationMeter: () -> Unit = {},
     onOpenPlanner: () -> Unit = {},
+    onOpenPanchang: () -> Unit = {},
+    onOpenNamaz: () -> Unit = {},
 ) {
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
@@ -415,6 +417,8 @@ internal fun CompassTabContent(
             onOpenMetalDetector = onOpenMetalDetector,
             onOpenVibrationMeter = onOpenVibrationMeter,
             onOpenPlanner = onOpenPlanner,
+            onOpenPanchang = onOpenPanchang,
+            onOpenNamaz = onOpenNamaz,
         )
 
         CompassInfoCardsColumn(
@@ -473,6 +477,8 @@ internal fun CompassTabContent(
             onRequestDeleteAllBacktrackPaths = onRequestDeleteAllBacktrackPaths,
             onUnlockSavedPaths = onUnlockSavedPaths,
             onBacktrackCardPositioned = { backtrackCardY = it },
+            onOpenPanchang = onOpenPanchang,
+            onOpenNamaz = onOpenNamaz,
         )
     }
 }

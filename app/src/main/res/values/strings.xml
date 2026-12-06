@@ -981,5 +981,286 @@
     <string name="settings_planner_refraction_title">Atmospheric refraction</string>
     <string name="settings_planner_refraction_subtitle">Apply Saemundsson horizon refraction to Sun &amp; Moon altitudes</string>
     <string name="settings_planner_date_range_title">Default search date range</string>
+
+    <!-- Panchang & Prayer Times -->
+    <string name="panchang_chip_label">Panchang</string>
+    <string name="namaz_chip_label">Namaz</string>
+    <string name="panchang_screen_title">Panchang &amp; Namaz</string>
+    <string name="panchang_tab_today">Today</string>
+    <string name="panchang_tab_muhurat">Muhurat</string>
+    <string name="panchang_tab_calendar">Calendar</string>
+    <string name="panchang_tab_namaz">Namaz</string>
+    <string name="panchang_location_cd">Choose location</string>
+    <string name="panchang_settings_cd">Panchang and Prayer settings</string>
+    <string name="panchang_prev_day_cd">Previous day</string>
+    <string name="panchang_next_day_cd">Next day</string>
+    <string name="panchang_today_action">Today</string>
+    <string name="panchang_missing_location_title">Location required</string>
+    <string name="panchang_missing_location_body">Grant location permission, pick a city, or enter coordinates to calculate offline Panchang and Prayer times.</string>
+    <string name="panchang_pick_city_action">Choose city or location</string>
+    <string name="panchang_polar_notice">Sun does not rise or set normally at this latitude on this date (polar day or polar night). Sunrise-based periods are unavailable.</string>
+    <string name="panchang_disclaimer">Calculated for your location. Times can differ by a few minutes from printed calendars, which use different methods.</string>
+    <string name="panchang_calendar_note">Observances can differ by one day between regional traditions. Major festivals are not included because their rules depend on the region.</string>
+    <string name="panchang_hijri_note">Calculated tabular Hijri date. Actual dates depend on local moon sighting; adjust ±2 days in Settings.</string>
+
+    <!-- Panchang Today labels -->
+    <string name="panchang_hindu_calendar_header">Hindu Calendar</string>
+    <string name="panchang_vikram_samvat_format">Vikram Samvat %1$d</string>
+    <string name="panchang_shaka_year_format">Shaka %1$d</string>
+    <string name="panchang_adhika_prefix">Adhika %1$s</string>
+    <string name="panchang_paksha_shukla_en">Shukla Paksha</string>
+    <string name="panchang_paksha_shukla_hi">शुक्ल पक्ष</string>
+    <string name="panchang_paksha_krishna_en">Krishna Paksha</string>
+    <string name="panchang_paksha_krishna_hi">कृष्ण पक्ष</string>
+    <string name="panchang_tithi_label">Tithi</string>
+    <string name="panchang_udaya_badge">Udaya</string>
+    <string name="panchang_nakshatra_label">Nakshatra</string>
+    <string name="panchang_pada_format">Pada %1$d</string>
+    <string name="panchang_yoga_label">Yoga</string>
+    <string name="panchang_karana_label">Karana</string>
+    <string name="panchang_bhadra_warning">Inauspicious (Bhadra)</string>
+    <string name="panchang_rashi_section_title">Rashi &amp; Sankranti</string>
+    <string name="panchang_moon_rashi_label">Moon Rashi</string>
+    <string name="panchang_sun_rashi_label">Sun Rashi</string>
+    <string name="panchang_next_sankranti_label">Next Sankranti</string>
+    <string name="panchang_sun_moon_section_title">Sun &amp; Moon</string>
+    <string name="panchang_sunrise">Sunrise</string>
+    <string name="panchang_sunset">Sunset</string>
+    <string name="panchang_moonrise">Moonrise</string>
+    <string name="panchang_moonset">Moonset</string>
+    <string name="panchang_day_length">Day length</string>
+    <string name="panchang_moon_phase">Moon phase</string>
+    <string name="panchang_moon_illum_format">%1$s (%2$d%%)</string>
+    <string name="panchang_time_range_format">%1$s – %2$s</string>
+    <string name="panchang_not_available">—</string>
+
+    <!-- Muhurat & Choghadiya -->
+    <string name="muhurat_right_now_title">Right now</string>
+    <string name="muhurat_current_choghadiya_format">Choghadiya: %1$s (%2$s)</string>
+    <string name="muhurat_rahu_active_now">Rahu Kaal is ACTIVE now</string>
+    <string name="muhurat_rahu_inactive_now">Rahu Kaal is not active</string>
+    <string name="muhurat_time_left_format">%1$s remaining</string>
+    <string name="muhurat_timeline_title">Day timeline</string>
+    <string name="muhurat_key_periods_title">Key Muhurats &amp; Inauspicious Times</string>
+    <string name="muhurat_brahma">Brahma Muhurta</string>
+    <string name="muhurat_abhijit">Abhijit Muhurat</string>
+    <string name="muhurat_abhijit_wed_note">Caution: Abhijit is traditionally avoided on Wednesdays</string>
+    <string name="muhurat_rahu_kaal">Rahu Kaal</string>
+    <string name="muhurat_yamaganda">Yamaganda</string>
+    <string name="muhurat_gulika">Gulika Kaal</string>
+    <string name="muhurat_day_choghadiya_title">Day Choghadiya</string>
+    <string name="muhurat_night_choghadiya_title">Night Choghadiya</string>
+    <string name="choghadiya_amrit">Amrit</string>
+    <string name="choghadiya_shubh">Shubh</string>
+    <string name="choghadiya_labh">Labh</string>
+    <string name="choghadiya_char">Char</string>
+    <string name="choghadiya_udveg">Udveg</string>
+    <string name="choghadiya_rog">Rog</string>
+    <string name="choghadiya_kaal">Kaal</string>
+    <string name="choghadiya_quality_good">Good</string>
+    <string name="choghadiya_quality_neutral">Neutral / Travel</string>
+    <string name="choghadiya_quality_avoid">Avoid</string>
+
+    <!-- Calendar Tab -->
+    <string name="calendar_prev_month_cd">Previous month</string>
+    <string name="calendar_next_month_cd">Next month</string>
+    <string name="calendar_badge_ekadashi">Ekadashi</string>
+    <string name="calendar_badge_purnima">Purnima</string>
+    <string name="calendar_badge_amavasya">Amavasya</string>
+    <string name="calendar_badge_pradosh">Pradosh</string>
+    <string name="calendar_badge_chaturthi">Chaturthi</string>
+    <string name="calendar_badge_ashtami">Ashtami</string>
+    <string name="calendar_badge_sankranti">Sankranti</string>
+    <string name="calendar_tap_day_hint">Tap any day to open its full Panchang</string>
+
+    <!-- Namaz / Prayer Times -->
+    <string name="namaz_fajr">Fajr</string>
+    <string name="namaz_sunrise">Sunrise</string>
+    <string name="namaz_dhuhr">Dhuhr</string>
+    <string name="namaz_jumuah">Jumu\'ah (Dhuhr)</string>
+    <string name="namaz_asr">Asr</string>
+    <string name="namaz_maghrib">Maghrib</string>
+    <string name="namaz_isha">Isha</string>
+    <string name="namaz_midnight">Islamic Midnight</string>
+    <string name="namaz_last_third">Last Third of Night</string>
+    <string name="namaz_next_prayer_format">Next: %1$s</string>
+    <string name="namaz_countdown_format">in %1$s</string>
+    <string name="namaz_open_qibla">Qibla</string>
+    <string name="namaz_jumuah_badge">Jumu\'ah</string>
+    <string name="namaz_ramadan_title">Ramadan Fasting Times</string>
+    <string name="namaz_sehri_ends">Sehri ends</string>
+    <string name="namaz_iftar">Iftar</string>
+    <string name="namaz_night_times_title">Night Division</string>
+    <string name="namaz_swipe_hint">Swipe left or right to change day</string>
+
+    <!-- Main Compass Compact Summary Card -->
+    <string name="compass_panchang_card_title">Prayer &amp; Choghadiya</string>
+    <string name="compass_panchang_card_next_prayer">Next prayer</string>
+    <string name="compass_panchang_card_choghadiya">Choghadiya</string>
+    <string name="compass_panchang_card_rahu_badge">Rahu Kaal</string>
+
+    <!-- Location Picker Sheet -->
+    <string name="panchang_loc_sheet_title">Select Location</string>
+    <string name="panchang_loc_use_gps">Current GPS (Device time zone)</string>
+    <string name="panchang_loc_saved_places">Saved Places</string>
+    <string name="panchang_loc_cities">Built-in Cities</string>
+    <string name="panchang_loc_search_hint">Search city or country</string>
+    <string name="panchang_loc_manual">Manual Coordinates</string>
+    <string name="panchang_loc_lat_label">Latitude (-90 to 90)</string>
+    <string name="panchang_loc_lon_label">Longitude (-180 to 180)</string>
+    <string name="panchang_loc_apply_manual">Apply coordinates</string>
+    <string name="panchang_loc_invalid_coords">Enter valid latitude (-90..90) and longitude (-180..180).</string>
+
+    <!-- Reminders -->
+    <string name="panchang_reminder_channel_name">Prayer &amp; Muhurat Reminders</string>
+    <string name="panchang_reminder_channel_desc">Optional local alerts for Prayer times and Rahu Kaal start</string>
+    <string name="panchang_reminder_prayer_title">%1$s Prayer Time</string>
+    <string name="panchang_reminder_prayer_body">%1$s begins at %2$s</string>
+    <string name="panchang_reminder_rahu_title">Rahu Kaal Starting</string>
+    <string name="panchang_reminder_rahu_body">Rahu Kaal runs from %1$s to %2$s</string>
+
+    <!-- Settings: Panchang and Prayer -->
+    <string name="settings_section_panchang_prayer">Panchang and Prayer</string>
+    <string name="settings_panchang_ayanamsa_title">Ayanamsa</string>
+    <string name="settings_panchang_month_system_title">Hindu lunar month system</string>
+    <string name="settings_panchang_year_system_title">Vikram Samvat new year</string>
+    <string name="settings_panchang_names_lang_title">Panchang names script</string>
+    <string name="settings_panchang_city_title">Default city</string>
+    <string name="settings_panchang_city_gps">Current GPS</string>
+    <string name="settings_prayer_method_title">Prayer calculation method</string>
+    <string name="settings_prayer_asr_title">Asr juristic school</string>
+    <string name="settings_prayer_high_lat_title">High-latitude rule</string>
+    <string name="settings_prayer_adjustments_title">Per-prayer minute adjustments</string>
+    <string name="settings_prayer_adjustments_summary">Fine-tune each prayer by -30 to +30 min</string>
+    <string name="settings_hijri_adjustment_title">Hijri date adjustment</string>
+    <string name="settings_prayer_reminders_title">Prayer time reminders</string>
+    <string name="settings_prayer_reminders_subtitle">Notify locally when each prayer starts</string>
+    <string name="settings_rahu_reminder_title">Rahu Kaal start reminder</string>
+    <string name="settings_rahu_reminder_subtitle">Notify locally when Rahu Kaal begins</string>
+    <string name="settings_show_panchang_card_title">Prayer &amp; Choghadiya card</string>
+    <string name="settings_show_panchang_card_subtitle">Show compact summary card on main compass screen</string>
+
+    <string name="ayanamsa_lahiri">Lahiri (Chitra Paksha)</string>
+    <string name="ayanamsa_raman">Raman</string>
+    <string name="ayanamsa_kp">Krishnamurti (KP)</string>
+    <string name="ayanamsa_true_chitra">True Chitra</string>
+    <string name="month_system_amanta">Amanta (Ends on Amavasya)</string>
+    <string name="month_system_purnimanta">Purnimanta (Ends on Purnima)</string>
+    <string name="year_system_chaitradi">Chaitradi (Chaitra Shukla 1)</string>
+    <string name="year_system_kartikadi">Gujarati (Kartika Shukla 1)</string>
+    <string name="panchang_lang_english">English</string>
+    <string name="panchang_lang_devanagari">Devanagari (हिन्दी)</string>
+    <string name="panchang_lang_both">Both</string>
+    <string name="prayer_method_karachi">Karachi (18° / 18°)</string>
+    <string name="prayer_method_mwl">Muslim World League (18° / 17°)</string>
+    <string name="prayer_method_egypt">Egyptian General Authority (19.5° / 17.5°)</string>
+    <string name="prayer_method_umm_al_qura">Umm al-Qura (18.5° / 90m)</string>
+    <string name="prayer_method_isna">ISNA (15° / 15°)</string>
+    <string name="prayer_method_kuwait">Kuwait (18° / 17.5°)</string>
+    <string name="prayer_method_qatar">Qatar (18° / 90m)</string>
+    <string name="prayer_method_singapore">Singapore (20° / 18°)</string>
+    <string name="prayer_method_turkey">Turkey Diyanet (18° / 17°)</string>
+    <string name="prayer_method_jafari">Shia Ithna-Ashari (Jafari)</string>
+    <string name="asr_school_shafi">Standard (Shafi, Maliki, Hanbali)</string>
+    <string name="asr_school_hanafi">Hanafi (2× shadow)</string>
+    <string name="high_lat_angle_based">Angle-based (1/60th)</string>
+    <string name="high_lat_one_seventh">One-seventh of night</string>
+    <string name="high_lat_middle_of_night">Middle of night</string>
+
+    <!-- Panchang Localized Name Arrays (English & Devanagari) -->
+    <string-array name="panchang_tithi_names_en">
+        <item>Pratipada</item><item>Dwitiya</item><item>Tritiya</item><item>Chaturthi</item><item>Panchami</item>
+        <item>Shashthi</item><item>Saptami</item><item>Ashtami</item><item>Navami</item><item>Dashami</item>
+        <item>Ekadashi</item><item>Dwadashi</item><item>Trayodashi</item><item>Chaturdashi</item><item>Purnima</item>
+        <item>Pratipada</item><item>Dwitiya</item><item>Tritiya</item><item>Chaturthi</item><item>Panchami</item>
+        <item>Shashthi</item><item>Saptami</item><item>Ashtami</item><item>Navami</item><item>Dashami</item>
+        <item>Ekadashi</item><item>Dwadashi</item><item>Trayodashi</item><item>Chaturdashi</item><item>Amavasya</item>
+    </string-array>
+    <string-array name="panchang_tithi_names_hi">
+        <item>प्रतिपदा</item><item>द्वितीया</item><item>तृतीया</item><item>चतुर्थी</item><item>पञ्चमी</item>
+        <item>षष्ठी</item><item>सप्तमी</item><item>अष्टमी</item><item>नवमी</item><item>दशमी</item>
+        <item>एकादशी</item><item>द्वादशी</item><item>त्रयोदशी</item><item>चतुर्दशी</item><item>पूर्णिमा</item>
+        <item>प्रतिपदा</item><item>द्वितीया</item><item>तृतीया</item><item>चतुर्थी</item><item>पञ्चमी</item>
+        <item>षष्ठी</item><item>सप्तमी</item><item>अष्टमी</item><item>नवमी</item><item>दशमी</item>
+        <item>एकादशी</item><item>द्वादशी</item><item>त्रयोदशी</item><item>चतुर्दशी</item><item>अमावस्या</item>
+    </string-array>
+
+    <string-array name="panchang_nakshatra_names_en">
+        <item>Ashwini</item><item>Bharani</item><item>Krittika</item><item>Rohini</item><item>Mrigashira</item>
+        <item>Ardra</item><item>Punarvasu</item><item>Pushya</item><item>Ashlesha</item><item>Magha</item>
+        <item>Purva Phalguni</item><item>Uttara Phalguni</item><item>Hasta</item><item>Chitra</item><item>Swati</item>
+        <item>Vishakha</item><item>Anuradha</item><item>Jyeshtha</item><item>Mula</item><item>Purva Ashadha</item>
+        <item>Uttara Ashadha</item><item>Shravana</item><item>Dhanishta</item><item>Shatabhisha</item><item>Purva Bhadrapada</item>
+        <item>Uttara Bhadrapada</item><item>Revati</item>
+    </string-array>
+    <string-array name="panchang_nakshatra_names_hi">
+        <item>अश्विनी</item><item>भरणी</item><item>कृत्तिका</item><item>रोहिणी</item><item>मृगशिरा</item>
+        <item>आर्द्रा</item><item>पुनर्वसु</item><item>पुष्य</item><item>आश्लेषा</item><item>मघा</item>
+        <item>पूर्वा फाल्गुनी</item><item>उत्तरा फाल्गुनी</item><item>हस्त</item><item>चित्रा</item><item>स्वाति</item>
+        <item>विशाखा</item><item>अनुराधा</item><item>ज्येष्ठा</item><item>मूल</item><item>पूर्वाषाढ़ा</item>
+        <item>उत्तराषाढ़ा</item><item>श्रवण</item><item>धनिष्ठा</item><item>शतभिषा</item><item>पूर्वा भाद्रपद</item>
+        <item>उत्तरा भाद्रपद</item><item>रेवती</item>
+    </string-array>
+
+    <string-array name="panchang_yoga_names_en">
+        <item>Vishkambha</item><item>Priti</item><item>Ayushman</item><item>Saubhagya</item><item>Shobhana</item>
+        <item>Atiganda</item><item>Sukarma</item><item>Dhriti</item><item>Shula</item><item>Ganda</item>
+        <item>Vriddhi</item><item>Dhruva</item><item>Vyaghata</item><item>Harshana</item><item>Vajra</item>
+        <item>Siddhi</item><item>Vyatipata</item><item>Variyana</item><item>Parigha</item><item>Shiva</item>
+        <item>Siddha</item><item>Sadhya</item><item>Shubha</item><item>Shukla</item><item>Brahma</item>
+        <item>Indra</item><item>Vaidhriti</item>
+    </string-array>
+    <string-array name="panchang_yoga_names_hi">
+        <item>विष्कम्भ</item><item>प्रीति</item><item>आयुष्मान्</item><item>सौभाग्य</item><item>शोभन</item>
+        <item>अतिगण्ड</item><item>सुकर्मा</item><item>धृति</item><item>शूल</item><item>गण्ड</item>
+        <item>वृद्धि</item><item>ध्रुव</item><item>व्याघात</item><item>हर्षण</item><item>वज्र</item>
+        <item>सिद्धि</item><item>व्यतीपात</item><item>वरीयान्</item><item>परिघ</item><item>शिव</item>
+        <item>सिद्ध</item><item>साध्य</item><item>शुभ</item><item>शुक्ल</item><item>ब्रह्म</item>
+        <item>इन्द्र</item><item>वैधृति</item>
+    </string-array>
+
+    <string-array name="panchang_karana_names_en">
+        <item>Bava</item><item>Balava</item><item>Kaulava</item><item>Taitila</item><item>Gara</item>
+        <item>Vanija</item><item>Vishti (Bhadra)</item><item>Kimstughna</item><item>Shakuni</item><item>Chatushpada</item><item>Naga</item>
+    </string-array>
+    <string-array name="panchang_karana_names_hi">
+        <item>बव</item><item>बालव</item><item>कौलव</item><item>तैतिल</item><item>गर</item>
+        <item>वणिज</item><item>विष्टि (भद्रा)</item><item>किंस्तुघ्न</item><item>शकुनि</item><item>चतुष्पद</item><item>नाग</item>
+    </string-array>
+
+    <string-array name="panchang_rashi_names_en">
+        <item>Mesha</item><item>Vrishabha</item><item>Mithuna</item><item>Karka</item><item>Simha</item><item>Kanya</item>
+        <item>Tula</item><item>Vrishchika</item><item>Dhanu</item><item>Makara</item><item>Kumbha</item><item>Meena</item>
+    </string-array>
+    <string-array name="panchang_rashi_names_hi">
+        <item>मेष</item><item>वृषभ</item><item>मिथुन</item><item>कर्क</item><item>सिंह</item><item>कन्या</item>
+        <item>तुला</item><item>वृश्चिक</item><item>धनु</item><item>मकर</item><item>कुम्भ</item><item>मीन</item>
+    </string-array>
+
+    <string-array name="panchang_month_names_en">
+        <item>Chaitra</item><item>Vaishakha</item><item>Jyeshtha</item><item>Ashadha</item><item>Shravana</item><item>Bhadrapada</item>
+        <item>Ashwin</item><item>Kartika</item><item>Margashirsha</item><item>Pausha</item><item>Magha</item><item>Phalguna</item>
+    </string-array>
+    <string-array name="panchang_month_names_hi">
+        <item>चैत्र</item><item>वैशाख</item><item>ज्येष्ठ</item><item>आषाढ़</item><item>श्रावण</item><item>भाद्रपद</item>
+        <item>आश्विन</item><item>कार्तिक</item><item>मार्गशीर्ष</item><item>पौष</item><item>माघ</item><item>फाल्गुन</item>
+    </string-array>
+
+    <string-array name="panchang_vara_names_en">
+        <item>Ravivara</item><item>Somavara</item><item>Mangalavara</item><item>Budhavara</item>
+        <item>Guruvara</item><item>Shukravara</item><item>Shanivara</item>
+    </string-array>
+    <string-array name="panchang_vara_names_hi">
+        <item>रविवार</item><item>सोमवार</item><item>मंगलवार</item><item>बुधवार</item>
+        <item>गुरुवार</item><item>शुक्रवार</item><item>शनिवार</item>
+    </string-array>
+
+    <string-array name="panchang_choghadiya_names_en">
+        <item>Amrit</item><item>Shubh</item><item>Labh</item><item>Char</item><item>Udveg</item><item>Rog</item><item>Kaal</item>
+    </string-array>
+    <string-array name="panchang_choghadiya_names_hi">
+        <item>अमृत</item><item>शुभ</item><item>लाभ</item><item>चर</item><item>उद्वेग</item><item>रोग</item><item>काल</item>
+    </string-array>
 </resources>
+
 

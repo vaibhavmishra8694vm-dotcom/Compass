@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -12,6 +13,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.utils.BacktrackRecorder
 import com.example.utils.MetalAudioStyle
+import com.example.utils.PrayerAdjustments
 import com.example.utils.SensorBias
 import com.example.utils.VibrationEngine
 
@@ -108,6 +110,26 @@ internal object SettingsKeys {
     val KEY_PLANNER_REFRACTION_ENABLED = booleanPreferencesKey("planner_refraction_enabled")
     val KEY_PLANNER_DEFAULT_DATE_RANGE_DAYS = intPreferencesKey("planner_default_date_range_days")
     val KEY_HAS_SHOWN_PLANNER_LIMITS_INFO = booleanPreferencesKey("has_shown_planner_limits_info")
+    val KEY_PANCHANG_AYANAMSA = stringPreferencesKey("panchang_ayanamsa")
+    val KEY_PANCHANG_MONTH_SYSTEM = stringPreferencesKey("panchang_month_system")
+    val KEY_PANCHANG_YEAR_SYSTEM = stringPreferencesKey("panchang_year_system")
+    val KEY_PANCHANG_NAMES_LANGUAGE = stringPreferencesKey("panchang_names_language")
+    val KEY_PANCHANG_CITY_ID = stringPreferencesKey("panchang_city_id")
+    val KEY_PRAYER_METHOD = stringPreferencesKey("prayer_method")
+    val KEY_PRAYER_ASR_SCHOOL = stringPreferencesKey("prayer_asr_school")
+    val KEY_PRAYER_HIGH_LAT_RULE = stringPreferencesKey("prayer_high_lat_rule")
+    val KEY_PRAYER_ADJ_FAJR = intPreferencesKey("prayer_adj_fajr")
+    val KEY_PRAYER_ADJ_SUNRISE = intPreferencesKey("prayer_adj_sunrise")
+    val KEY_PRAYER_ADJ_DHUHR = intPreferencesKey("prayer_adj_dhuhr")
+    val KEY_PRAYER_ADJ_ASR = intPreferencesKey("prayer_adj_asr")
+    val KEY_PRAYER_ADJ_MAGHRIB = intPreferencesKey("prayer_adj_maghrib")
+    val KEY_PRAYER_ADJ_ISHA = intPreferencesKey("prayer_adj_isha")
+    val KEY_HIJRI_ADJUSTMENT_DAYS = intPreferencesKey("hijri_adjustment_days")
+    val KEY_PRAYER_REMINDERS_ENABLED = booleanPreferencesKey("prayer_reminders_enabled")
+    val KEY_RAHU_KAAL_REMINDER_ENABLED = booleanPreferencesKey("rahu_kaal_reminder_enabled")
+    val KEY_SHOW_PANCHANG_SUMMARY_CARD = booleanPreferencesKey("show_panchang_summary_card")
+    val KEY_LAST_LATITUDE = doublePreferencesKey("last_known_latitude")
+    val KEY_LAST_LONGITUDE = doublePreferencesKey("last_known_longitude")
     val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
     val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")
     val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
@@ -197,6 +219,24 @@ internal object SettingsKeys {
         KEY_PLANNER_REFRACTION_ENABLED,
         KEY_PLANNER_DEFAULT_DATE_RANGE_DAYS,
         KEY_HAS_SHOWN_PLANNER_LIMITS_INFO,
+        KEY_PANCHANG_AYANAMSA,
+        KEY_PANCHANG_MONTH_SYSTEM,
+        KEY_PANCHANG_YEAR_SYSTEM,
+        KEY_PANCHANG_NAMES_LANGUAGE,
+        KEY_PANCHANG_CITY_ID,
+        KEY_PRAYER_METHOD,
+        KEY_PRAYER_ASR_SCHOOL,
+        KEY_PRAYER_HIGH_LAT_RULE,
+        KEY_PRAYER_ADJ_FAJR,
+        KEY_PRAYER_ADJ_SUNRISE,
+        KEY_PRAYER_ADJ_DHUHR,
+        KEY_PRAYER_ADJ_ASR,
+        KEY_PRAYER_ADJ_MAGHRIB,
+        KEY_PRAYER_ADJ_ISHA,
+        KEY_HIJRI_ADJUSTMENT_DAYS,
+        KEY_PRAYER_REMINDERS_ENABLED,
+        KEY_RAHU_KAAL_REMINDER_ENABLED,
+        KEY_SHOW_PANCHANG_SUMMARY_CARD,
     )
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
@@ -388,6 +428,26 @@ internal object SettingsKeys {
                 else -> defaults.plannerDefaultDateRangeDays
             },
             hasShownPlannerLimitsInfo = prefs[KEY_HAS_SHOWN_PLANNER_LIMITS_INFO] ?: defaults.hasShownPlannerLimitsInfo,
+            panchangAyanamsa = parseEnum(prefs[KEY_PANCHANG_AYANAMSA], defaults.panchangAyanamsa),
+            panchangMonthSystem = parseEnum(prefs[KEY_PANCHANG_MONTH_SYSTEM], defaults.panchangMonthSystem),
+            panchangYearSystem = parseEnum(prefs[KEY_PANCHANG_YEAR_SYSTEM], defaults.panchangYearSystem),
+            panchangNamesLanguage = parseEnum(prefs[KEY_PANCHANG_NAMES_LANGUAGE], defaults.panchangNamesLanguage),
+            panchangCityId = prefs[KEY_PANCHANG_CITY_ID] ?: defaults.panchangCityId,
+            prayerMethod = parseEnum(prefs[KEY_PRAYER_METHOD], defaults.prayerMethod),
+            prayerAsrSchool = parseEnum(prefs[KEY_PRAYER_ASR_SCHOOL], defaults.prayerAsrSchool),
+            prayerHighLatRule = parseEnum(prefs[KEY_PRAYER_HIGH_LAT_RULE], defaults.prayerHighLatRule),
+            prayerAdjustments = PrayerAdjustments(
+                fajrMin = prefs[KEY_PRAYER_ADJ_FAJR] ?: 0,
+                sunriseMin = prefs[KEY_PRAYER_ADJ_SUNRISE] ?: 0,
+                dhuhrMin = prefs[KEY_PRAYER_ADJ_DHUHR] ?: 0,
+                asrMin = prefs[KEY_PRAYER_ADJ_ASR] ?: 0,
+                maghribMin = prefs[KEY_PRAYER_ADJ_MAGHRIB] ?: 0,
+                ishaMin = prefs[KEY_PRAYER_ADJ_ISHA] ?: 0,
+            ).clamped(),
+            hijriAdjustmentDays = (prefs[KEY_HIJRI_ADJUSTMENT_DAYS] ?: defaults.hijriAdjustmentDays).coerceIn(-2, 2),
+            prayerRemindersEnabled = prefs[KEY_PRAYER_REMINDERS_ENABLED] ?: defaults.prayerRemindersEnabled,
+            rahuKaalReminderEnabled = prefs[KEY_RAHU_KAAL_REMINDER_ENABLED] ?: defaults.rahuKaalReminderEnabled,
+            showPanchangSummaryCard = prefs[KEY_SHOW_PANCHANG_SUMMARY_CARD] ?: defaults.showPanchangSummaryCard,
         )
     }
 
