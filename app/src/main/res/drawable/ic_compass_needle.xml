@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+
+    <!-- Exact 72dp visible-crop equivalent of ic_launcher_foreground for legacy API 24-25 icon & in-app brand logos -->
+    <path
+        android:fillColor="#FFDCE6FF"
+        android:pathData="M52.2,19.8 L41.6,41.6 L19.8,52.2 L30.4,30.4 Z" />
+
+    <path android:pathData="M52.2,19.8 L41.6,41.6 L30.4,30.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="36"
+                android:endY="36"
+                android:startX="52.2"
+                android:startY="19.8"
+                android:type="linear">
+                <item
+                    android:color="#FF3B82F6"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF8AA4FF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,33 A3,3 0 1,0 36,39 A3,3 0 1,0 36,33 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FF3B82F6" />
+</vector>

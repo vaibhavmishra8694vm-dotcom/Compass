@@ -161,10 +161,9 @@ class CompassWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.Vertical.CenterVertically,
             ) {
                 Image(
-                    provider = ImageProvider(R.drawable.ic_widget_north),
+                    provider = ImageProvider(R.drawable.ic_widget_compass),
                     contentDescription = context.getString(R.string.widget_north_icon_description),
-                    colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
-                    modifier = GlanceModifier.size(18.dp),
+                    modifier = GlanceModifier.size(22.dp),
                 )
                 Spacer(modifier = GlanceModifier.width(6.dp))
                 Text(

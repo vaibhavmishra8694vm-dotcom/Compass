@@ -1,8 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="76dp"
-        android:height="76dp"
-        android:drawable="@drawable/compass_needle_icon_1794830419769"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Full rhombus base in soft flat light blue (#DCE6FF) prevents any hairline seam at the center line -->
+    <path
+        android:fillColor="#FFDCE6FF"
+        android:pathData="M70.2,37.8 L59.6,59.6 L37.8,70.2 L48.4,48.4 Z" />
+
+    <!-- North half triangle pointing upper-right with smooth linear gradient (#3B82F6 tip -> #8AA4FF center) -->
+    <path android:pathData="M70.2,37.8 L59.6,59.6 L48.4,48.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="54"
+                android:startX="70.2"
+                android:startY="37.8"
+                android:type="linear">
+                <item
+                    android:color="#FF3B82F6"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF8AA4FF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center pivot: white circle (radius 3dp) with thin blue ring -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,51 A3,3 0 1,0 54,57 A3,3 0 1,0 54,51 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FF3B82F6" />
+</vector>

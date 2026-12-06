@@ -53,7 +53,7 @@ internal object BacktrackNotificationHelper {
         )
 
         return NotificationCompat.Builder(context, BacktrackService.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_backtrack)
+            .setSmallIcon(R.drawable.ic_notification_compass)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(R.string.backtrack_notification_text))
             .setOngoing(true)

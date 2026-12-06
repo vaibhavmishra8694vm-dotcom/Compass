@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="compass_splash_background">#FF11182A</color>
+    <color name="ic_launcher_background_color">#FFFFFFFF</color>
+    <color name="compass_splash_background">#FFFFFFFF</color>
 </resources>
