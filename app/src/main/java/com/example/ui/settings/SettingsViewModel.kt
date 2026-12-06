@@ -157,6 +157,22 @@ class SettingsStateHolder(
     fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) = persist("SetSkyTimelapse") { settingsRepository.setSkyTimelapseSpeed(speed) }
     fun toggleSkyFavorite(targetId: String) = persist("ToggleSkyFav") { settingsRepository.toggleSkyFavorite(targetId) }
 
+    fun setPlannerDefaultToleranceDeg(toleranceDeg: Float) = persist("SetPlannerTol") {
+        settingsRepository.setPlannerDefaultToleranceDeg(toleranceDeg)
+    }
+    fun setPlannerDefaultObserverHeightMeters(heightMeters: Float) = persist("SetPlannerObsH") {
+        settingsRepository.setPlannerDefaultObserverHeightMeters(heightMeters)
+    }
+    fun setPlannerRefractionEnabled(enabled: Boolean) = persist("SetPlannerRefr") {
+        settingsRepository.setPlannerRefractionEnabled(enabled)
+    }
+    fun setPlannerDefaultDateRangeDays(days: Int) = persist("SetPlannerRange") {
+        settingsRepository.setPlannerDefaultDateRangeDays(days)
+    }
+    fun markPlannerLimitsInfoShown() = persist("SetPlannerInfoShown") {
+        settingsRepository.setHasShownPlannerLimitsInfo(true)
+    }
+
     fun resetSettingsToDefaults() = persist("ResetSettings") { settingsRepository.resetToDefaults() }
     fun eraseSettingsData() = persist("EraseSettings") { settingsRepository.eraseAllAppData() }
     fun completeOnboarding() = persist("CompleteOnboarding") { settingsRepository.setOnboardingCompleted(true) }

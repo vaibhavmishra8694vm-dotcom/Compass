@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Height
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -37,6 +39,7 @@ import com.example.data.HeadingSmoothing
 import com.example.data.SkyLabelDensity
 import com.example.data.SkyNamesLanguage
 import com.example.data.SkyTimelapseSpeed
+import com.example.data.TimeFormat
 import kotlin.math.roundToInt
 
 private const val SKY_MAG_MIN = 3.0f
@@ -200,6 +203,138 @@ internal fun SkyMapSettingsSection(
         SwitchSettingItem(stringResource(R.string.sky_layer_equator), icon = Icons.Outlined.Explore, checked = settings.skyShowEquator, onCheckedChange = { pulseIfEnabled(); onSetSkyShowEquator(it) }, testTag = "setting_sky_equator_switch")
         SwitchSettingItem(stringResource(R.string.sky_layer_radec_grid), icon = Icons.Outlined.Tune, checked = settings.skyShowRaDecGrid, onCheckedChange = { pulseIfEnabled(); onSetSkyShowRaDecGrid(it) }, testTag = "setting_sky_radec_grid_switch")
         SwitchSettingItem(stringResource(R.string.sky_layer_altaz_grid), icon = Icons.Outlined.Tune, checked = settings.skyShowAltAzGrid, onCheckedChange = { pulseIfEnabled(); onSetSkyShowAltAzGrid(it) }, testTag = "setting_sky_altaz_grid_switch")
+    }
+}
+
+@Composable
+internal fun PlannerSettingsSection(
+    settings: AppSettings,
+    isDarkTheme: Boolean,
+    pulseIfEnabled: () -> Unit,
+    onSetPlannerDefaultToleranceDeg: (Float) -> Unit,
+    onSetPlannerDefaultObserverHeightMeters: (Float) -> Unit,
+    onSetPlannerRefractionEnabled: (Boolean) -> Unit,
+    onSetPlannerDefaultDateRangeDays: (Int) -> Unit,
+    onSelectTimeFormat: (TimeFormat) -> Unit,
+) {
+    SettingsSectionCard(title = stringResource(R.string.settings_section_planner), isDarkTheme = isDarkTheme) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SettingIconBadge(icon = Icons.Outlined.CenterFocusStrong)
+                    Text(
+                        text = stringResource(R.string.settings_planner_tolerance_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_planner_tolerance_value, settings.plannerDefaultToleranceDeg),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = settings.plannerDefaultToleranceDeg.coerceIn(0.25f, 3.0f),
+                onValueChange = { raw -> onSetPlannerDefaultToleranceDeg((raw * 4f).roundToInt() / 4f) },
+                valueRange = 0.25f..3.0f,
+                modifier = Modifier.fillMaxWidth().testTag("setting_planner_tolerance_slider"),
+            )
+        }
+        SectionDivider()
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SettingIconBadge(icon = Icons.Outlined.Height)
+                    Text(
+                        text = stringResource(R.string.settings_planner_obs_height_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.settings_planner_obs_height_value,
+                        settings.plannerDefaultObserverHeightMeters,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = settings.plannerDefaultObserverHeightMeters.coerceIn(0.5f, 5.0f),
+                onValueChange = { raw -> onSetPlannerDefaultObserverHeightMeters((raw * 10f).roundToInt() / 10f) },
+                valueRange = 0.5f..5.0f,
+                modifier = Modifier.fillMaxWidth().testTag("setting_planner_obs_height_slider"),
+            )
+        }
+        SectionDivider()
+
+        SwitchSettingItem(
+            headline = stringResource(R.string.settings_planner_refraction_title),
+            supporting = stringResource(R.string.settings_planner_refraction_subtitle),
+            icon = Icons.Outlined.WbSunny,
+            checked = settings.plannerRefractionEnabled,
+            onCheckedChange = { enabled -> pulseIfEnabled(); onSetPlannerRefractionEnabled(enabled) },
+            testTag = "setting_planner_refraction_switch",
+        )
+        SectionDivider()
+
+        SegmentedSettingItem(
+            headline = stringResource(R.string.settings_planner_date_range_title),
+            icon = Icons.Outlined.Schedule,
+            options = listOf(
+                30 to stringResource(R.string.planner_range_30d),
+                90 to stringResource(R.string.planner_range_90d),
+                365 to stringResource(R.string.planner_range_365d),
+                730 to stringResource(R.string.planner_range_730d),
+            ),
+            selected = settings.plannerDefaultDateRangeDays,
+            onSelect = { days ->
+                if (days != settings.plannerDefaultDateRangeDays) {
+                    pulseIfEnabled()
+                    onSetPlannerDefaultDateRangeDays(days)
+                }
+            },
+            testTagPrefix = "setting_planner_date_range",
+        )
+        SectionDivider()
+
+        SegmentedSettingItem(
+            headline = stringResource(R.string.settings_time_format_title),
+            icon = Icons.Outlined.Schedule,
+            options = listOf(
+                TimeFormat.HOUR_12 to stringResource(R.string.time_format_12h),
+                TimeFormat.HOUR_24 to stringResource(R.string.time_format_24h),
+            ),
+            selected = settings.timeFormat,
+            onSelect = { fmt ->
+                if (fmt != settings.timeFormat) {
+                    pulseIfEnabled()
+                    onSelectTimeFormat(fmt)
+                }
+            },
+            testTagPrefix = "setting_planner_time_format",
+        )
     }
 }
 

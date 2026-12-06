@@ -103,6 +103,11 @@ internal object SettingsKeys {
     val KEY_SKY_DEFAULT_FOV = floatPreferencesKey("sky_default_fov")
     val KEY_SKY_TIMELAPSE_SPEED = stringPreferencesKey("sky_timelapse_speed")
     val KEY_SKY_FAVORITES = stringSetPreferencesKey("sky_favorites")
+    val KEY_PLANNER_DEFAULT_TOLERANCE_DEG = floatPreferencesKey("planner_default_tolerance_deg")
+    val KEY_PLANNER_DEFAULT_OBSERVER_HEIGHT_M = floatPreferencesKey("planner_default_observer_height_m")
+    val KEY_PLANNER_REFRACTION_ENABLED = booleanPreferencesKey("planner_refraction_enabled")
+    val KEY_PLANNER_DEFAULT_DATE_RANGE_DAYS = intPreferencesKey("planner_default_date_range_days")
+    val KEY_HAS_SHOWN_PLANNER_LIMITS_INFO = booleanPreferencesKey("has_shown_planner_limits_info")
     val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
     val KEY_LAST_HEADING_TIMESTAMP_MS = longPreferencesKey("last_heading_timestamp_ms")
     val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
@@ -187,6 +192,11 @@ internal object SettingsKeys {
         KEY_SKY_DEFAULT_FOV,
         KEY_SKY_TIMELAPSE_SPEED,
         KEY_SKY_FAVORITES,
+        KEY_PLANNER_DEFAULT_TOLERANCE_DEG,
+        KEY_PLANNER_DEFAULT_OBSERVER_HEIGHT_M,
+        KEY_PLANNER_REFRACTION_ENABLED,
+        KEY_PLANNER_DEFAULT_DATE_RANGE_DAYS,
+        KEY_HAS_SHOWN_PLANNER_LIMITS_INFO,
     )
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
@@ -364,6 +374,20 @@ internal object SettingsKeys {
                 .coerceIn(MIN_SKY_FOV_DEG, MAX_SKY_FOV_DEG),
             skyTimelapseSpeed = parseEnum(prefs[KEY_SKY_TIMELAPSE_SPEED], defaults.skyTimelapseSpeed),
             skyFavorites = prefs[KEY_SKY_FAVORITES] ?: defaults.skyFavorites,
+            plannerDefaultToleranceDeg = (prefs[KEY_PLANNER_DEFAULT_TOLERANCE_DEG] ?: defaults.plannerDefaultToleranceDeg)
+                .coerceIn(MIN_PLANNER_TOLERANCE_DEG, MAX_PLANNER_TOLERANCE_DEG),
+            plannerDefaultObserverHeightMeters = (
+                prefs[KEY_PLANNER_DEFAULT_OBSERVER_HEIGHT_M] ?: defaults.plannerDefaultObserverHeightMeters
+                ).coerceIn(MIN_PLANNER_OBSERVER_HEIGHT_M, MAX_PLANNER_OBSERVER_HEIGHT_M),
+            plannerRefractionEnabled = prefs[KEY_PLANNER_REFRACTION_ENABLED] ?: defaults.plannerRefractionEnabled,
+            plannerDefaultDateRangeDays = when (prefs[KEY_PLANNER_DEFAULT_DATE_RANGE_DAYS]) {
+                30 -> 30
+                90 -> 90
+                365 -> 365
+                730 -> 730
+                else -> defaults.plannerDefaultDateRangeDays
+            },
+            hasShownPlannerLimitsInfo = prefs[KEY_HAS_SHOWN_PLANNER_LIMITS_INFO] ?: defaults.hasShownPlannerLimitsInfo,
         )
     }
 
@@ -373,4 +397,8 @@ internal object SettingsKeys {
     const val MAX_SKY_MAGNITUDE = 6.5f
     const val MIN_SKY_FOV_DEG = 10f
     const val MAX_SKY_FOV_DEG = 120f
+    const val MIN_PLANNER_TOLERANCE_DEG = 0.25f
+    const val MAX_PLANNER_TOLERANCE_DEG = 3.0f
+    const val MIN_PLANNER_OBSERVER_HEIGHT_M = 0.0f
+    const val MAX_PLANNER_OBSERVER_HEIGHT_M = 500.0f
 }

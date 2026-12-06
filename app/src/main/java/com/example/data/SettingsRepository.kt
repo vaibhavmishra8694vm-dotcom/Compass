@@ -436,6 +436,44 @@ class DataStoreSettingsRepository private constructor(
         }
     }
 
+    override suspend fun setPlannerDefaultToleranceDeg(toleranceDeg: Float) {
+        if (!toleranceDeg.isFinite()) return
+        dataStore.edit {
+            it[SettingsKeys.KEY_PLANNER_DEFAULT_TOLERANCE_DEG] = toleranceDeg.coerceIn(
+                SettingsKeys.MIN_PLANNER_TOLERANCE_DEG,
+                SettingsKeys.MAX_PLANNER_TOLERANCE_DEG,
+            )
+        }
+    }
+
+    override suspend fun setPlannerDefaultObserverHeightMeters(heightMeters: Float) {
+        if (!heightMeters.isFinite()) return
+        dataStore.edit {
+            it[SettingsKeys.KEY_PLANNER_DEFAULT_OBSERVER_HEIGHT_M] = heightMeters.coerceIn(
+                SettingsKeys.MIN_PLANNER_OBSERVER_HEIGHT_M,
+                SettingsKeys.MAX_PLANNER_OBSERVER_HEIGHT_M,
+            )
+        }
+    }
+
+    override suspend fun setPlannerRefractionEnabled(enabled: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_PLANNER_REFRACTION_ENABLED] = enabled }
+    }
+
+    override suspend fun setPlannerDefaultDateRangeDays(days: Int) {
+        val clamped = when {
+            days <= 30 -> 30
+            days <= 90 -> 90
+            days <= 365 -> 365
+            else -> 730
+        }
+        dataStore.edit { it[SettingsKeys.KEY_PLANNER_DEFAULT_DATE_RANGE_DAYS] = clamped }
+    }
+
+    override suspend fun setHasShownPlannerLimitsInfo(shown: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_HAS_SHOWN_PLANNER_LIMITS_INFO] = shown }
+    }
+
     override suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long) {
         dataStore.edit { prefs ->
             prefs[SettingsKeys.KEY_LAST_HEADING_DEGREES] = headingDegrees

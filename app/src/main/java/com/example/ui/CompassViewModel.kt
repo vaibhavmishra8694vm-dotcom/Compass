@@ -18,9 +18,11 @@ import com.example.data.DistanceUnit
 import com.example.data.HapticStrength
 import com.example.data.HeadingSmoothing
 import com.example.data.InMemoryBacktrackRepository
+import com.example.data.InMemoryPlannerRepository
 import com.example.data.InMemoryWaypointRepository
 import com.example.data.InterferenceSensitivity
 import com.example.data.NorthMode
+import com.example.data.PlannerRepository
 import com.example.data.ScreenshotProtection
 import com.example.data.SettingsRepository
 import com.example.data.SkyLabelDensity
@@ -56,6 +58,7 @@ import com.example.utils.VibrationAlertMode
 import com.example.utils.VibrationMode
 import com.example.utils.VibrationUnit
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 // Typealiases keep feature-package models accessible under com.example.ui for existing callers & tests
 typealias CompassTab = com.example.ui.compass.CompassTab
@@ -64,15 +67,14 @@ typealias BacktrackGuideSessionState = com.example.ui.backtrack.BacktrackGuideSe
 typealias BacktrackPendingSaveFullPrompt = com.example.ui.backtrack.BacktrackPendingSaveFullPrompt
 
 /**
- * Root coordinator ViewModel that composes the six focused feature state holders
- * ([CompassStateHolder], [TripStateHolder], [PlacesStateHolder], [BacktrackStateHolder],
- * [SettingsStateHolder], and [MetalDetectorStateHolder]) sharing the repositories supplied
- * by [AppContainer].
+ * Root coordinator ViewModel that composes the focused feature state holders
+ * sharing the repositories supplied by [AppContainer].
  */
 class CompassViewModel(
     settingsRepository: SettingsRepository,
     waypointRepository: WaypointRepository = InMemoryWaypointRepository(),
     backtrackRepository: BacktrackRepository = InMemoryBacktrackRepository(),
+    private val plannerRepository: PlannerRepository = InMemoryPlannerRepository(),
     onWidgetHeadingSaved: (suspend () -> Unit)? = null,
 ) : ViewModel() {
 
@@ -157,6 +159,15 @@ class CompassViewModel(
     }
     fun addWaypoint(name: String, latitude: Double, longitude: Double, altitude: Double?, note: String) =
         placesHolder.addWaypoint(name, latitude, longitude, altitude, note)
+    fun navigateToPlannerSpot(name: String, latitude: Double, longitude: Double) {
+        placesHolder.addAndSelectWaypoint(
+            name = name,
+            latitude = latitude,
+            longitude = longitude,
+            note = "Alignment Planner standing spot",
+        )
+        compassHolder.selectTab(CompassTab.COMPASS)
+    }
     fun renameWaypoint(id: String, newName: String) = placesHolder.renameWaypoint(id, newName)
     fun deleteWaypoint(id: String) = placesHolder.deleteWaypoint(id)
     fun resetSavedPlaces() = placesHolder.resetSavedPlaces()
@@ -270,6 +281,11 @@ class CompassViewModel(
     fun setSkyDefaultFovDeg(fovDeg: Float) = settingsHolder.setSkyDefaultFovDeg(fovDeg)
     fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) = settingsHolder.setSkyTimelapseSpeed(speed)
     fun toggleSkyFavorite(targetId: String) = settingsHolder.toggleSkyFavorite(targetId)
+    fun setPlannerDefaultToleranceDeg(toleranceDeg: Float) = settingsHolder.setPlannerDefaultToleranceDeg(toleranceDeg)
+    fun setPlannerDefaultObserverHeightMeters(heightMeters: Float) = settingsHolder.setPlannerDefaultObserverHeightMeters(heightMeters)
+    fun setPlannerRefractionEnabled(enabled: Boolean) = settingsHolder.setPlannerRefractionEnabled(enabled)
+    fun setPlannerDefaultDateRangeDays(days: Int) = settingsHolder.setPlannerDefaultDateRangeDays(days)
+    fun markPlannerLimitsInfoShown() = settingsHolder.markPlannerLimitsInfoShown()
     fun completeOnboarding() = settingsHolder.completeOnboarding()
 
     fun resetSettingsToDefaults() {
@@ -284,6 +300,10 @@ class CompassViewModel(
         compassHolder.resetSessionState()
         placesHolder.resetSavedPlaces()
         backtrackHolder.deleteAllBacktrackPaths()
+        viewModelScope.launch {
+            runCatching { plannerRepository.deleteAllPlans() }
+                .onFailure { AppErrorReporter.recordError("ErasePlans", it) }
+        }
         settingsHolder.eraseSettingsData()
     }
 
@@ -309,6 +329,7 @@ class CompassViewModel(
         private val settingsRepository: SettingsRepository,
         private val waypointRepository: WaypointRepository,
         private val backtrackRepository: BacktrackRepository = InMemoryBacktrackRepository(),
+        private val plannerRepository: PlannerRepository = InMemoryPlannerRepository(),
         private val onWidgetHeadingSaved: (suspend () -> Unit)? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -320,6 +341,7 @@ class CompassViewModel(
                 settingsRepository = settingsRepository,
                 waypointRepository = waypointRepository,
                 backtrackRepository = backtrackRepository,
+                plannerRepository = plannerRepository,
                 onWidgetHeadingSaved = onWidgetHeadingSaved,
             ) as T
         }
@@ -334,6 +356,7 @@ class CompassViewModel(
                     settingsRepository = container.settingsRepository,
                     waypointRepository = container.waypointRepository,
                     backtrackRepository = container.backtrackRepository,
+                    plannerRepository = container.plannerRepository,
                     onWidgetHeadingSaved = onWidgetHeadingSaved,
                 )
             }

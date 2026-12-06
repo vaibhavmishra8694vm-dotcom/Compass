@@ -209,6 +209,11 @@ data class AppSettings(
     val skyDefaultFovDeg: Float = 65f,
     val skyTimelapseSpeed: SkyTimelapseSpeed = SkyTimelapseSpeed.X60,
     val skyFavorites: Set<String> = emptySet(),
+    val plannerDefaultToleranceDeg: Float = 1.0f,
+    val plannerDefaultObserverHeightMeters: Float = 1.6f,
+    val plannerRefractionEnabled: Boolean = true,
+    val plannerDefaultDateRangeDays: Int = 90,
+    val hasShownPlannerLimitsInfo: Boolean = false,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -305,6 +310,11 @@ interface SettingsRepository {
     suspend fun setSkyDefaultFovDeg(fovDeg: Float) {}
     suspend fun setSkyTimelapseSpeed(speed: SkyTimelapseSpeed) {}
     suspend fun toggleSkyFavorite(targetId: String) {}
+    suspend fun setPlannerDefaultToleranceDeg(toleranceDeg: Float) {}
+    suspend fun setPlannerDefaultObserverHeightMeters(heightMeters: Float) {}
+    suspend fun setPlannerRefractionEnabled(enabled: Boolean) {}
+    suspend fun setPlannerDefaultDateRangeDays(days: Int) {}
+    suspend fun setHasShownPlannerLimitsInfo(shown: Boolean) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun resetToDefaults()

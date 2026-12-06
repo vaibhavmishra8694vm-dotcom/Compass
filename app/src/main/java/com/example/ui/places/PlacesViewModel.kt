@@ -74,6 +74,34 @@ class PlacesStateHolder(
         }
     }
 
+    fun addAndSelectWaypoint(
+        name: String,
+        latitude: Double,
+        longitude: Double,
+        altitude: Double? = null,
+        note: String = "",
+    ) {
+        val sanitizedName = WaypointValidator.sanitizeName(name)
+        if (sanitizedName.isEmpty() || !WaypointValidator.isValidCoordinates(latitude, longitude, altitude)) {
+            return
+        }
+        val sanitizedNote = WaypointValidator.sanitizeNote(note)
+        scope.launch {
+            runCatching {
+                val created = waypointRepository.addWaypoint(
+                    name = sanitizedName,
+                    latitude = latitude,
+                    longitude = longitude,
+                    altitude = altitude,
+                    note = sanitizedNote,
+                )
+                _selectedTargetId.value = created.id
+            }.onFailure { err ->
+                AppErrorReporter.recordError("PlacesAddSelect", err)
+            }
+        }
+    }
+
     fun renameWaypoint(id: String, newName: String) {
         val sanitizedName = WaypointValidator.sanitizeName(newName)
         if (sanitizedName.isEmpty()) return

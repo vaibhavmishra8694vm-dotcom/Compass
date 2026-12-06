@@ -826,5 +826,160 @@
     <string name="settings_sky_timelapse_speed_title">Time-lapse default speed</string>
     <string name="settings_about_sky_catalog_title">Offline star &amp; sky catalogs</string>
     <string name="settings_about_sky_catalog_subtitle">Yale Bright Star Catalogue (BSC5, J2000, Public Domain), IAU 88 constellations, Messier catalog, and JPL approximate planetary elements (1800–2050).</string>
+
+    <!-- Photographer's Alignment Planner -->
+    <string name="quick_action_planner">Planner</string>
+    <string name="planner_screen_title">Alignment Planner</string>
+    <string name="planner_tab_find_dates">Find dates</string>
+    <string name="planner_tab_find_spot">Find spot</string>
+    <string name="planner_tab_scout">Scout</string>
+    <string name="planner_saved_plans_cd">Saved plans</string>
+    <string name="planner_limits_info_cd">Limits and accuracy</string>
+    <string name="planner_limits_title">Geometry &amp; Accuracy</string>
+    <string name="planner_limits_message">Results are pure geometry. The app does not know about hills, buildings, trees or the weather in between, nor the real ground height. Check the spot in daylight with Scout mode.</string>
+    <string name="planner_limits_accuracy">Offline model accuracy: Sun ~0.02°, Moon ~0.1° (topocentric with parallax &amp; refraction).</string>
+    <string name="planner_limits_ack">Got it</string>
+
+    <string name="planner_observer_title">Observer</string>
+    <string name="planner_observer_gps">Current GPS</string>
+    <string name="planner_observer_place">Saved place</string>
+    <string name="planner_observer_manual">Manual</string>
+    <string name="planner_observer_waiting_gps">Waiting for GPS — or tap to enter coordinates</string>
+    <string name="planner_observer_height_label">Observer eye height (m)</string>
+    <string name="planner_observer_elev_label">Ground elevation (m)</string>
+
+    <string name="planner_target_title">Target</string>
+    <string name="planner_target_mode_coords">Place / Coords</string>
+    <string name="planner_target_mode_aim">Aim &amp; capture</string>
+    <string name="planner_target_mode_manual">Manual angles</string>
+    <string name="planner_target_name_label">Target name</string>
+    <string name="planner_target_default_name">Target</string>
+    <string name="planner_target_height_label">Target top height (m)</string>
+    <string name="planner_target_width_label">Target width (m)</string>
+    <string name="planner_target_azimuth_label">Azimuth (True °)</string>
+    <string name="planner_target_top_el_label">Top elevation (°)</string>
+    <string name="planner_target_base_el_label">Base elevation (°)</string>
+    <string name="planner_target_ang_width_label">Angular width (°)</string>
+    <string name="planner_target_distance_label">Distance (m, optional)</string>
+    <string name="planner_target_edit_button">Edit target</string>
+    <string name="planner_target_aim_button">Aim</string>
+    <string name="planner_target_summary_format">Az %1$.1f° · El %2$.1f°</string>
+    <string name="planner_target_summary_dist_format">Az %1$.1f° · El %2$.1f° · %3$s</string>
+    <string name="planner_pick_saved_place">Choose saved place</string>
+    <string name="planner_no_saved_places">No saved places yet</string>
+    <string name="planner_apply_button">Apply</string>
+    <string name="planner_invalid_coords_error">Enter valid latitude (-90..90) and longitude (-180..180)</string>
+
+    <string name="planner_aim_title">Aim &amp; Capture Target</string>
+    <string name="planner_aim_hint">Hold phone upright, place the crosshair on the top of your subject, then tap Capture.</string>
+    <string name="planner_aim_capture_button">Capture Az &amp; El</string>
+    <string name="planner_aim_heading_only">Heading-only viewfinder (camera off)</string>
+    <string name="planner_aim_enable_camera">Enable camera</string>
+
+    <string name="planner_body_label">Body</string>
+    <string name="planner_body_sun">Sun</string>
+    <string name="planner_body_moon">Moon</string>
+    <string name="planner_body_both">Both</string>
+    <string name="planner_zone_label">Alignment zone</string>
+    <string name="planner_zone_top">Centered on top</string>
+    <string name="planner_zone_anywhere">Anywhere on target</string>
+    <string name="planner_zone_horizon">Horizon behind target</string>
+    <string name="planner_tolerance_format">Tolerance: ±%1$.2f°</string>
+    <string name="planner_date_range_label">Date range</string>
+    <string name="planner_range_30d">30d</string>
+    <string name="planner_range_90d">90d</string>
+    <string name="planner_range_365d">1 yr</string>
+    <string name="planner_range_730d">2 yr</string>
+    <string name="planner_moon_illum_label">Min Moon illumination</string>
+    <string name="planner_moon_any">Any</string>
+    <string name="planner_moon_50">50%+</string>
+    <string name="planner_moon_90">90%+</string>
+    <string name="planner_moon_full">Full (96%+)</string>
+    <string name="planner_sky_cond_label">Sky condition</string>
+    <string name="planner_sky_any">Any</string>
+    <string name="planner_sky_golden">Golden hr</string>
+    <string name="planner_sky_blue">Blue hr</string>
+    <string name="planner_sky_night">Night</string>
+    <string name="planner_time_window_label">Time of day</string>
+    <string name="planner_time_all">All day</string>
+    <string name="planner_time_morning">04–11</string>
+    <string name="planner_time_evening">15–22</string>
+    <string name="planner_time_night">20–05</string>
+    <string name="planner_search_button">Find alignment dates</string>
+    <string name="planner_cancel_search">Cancel</string>
+    <string name="planner_searching_format">Scanning sky… %1$d%%</string>
+    <string name="planner_no_matches_title">No alignments found</string>
+    <string name="planner_no_matches_subtitle">Try widening the tolerance, date range, or clearing sky/illumination filters.</string>
+    <string name="planner_need_observer_hint">Set an observer location (GPS or manual) to search dates.</string>
+    <string name="planner_matches_count_format">%1$d alignment(s) found</string>
+
+    <string name="planner_badge_best">Best match</string>
+    <string name="planner_badge_full_moon">Full moon</string>
+    <string name="planner_badge_golden">Golden hour</string>
+    <string name="planner_match_error_format">Err %1$.2f° · Window %2$ds</string>
+    <string name="planner_match_moon_format">%1$s · %2$d%% lit</string>
+
+    <string name="planner_detail_title">Alignment Preview</string>
+    <string name="planner_detail_horizon_caption">Scale horizon strip (±30 min path, target &amp; disc to angular scale)</string>
+    <string name="planner_detail_open_scout">Show in AR / Scout</string>
+    <string name="planner_detail_find_spot">Find spot</string>
+    <string name="planner_detail_add_calendar">Add to calendar</string>
+    <string name="planner_detail_share">Share as text</string>
+    <string name="planner_calendar_unavailable">No calendar app available on this device</string>
+    <string name="planner_share_chooser">Share alignment plan</string>
+
+    <string name="planner_spot_need_target_coords">Set target coordinates and height (Place / Coords mode) to calculate where to stand.</string>
+    <string name="planner_spot_date_label">Date &amp; time</string>
+    <string name="planner_spot_prev_day">-1d</string>
+    <string name="planner_spot_today">Today</string>
+    <string name="planner_spot_next_day">+1d</string>
+    <string name="planner_spot_standing_title">Recommended standing spot</string>
+    <string name="planner_spot_distance_format">Stand %1$s from target at bearing %2$.1f°</string>
+    <string name="planner_spot_from_you_format">From your location: %1$s at %2$.0f°</string>
+    <string name="planner_spot_navigate_compass">Navigate with compass</string>
+    <string name="planner_spot_out_of_range_low">Body is too low (%1$.1f°). Try another time when it is above 0.3°.</string>
+    <string name="planner_spot_out_of_range_high">Body is too high (%1$.1f°). Try an earlier or later time below 75°.</string>
+    <string name="planner_spot_invalid_height">Target top height must be above observer eye height.</string>
+    <string name="planner_spot_valid_range_format">Valid distance range for this height: %1$s – %2$s</string>
+    <string name="planner_spot_scale_title">Apparent size comparison</string>
+
+    <string name="planner_photo_helper_title">Photography helper</string>
+    <string name="planner_photo_focal_label">Focal length (mm)</string>
+    <string name="planner_photo_sensor_ff">Full Frame</string>
+    <string name="planner_photo_sensor_apsc">APS-C</string>
+    <string name="planner_photo_sensor_phone">Phone eq.</string>
+    <string name="planner_photo_fov_format">FOV: %1$.1f° H × %2$.1f° V</string>
+    <string name="planner_photo_disc_cover_format">Sun/Moon covers %1$.1f%% of frame height</string>
+    <string name="planner_photo_rec_dist_format">Balanced target distance: %1$s – %2$s</string>
+
+    <string name="planner_scout_mode_camera">AR Camera</string>
+    <string name="planner_scout_mode_strip">Horizon Strip</string>
+    <string name="planner_scout_time_slider_label">Time of day</string>
+    <string name="planner_scout_live_readout_format">Aiming %1$.0f° · Pitch %2$.0f°</string>
+    <string name="planner_scout_body_readout_format">%1$s: Az %2$.1f° · El %3$.1f°</string>
+    <string name="planner_scout_target_marker">Target</string>
+
+    <string name="planner_plans_title">Saved Plans</string>
+    <string name="planner_plans_save_current">Save current plan</string>
+    <string name="planner_plans_name_label">Plan name</string>
+    <string name="planner_plans_notes_label">Notes (optional)</string>
+    <string name="planner_plans_empty">No saved plans yet (up to 20 stored encrypted on device).</string>
+    <string name="planner_plans_saved_snackbar">Plan saved</string>
+    <string name="planner_plans_full_snackbar">Plan storage full (max 20 plans). Delete one to save a new plan.</string>
+    <string name="planner_plans_invalid_snackbar">Enter a plan name and observer location first.</string>
+    <string name="planner_plans_decrypt_error">Saved plans could not be decrypted. You can reset storage to start fresh.</string>
+    <string name="planner_plans_reset_storage">Reset plan storage</string>
+    <string name="planner_plans_load">Load</string>
+    <string name="planner_plans_delete_cd">Delete plan</string>
+
+    <!-- Planner Settings Section -->
+    <string name="settings_section_planner">Alignment Planner</string>
+    <string name="settings_planner_tolerance_title">Default alignment tolerance</string>
+    <string name="settings_planner_tolerance_value">±%1$.2f°</string>
+    <string name="settings_planner_obs_height_title">Default observer height</string>
+    <string name="settings_planner_obs_height_value">%1$.1f m</string>
+    <string name="settings_planner_refraction_title">Atmospheric refraction</string>
+    <string name="settings_planner_refraction_subtitle">Apply Saemundsson horizon refraction to Sun &amp; Moon altitudes</string>
+    <string name="settings_planner_date_range_title">Default search date range</string>
 </resources>
 

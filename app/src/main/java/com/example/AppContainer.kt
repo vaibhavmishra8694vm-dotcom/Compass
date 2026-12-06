@@ -6,13 +6,16 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.data.BacktrackRepository
 import com.example.data.DataStoreSettingsRepository
 import com.example.data.EncryptedFileBacktrackRepository
+import com.example.data.EncryptedFilePlannerRepository
 import com.example.data.EncryptedFileWaypointRepository
+import com.example.data.PlannerRepository
 import com.example.data.SettingsRepository
 import com.example.data.WaypointRepository
 import com.example.ui.CompassViewModel
 import com.example.ui.backtrack.BacktrackViewModel
 import com.example.ui.metal.MetalDetectorViewModel
 import com.example.ui.places.PlacesViewModel
+import com.example.ui.planner.PlannerViewModel
 import com.example.ui.settings.SettingsViewModel
 import com.example.ui.trip.TripViewModel
 import com.example.utils.AppErrorReporter
@@ -38,6 +41,10 @@ class AppContainer private constructor(
         EncryptedFileBacktrackRepository.getInstance(appContext)
     }
 
+    val plannerRepository: PlannerRepository by lazy {
+        EncryptedFilePlannerRepository.getInstance(appContext)
+    }
+
     private val onWidgetHeadingSaved: suspend () -> Unit = {
         runCatching {
             CompassWidget.updateAllInstances(appContext)
@@ -51,6 +58,7 @@ class AppContainer private constructor(
             settingsRepository = settingsRepository,
             waypointRepository = waypointRepository,
             backtrackRepository = backtrackRepository,
+            plannerRepository = plannerRepository,
             onWidgetHeadingSaved = onWidgetHeadingSaved,
         )
 
@@ -72,6 +80,10 @@ class AppContainer private constructor(
 
     fun metalDetectorViewModelFactory(): ViewModelProvider.Factory = singleFactory {
         MetalDetectorViewModel(settingsRepository)
+    }
+
+    fun plannerViewModelFactory(): ViewModelProvider.Factory = singleFactory {
+        PlannerViewModel(plannerRepository, settingsRepository)
     }
 
     private inline fun <reified VM : ViewModel> singleFactory(

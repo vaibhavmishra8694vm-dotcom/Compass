@@ -16,6 +16,7 @@ import com.example.sensors.SensorAccuracy
 import com.example.ui.common.CalibrationBottomSheet
 import com.example.ui.compass.CompassScreen
 import com.example.ui.metal.MetalDetectorScreen
+import com.example.ui.planner.PlannerScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sky.SkyMapScreen
 import com.example.ui.vibration.VibrationMeterScreen
@@ -27,6 +28,7 @@ internal const val ROUTE_SETTINGS = "settings"
 internal const val ROUTE_METAL_DETECTOR = "metal_detector"
 internal const val ROUTE_VIBRATION_METER = "vibration_meter"
 internal const val ROUTE_SKY_MAP = "sky_map"
+internal const val ROUTE_PLANNER = "planner"
 
 /**
  * Navigation host connecting the primary Compass tab hub with Settings, Metal/EMF Detector,
@@ -157,6 +159,7 @@ internal fun CompassAppNavHost(
                 onOpenMetalDetector = { navigateSingleTop(ROUTE_METAL_DETECTOR) },
                 onOpenVibrationMeter = { navigateSingleTop(ROUTE_VIBRATION_METER) },
                 onOpenSkyMap = { navigateSingleTop(ROUTE_SKY_MAP) },
+                onOpenPlanner = { navigateSingleTop(ROUTE_PLANNER) },
             )
         }
 
@@ -189,6 +192,19 @@ internal fun CompassAppNavHost(
                 viewModel = viewModel,
                 onNavigateBack = ::popBackSafely,
                 onOpenSettings = { navigateSingleTop(ROUTE_SETTINGS) },
+            )
+        }
+
+        composable(ROUTE_PLANNER) {
+            PlannerScreen(
+                settings = settings,
+                declinationDegrees = declinationDegrees,
+                waypointsState = waypointsState,
+                onNavigateBack = ::popBackSafely,
+                onNavigateSpotWithCompass = { name, lat, lon ->
+                    viewModel.navigateToPlannerSpot(name, lat, lon)
+                    popBackSafely()
+                },
             )
         }
 
@@ -274,6 +290,10 @@ internal fun CompassAppNavHost(
                 onSelectSkySensorSmoothing = viewModel::setSkySensorSmoothing,
                 onSetSkyDefaultFovDeg = viewModel::setSkyDefaultFovDeg,
                 onSelectSkyTimelapseSpeed = viewModel::setSkyTimelapseSpeed,
+                onSetPlannerDefaultToleranceDeg = viewModel::setPlannerDefaultToleranceDeg,
+                onSetPlannerDefaultObserverHeightMeters = viewModel::setPlannerDefaultObserverHeightMeters,
+                onSetPlannerRefractionEnabled = viewModel::setPlannerRefractionEnabled,
+                onSetPlannerDefaultDateRangeDays = viewModel::setPlannerDefaultDateRangeDays,
             )
         }
     }

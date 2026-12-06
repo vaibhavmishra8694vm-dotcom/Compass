@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.HomeWork
@@ -68,6 +69,7 @@ internal fun QuickActionsGrid(
     onBacktrackTileClick: () -> Unit,
     onOpenMetalDetector: () -> Unit,
     onOpenVibrationMeter: () -> Unit,
+    onOpenPlanner: () -> Unit = {},
 ) {
     val isTrueNorth = northMode == NorthMode.TRUE_NORTH
 
@@ -200,7 +202,18 @@ internal fun QuickActionsGrid(
                     .testTag("vibration_meter_chip"),
             )
 
-            Spacer(modifier = Modifier.weight(1f))
+            QuickActionGridTile(
+                label = stringResource(R.string.quick_action_planner),
+                icon = Icons.Outlined.CenterFocusStrong,
+                isSelected = false,
+                isDarkTheme = isDarkTheme,
+                onClick = onOpenPlanner,
+                accessibilityDescription = stringResource(R.string.planner_screen_title),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("planner_chip"),
+            )
+
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.weight(1f))
         }

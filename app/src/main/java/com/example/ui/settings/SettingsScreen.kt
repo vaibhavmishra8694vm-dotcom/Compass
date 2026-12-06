@@ -154,6 +154,10 @@ fun SettingsScreen(
     onSelectSkySensorSmoothing: (HeadingSmoothing) -> Unit = {},
     onSetSkyDefaultFovDeg: (Float) -> Unit = {},
     onSelectSkyTimelapseSpeed: (SkyTimelapseSpeed) -> Unit = {},
+    onSetPlannerDefaultToleranceDeg: (Float) -> Unit = {},
+    onSetPlannerDefaultObserverHeightMeters: (Float) -> Unit = {},
+    onSetPlannerRefractionEnabled: (Boolean) -> Unit = {},
+    onSetPlannerDefaultDateRangeDays: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -380,6 +384,18 @@ fun SettingsScreen(
                         onSelectSkySensorSmoothing = onSelectSkySensorSmoothing,
                         onSetSkyDefaultFovDeg = onSetSkyDefaultFovDeg,
                         onSelectSkyTimelapseSpeed = onSelectSkyTimelapseSpeed,
+                    )
+                }
+                item(key = "planner") {
+                    PlannerSettingsSection(
+                        settings = settings,
+                        isDarkTheme = isDarkTheme,
+                        pulseIfEnabled = { pulseIfEnabled() },
+                        onSetPlannerDefaultToleranceDeg = onSetPlannerDefaultToleranceDeg,
+                        onSetPlannerDefaultObserverHeightMeters = onSetPlannerDefaultObserverHeightMeters,
+                        onSetPlannerRefractionEnabled = onSetPlannerRefractionEnabled,
+                        onSetPlannerDefaultDateRangeDays = onSetPlannerDefaultDateRangeDays,
+                        onSelectTimeFormat = onSelectTimeFormat,
                     )
                 }
                 item(key = "about") {

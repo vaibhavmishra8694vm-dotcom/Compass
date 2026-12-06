@@ -32,6 +32,7 @@ import com.example.ui.CompassAppNavHost
 import com.example.ui.CompassTab
 import com.example.ui.CompassViewModel
 import com.example.ui.OnboardingScreen
+import com.example.ui.ROUTE_PLANNER
 import com.example.ui.ROUTE_SETTINGS
 import com.example.ui.common.AppLockGateScreen
 import com.example.ui.common.DeviceCredentialBridge
@@ -100,7 +101,9 @@ class MainActivity : FragmentActivity() {
 
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
-            val isSettingsOnTop = navBackStackEntry?.destination?.route == ROUTE_SETTINGS
+            val currentRoute = navBackStackEntry?.destination?.route
+            val isSettingsOnTop = currentRoute == ROUTE_SETTINGS
+            val isPlannerOnTop = currentRoute == ROUTE_PLANNER
 
             var isCompassSensitiveSheetOpen by remember { mutableStateOf(false) }
             var showCalibrationFromSettings by remember { mutableStateOf(false) }
@@ -126,14 +129,15 @@ class MainActivity : FragmentActivity() {
             ) && deviceCanLock
 
             val isSensitiveSurfaceVisible = hasCompletedOnboarding == true && (
-                (!isSettingsOnTop && (
-                    selectedTab == CompassTab.PLACES ||
-                        tripState.isRunning ||
-                        tripState.hasStarted ||
-                        backtrackRecordingSnapshot.isRecording ||
-                        stoppedBacktrackSession != null ||
-                        backtrackGuideState != null
-                    )) ||
+                isPlannerOnTop ||
+                    (!isSettingsOnTop && (
+                        selectedTab == CompassTab.PLACES ||
+                            tripState.isRunning ||
+                            tripState.hasStarted ||
+                            backtrackRecordingSnapshot.isRecording ||
+                            stoppedBacktrackSession != null ||
+                            backtrackGuideState != null
+                        )) ||
                     isCompassSensitiveSheetOpen
                 )
 

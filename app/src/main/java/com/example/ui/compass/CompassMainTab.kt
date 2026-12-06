@@ -142,6 +142,7 @@ internal fun CompassTabContent(
     onUnlockSavedPaths: () -> Unit = {},
     onOpenMetalDetector: () -> Unit = {},
     onOpenVibrationMeter: () -> Unit = {},
+    onOpenPlanner: () -> Unit = {},
 ) {
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
@@ -413,6 +414,7 @@ internal fun CompassTabContent(
             },
             onOpenMetalDetector = onOpenMetalDetector,
             onOpenVibrationMeter = onOpenVibrationMeter,
+            onOpenPlanner = onOpenPlanner,
         )
 
         CompassInfoCardsColumn(
