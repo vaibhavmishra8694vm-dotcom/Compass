@@ -8,10 +8,10 @@
         android:shortcutShortLabel="@string/shortcut_compass_short">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetClass="com.example.MainActivity"
+            android:targetClass="com.compass.app.MainActivity"
             android:targetPackage="com.aistudio.compass.vrkmtp">
             <extra
-                android:name="com.example.EXTRA_LAUNCH_MODE"
+                android:name="com.compass.app.EXTRA_LAUNCH_MODE"
                 android:value="compass" />
         </intent>
     </shortcut>
@@ -24,10 +24,10 @@
         android:shortcutShortLabel="@string/shortcut_level_short">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetClass="com.example.MainActivity"
+            android:targetClass="com.compass.app.MainActivity"
             android:targetPackage="com.aistudio.compass.vrkmtp">
             <extra
-                android:name="com.example.EXTRA_LAUNCH_MODE"
+                android:name="com.compass.app.EXTRA_LAUNCH_MODE"
                 android:value="level" />
         </intent>
     </shortcut>
@@ -40,10 +40,10 @@
         android:shortcutShortLabel="@string/shortcut_qibla_short">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetClass="com.example.MainActivity"
+            android:targetClass="com.compass.app.MainActivity"
             android:targetPackage="com.aistudio.compass.vrkmtp">
             <extra
-                android:name="com.example.EXTRA_LAUNCH_MODE"
+                android:name="com.compass.app.EXTRA_LAUNCH_MODE"
                 android:value="qibla" />
         </intent>
     </shortcut>

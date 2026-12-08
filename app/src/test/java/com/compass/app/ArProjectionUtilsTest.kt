@@ -1,0 +1,141 @@
+package com.compass.app
+
+import com.compass.app.utils.ArProjectionUtils
+import com.compass.app.utils.OffscreenDirection
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ArProjectionUtilsTest {
+
+    @Test
+    fun projectBearingToScreenX_centersAndMapsWithinFieldOfView() {
+        val center = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 120f,
+            headingDegrees = 120f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertTrue(center.isOnScreen)
+        assertNull(center.offscreenDirection)
+        assertEquals(0.5f, center.normalizedX, 0.001f)
+        assertEquals(500f, center.xPx, 0.1f)
+
+        val quarterRight = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 135f,
+            headingDegrees = 120f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertTrue(quarterRight.isOnScreen)
+        assertEquals(0.75f, quarterRight.normalizedX, 0.001f)
+        assertEquals(750f, quarterRight.xPx, 0.1f)
+
+        val leftEdge = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 90f,
+            headingDegrees = 120f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertTrue(leftEdge.isOnScreen)
+        assertEquals(0.0f, leftEdge.normalizedX, 0.001f)
+        assertEquals(0f, leftEdge.xPx, 0.1f)
+    }
+
+    @Test
+    fun projectBearingToScreenX_handles359To0WraparoundCleanly() {
+        val clockwiseAcrossNorth = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 2f,
+            headingDegrees = 359f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertTrue(clockwiseAcrossNorth.isOnScreen)
+        assertNull(clockwiseAcrossNorth.offscreenDirection)
+        assertEquals(3f, clockwiseAcrossNorth.signedDeltaDegrees, 0.001f)
+        assertEquals(0.55f, clockwiseAcrossNorth.normalizedX, 0.001f)
+        assertEquals(550f, clockwiseAcrossNorth.xPx, 0.1f)
+
+        val counterClockwiseAcrossNorth = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 359f,
+            headingDegrees = 2f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertTrue(counterClockwiseAcrossNorth.isOnScreen)
+        assertNull(counterClockwiseAcrossNorth.offscreenDirection)
+        assertEquals(-3f, counterClockwiseAcrossNorth.signedDeltaDegrees, 0.001f)
+        assertEquals(0.45f, counterClockwiseAcrossNorth.normalizedX, 0.001f)
+        assertEquals(450f, counterClockwiseAcrossNorth.xPx, 0.1f)
+    }
+
+    @Test
+    fun projectBearingToScreenX_detectsOffscreenEdgeArrowDirectionsIncludingWraparound() {
+        // Heading 350°, target 40° -> +50° clockwise (> 30° half-FOV) -> turn RIGHT
+        val offscreenRight = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 40f,
+            headingDegrees = 350f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertFalse(offscreenRight.isOnScreen)
+        assertEquals(OffscreenDirection.RIGHT, offscreenRight.offscreenDirection)
+        assertEquals(50f, offscreenRight.signedDeltaDegrees, 0.001f)
+
+        // Heading 10°, target 310° -> -60° counter-clockwise (< -30° half-FOV) -> turn LEFT
+        val offscreenLeft = ArProjectionUtils.projectBearingToScreenX(
+            targetBearingDegrees = 310f,
+            headingDegrees = 10f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertFalse(offscreenLeft.isOnScreen)
+        assertEquals(OffscreenDirection.LEFT, offscreenLeft.offscreenDirection)
+        assertEquals(-60f, offscreenLeft.signedDeltaDegrees, 0.001f)
+    }
+
+    @Test
+    fun projectSphericalPoint_mapsElevationAbovePitchUpwardOnScreen() {
+        val above = ArProjectionUtils.projectSphericalPoint(
+            targetBearingDegrees = 180f,
+            targetAltitudeDegrees = 25f,
+            headingDegrees = 180f,
+            cameraPitchDegrees = 10f,
+            horizontalFovDegrees = 60f,
+            verticalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+            viewportHeightPx = 2000f,
+        )
+        assertTrue(above.isVerticallyInView)
+        assertEquals(0.25f, above.normalizedY, 0.001f)
+        assertEquals(500f, above.yPx, 0.1f)
+    }
+
+    @Test
+    fun computeEffectiveFovDegrees_accountsForPortraitCroppingAndFallsBackSafely() {
+        val (fallbackH, fallbackV) = ArProjectionUtils.computeEffectiveFovDegrees(
+            sensorWidthMm = 0f,
+            sensorHeightMm = 0f,
+            focalLengthMm = 0f,
+            viewWidthPx = 1080f,
+            viewHeightPx = 1920f,
+            sensorOrientationDeg = 90,
+        )
+        assertEquals(ArProjectionUtils.DEFAULT_HORIZONTAL_FOV_DEG, fallbackH, 0.001f)
+        assertEquals(ArProjectionUtils.DEFAULT_VERTICAL_FOV_DEG, fallbackV, 0.001f)
+
+        // Standard 4:3 landscape sensor rotated 90° into portrait 9:16 PreviewView
+        val (hFov, vFov) = ArProjectionUtils.computeEffectiveFovDegrees(
+            sensorWidthMm = 6.4f,
+            sensorHeightMm = 4.8f,
+            focalLengthMm = 4.5f,
+            viewWidthPx = 1080f,
+            viewHeightPx = 1920f,
+            sensorOrientationDeg = 90,
+        )
+        assertTrue(hFov in 35f..65f)
+        assertTrue(vFov > hFov)
+    }
+}

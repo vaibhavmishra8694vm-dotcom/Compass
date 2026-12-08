@@ -1,0 +1,135 @@
+package com.compass.app.core.location
+
+import android.content.Context
+import com.compass.app.data.AesGcmCryptoHelper
+import com.compass.app.data.AndroidKeystoreKeyProvider
+import com.compass.app.utils.AppErrorReporter
+import org.json.JSONObject
+import java.io.File
+import java.nio.charset.StandardCharsets
+
+/**
+ * Persists the last known GPS location in AES-256-GCM encrypted storage using the
+ * existing AndroidKeyStore alias (`compass_waypoints_aes_gcm_v1`) without altering
+ * any existing encrypted data files (`waypoints.enc`, `backtrack_paths.enc`, etc.).
+ */
+interface LastKnownLocationStore {
+    fun load(): ActiveLocation?
+    fun save(location: ActiveLocation)
+    fun clear()
+}
+
+class InMemoryLastKnownLocationStore : LastKnownLocationStore {
+    @Volatile
+    private var saved: ActiveLocation? = null
+
+    override fun load(): ActiveLocation? = saved
+
+    override fun save(location: ActiveLocation) {
+        saved = location.copy(source = LocationSource.LAST_KNOWN, quality = LocationQuality.WEAK)
+    }
+
+    override fun clear() {
+        saved = null
+    }
+}
+
+class EncryptedLastKnownLocationStore(
+    private val file: File,
+    private val crypto: AesGcmCryptoHelper,
+) : LastKnownLocationStore {
+
+    private val lock = Any()
+
+    override fun load(): ActiveLocation? = synchronized(lock) {
+        if (!file.exists()) return null
+        runCatching {
+            val cipherBytes = file.readBytes()
+            val plain = String(crypto.decrypt(cipherBytes), StandardCharsets.UTF_8)
+            val json = JSONObject(plain)
+            val lat = json.getDouble(KEY_LAT)
+            val lon = json.getDouble(KEY_LON)
+            val ts = json.getLong(KEY_TIMESTAMP)
+            if (!LocationFixValidator.isCoordinateValid(lat, lon) || ts <= 0L) return null
+            val alt = if (json.has(KEY_ALT) && !json.isNull(KEY_ALT)) {
+                json.getDouble(KEY_ALT).takeIf { it.isFinite() }
+            } else {
+                null
+            }
+            val acc = if (json.has(KEY_ACC) && !json.isNull(KEY_ACC)) {
+                json.getDouble(KEY_ACC).toFloat().takeIf { it.isFinite() && it > 0f }
+            } else {
+                null
+            }
+            val nearest = NearestCityLocator.findNearest(lat, lon)
+            ActiveLocation(
+                latitude = lat,
+                longitude = lon,
+                altitudeMeters = alt,
+                accuracyMeters = acc,
+                timestampMillis = ts,
+                source = LocationSource.LAST_KNOWN,
+                nearestCityLabel = nearest?.displayLabel,
+                nearestCityDistanceKm = nearest?.distanceKm,
+                quality = LocationQuality.WEAK,
+            )
+        }.onFailure { err ->
+            AppErrorReporter.recordError("LastKnownLocationRead", err)
+        }.getOrNull()
+    }
+
+    override fun save(location: ActiveLocation) {
+        synchronized(lock) {
+            if (!LocationFixValidator.isCoordinateValid(location.latitude, location.longitude)) return
+            runCatching {
+                val json = JSONObject().apply {
+                    put(KEY_LAT, location.latitude)
+                    put(KEY_LON, location.longitude)
+                    put(KEY_TIMESTAMP, location.timestampMillis)
+                    if (location.altitudeMeters != null && location.altitudeMeters.isFinite()) {
+                        put(KEY_ALT, location.altitudeMeters)
+                    }
+                    if (location.accuracyMeters != null && location.accuracyMeters.isFinite()) {
+                        put(KEY_ACC, location.accuracyMeters.toDouble())
+                    }
+                }
+                val encrypted = crypto.encrypt(json.toString().toByteArray(StandardCharsets.UTF_8))
+                val temp = File(file.parentFile, "${file.name}.tmp")
+                temp.writeBytes(encrypted)
+                if (!temp.renameTo(file)) {
+                    file.writeBytes(encrypted)
+                    temp.delete()
+                }
+            }.onFailure { err ->
+                AppErrorReporter.recordError("LastKnownLocationWrite", err)
+            }
+        }
+    }
+
+    override fun clear() {
+        synchronized(lock) {
+            runCatching {
+                if (file.exists()) file.delete()
+            }.onFailure { err ->
+                AppErrorReporter.recordError("LastKnownLocationClear", err)
+            }
+        }
+    }
+
+    companion object {
+        private const val FILE_NAME = "last_known_location.enc"
+        private const val KEY_LAT = "lat"
+        private const val KEY_LON = "lon"
+        private const val KEY_ALT = "alt"
+        private const val KEY_ACC = "acc"
+        private const val KEY_TIMESTAMP = "ts"
+
+        fun create(context: Context): EncryptedLastKnownLocationStore {
+            val appCtx = context.applicationContext
+            return EncryptedLastKnownLocationStore(
+                file = File(appCtx.filesDir, FILE_NAME),
+                crypto = AesGcmCryptoHelper(AndroidKeystoreKeyProvider()),
+            )
+        }
+    }
+}

@@ -1,0 +1,385 @@
+package com.compass.app.sensors
+
+import android.hardware.SensorManager
+import android.view.Surface
+import androidx.compose.runtime.Immutable
+import com.compass.app.data.InterferenceSensitivity
+import com.compass.app.data.VerticalMode
+import com.compass.app.utils.DirectionUtils
+import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Calibration accuracy reported by Android's magnetic/rotation sensors.
+ */
+enum class SensorAccuracy {
+    HIGH,
+    MEDIUM,
+    LOW,
+    UNRELIABLE,
+}
+
+/**
+ * Classification of the measured ambient magnetic field strength in microtesla (uT).
+ * Normal Earth magnetic field typically ranges between 25 uT and 65 uT at Normal sensitivity.
+ */
+enum class MagneticFieldStatus {
+    GOOD,
+    INTERFERENCE,
+}
+
+/**
+ * Combined reliability indicator shown in the Sensor Status info panel.
+ */
+enum class OverallCompassStatus {
+    RELIABLE,
+    CHECK_CALIBRATION,
+    INTERFERENCE,
+}
+
+/**
+ * Device holding posture used to switch between flat dial and upright camera-pointing tape.
+ */
+enum class PhonePosture {
+    FLAT,
+    UPRIGHT,
+}
+
+/**
+ * UI-ready state of the device compass sensor pipeline.
+ */
+@Immutable
+sealed interface CompassSensorStatus {
+    data object WaitingForSensor : CompassSensorStatus
+
+    @Immutable
+    data class Active(
+        val headingDegrees: Float,
+        val accuracy: SensorAccuracy,
+        val fieldMagnitudeUt: Float? = null,
+        val isMagneticInterference: Boolean = false,
+        val cameraPitchDegrees: Float = 0f,
+        val estimatedUncertaintyDeg: Int = 5,
+    ) : CompassSensorStatus
+
+    data object NoSensor : CompassSensorStatus
+
+    @Immutable
+    data class Error(val message: String) : CompassSensorStatus
+}
+
+/**
+ * Combined lifecycle-aware snapshot emitted by [rememberCompassHeading].
+ */
+@Immutable
+data class CompassHeadingState(
+    val sensorStatus: CompassSensorStatus = CompassSensorStatus.WaitingForSensor,
+    val detectedPosture: PhonePosture = PhonePosture.FLAT,
+)
+
+/**
+ * Pure combiner for compass accuracy and magnetic interference state.
+ */
+fun combineCompassStatus(
+    accuracy: SensorAccuracy,
+    isMagneticInterference: Boolean,
+): OverallCompassStatus = when {
+    isMagneticInterference -> OverallCompassStatus.INTERFERENCE
+    accuracy == SensorAccuracy.LOW || accuracy == SensorAccuracy.UNRELIABLE -> OverallCompassStatus.CHECK_CALIBRATION
+    else -> OverallCompassStatus.RELIABLE
+}
+
+/**
+ * Estimates realistic compass heading uncertainty in whole degrees (`±X°`, floored at 2° and capped
+ * at 30°) from Android's sensor accuracy rating, magnetic interference / field anomaly, and
+ * recent steady-state heading jitter.
+ */
+fun estimateHeadingUncertaintyDeg(
+    accuracy: SensorAccuracy,
+    isMagneticInterference: Boolean,
+    fieldMagnitudeUt: Float?,
+    headingJitterDeg: Float = 0f,
+): Int {
+    val baseDeg = when (accuracy) {
+        SensorAccuracy.HIGH -> 3f
+        SensorAccuracy.MEDIUM -> 6f
+        SensorAccuracy.LOW -> 12f
+        SensorAccuracy.UNRELIABLE -> 20f
+    }
+    val fieldAnomaly = fieldMagnitudeUt != null &&
+        fieldMagnitudeUt.isFinite() &&
+        (fieldMagnitudeUt < 25f || fieldMagnitudeUt > 65f)
+    val interferencePenalty = if (isMagneticInterference || fieldAnomaly) 8f else 0f
+    val jitterPenalty = if (headingJitterDeg.isFinite() && headingJitterDeg > 0f) {
+        headingJitterDeg.coerceAtMost(10f)
+    } else {
+        0f
+    }
+    return (baseDeg + interferencePenalty + jitterPenalty).roundToInt().coerceIn(2, 30)
+}
+
+/**
+ * Computes RMS circular spread (in degrees) of the first [count] raw heading samples in [samples].
+ * Returns 0 if fewer than 3 samples are available or if the user is actively turning the phone.
+ */
+fun computeCircularJitterDeg(samples: FloatArray, count: Int): Float {
+    val n = count.coerceAtMost(samples.size)
+    if (n < 3) return 0f
+    // Ignore window when user is actively turning (any consecutive step >= 4 deg)
+    for (i in 1 until n) {
+        if (abs(DirectionUtils.shortestAngleDelta(samples[i - 1], samples[i])) >= 4f) {
+            return 0f
+        }
+    }
+    var sumSin = 0.0
+    var sumCos = 0.0
+    for (i in 0 until n) {
+        val rad = Math.toRadians(samples[i].toDouble())
+        sumSin += kotlin.math.sin(rad)
+        sumCos += kotlin.math.cos(rad)
+    }
+    val meanDeg = DirectionUtils.normalizeAngle(
+        Math.toDegrees(atan2(sumSin, sumCos)).toFloat(),
+    )
+    var sumSq = 0.0
+    for (i in 0 until n) {
+        val d = DirectionUtils.shortestAngleDelta(meanDeg, samples[i]).toDouble()
+        sumSq += d * d
+    }
+    val rms = sqrt(sumSq / n).toFloat()
+    return if (rms.isFinite()) rms else 0f
+}
+
+/**
+ * Pure helper to compute magnetic field vector magnitude in microtesla (uT).
+ */
+fun computeFieldMagnitudeUt(x: Float, y: Float, z: Float): Float =
+    sqrt(x * x + y * y + z * z)
+
+/**
+ * Pure classifier for magnetic field strength: within [sensitivity] range (default 25..65 uT) is Good;
+ * outside is Interference.
+ */
+fun classifyMagneticFieldUt(
+    magnitudeUt: Float,
+    sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
+): MagneticFieldStatus =
+    if (magnitudeUt in sensitivity.minNormalUt..sensitivity.maxNormalUt) {
+        MagneticFieldStatus.GOOD
+    } else {
+        MagneticFieldStatus.INTERFERENCE
+    }
+
+/**
+ * Pure stateful debouncer ensuring abnormal magnetic readings persist for the threshold duration
+ * before triggering a warning, preventing UI flicker from transient spikes.
+ */
+class InterferenceDebouncer(
+    private val thresholdMs: Long? = null,
+) {
+    private var abnormalSinceMs: Long? = null
+
+    fun update(
+        magnitudeUt: Float,
+        nowMs: Long,
+        sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
+        enabled: Boolean = true,
+    ): Boolean {
+        if (!enabled) {
+            abnormalSinceMs = null
+            return false
+        }
+        val effectiveThresholdMs = thresholdMs ?: sensitivity.debounceMs
+        return when (classifyMagneticFieldUt(magnitudeUt, sensitivity)) {
+            MagneticFieldStatus.GOOD -> {
+                abnormalSinceMs = null
+                false
+            }
+            MagneticFieldStatus.INTERFERENCE -> {
+                val start = abnormalSinceMs ?: nowMs.also { abnormalSinceMs = it }
+                (nowMs - start) >= effectiveThresholdMs
+            }
+        }
+    }
+
+    companion object {
+        const val INTERFERENCE_DEBOUNCE_MS = 1_500L
+    }
+}
+
+private const val POSTURE_FLAT_MAX_DEG = 35f
+private const val POSTURE_UPRIGHT_MIN_DEG = 55f
+private const val MAX_CAMERA_PITCH_DEG = 85f
+
+/**
+ * Pure classifier that determines whether the phone is held [PhonePosture.FLAT] or
+ * [PhonePosture.UPRIGHT] from the 3D gravity vector, with hysteresis between 35° and 55°
+ * from horizontal so holding near 45° does not flicker between modes.
+ */
+fun classifyPostureFromGravity(
+    gx: Float,
+    gy: Float,
+    gz: Float,
+    previousPosture: PhonePosture = PhonePosture.FLAT,
+): PhonePosture {
+    val horizontalMag = sqrt(gx * gx + gy * gy)
+    val verticalMag = abs(gz)
+    if (horizontalMag == 0f && verticalMag == 0f) return previousPosture
+
+    // Angle of screen plane from horizontal works identically face-up, face-down, portrait, or landscape
+    val tiltFromHorizontalDeg = Math.toDegrees(
+        atan2(horizontalMag.toDouble(), verticalMag.toDouble()),
+    ).toFloat()
+
+    return when {
+        tiltFromHorizontalDeg <= POSTURE_FLAT_MAX_DEG -> PhonePosture.FLAT
+        tiltFromHorizontalDeg >= POSTURE_UPRIGHT_MIN_DEG -> PhonePosture.UPRIGHT
+        else -> previousPosture
+    }
+}
+
+/**
+ * Resolves the effective [PhonePosture] from the user's [VerticalMode] setting and detected posture.
+ */
+fun resolveEffectivePosture(
+    detectedPosture: PhonePosture,
+    verticalMode: VerticalMode,
+): PhonePosture = when (verticalMode) {
+    VerticalMode.AUTO -> detectedPosture
+    VerticalMode.ALWAYS_FLAT -> PhonePosture.FLAT
+    VerticalMode.ALWAYS_VERTICAL -> PhonePosture.UPRIGHT
+}
+
+/**
+ * Selects [SensorManager.remapCoordinateSystem] axes for [posture] and [displayRotation].
+ *
+ * For portrait [PhonePosture.UPRIGHT], `AXIS_X to AXIS_Z` maps device `+Y` (top of phone) to `+Z_new`
+ * so the new forward axis `+Y_new` equals `-Z_device` — the direction the back camera points.
+ */
+internal fun selectRemapAxes(
+    posture: PhonePosture,
+    displayRotation: Int,
+): Pair<Int, Int> = when (posture) {
+    PhonePosture.FLAT -> when (displayRotation) {
+        Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+        Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+        Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+        else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+    }
+    PhonePosture.UPRIGHT -> when (displayRotation) {
+        Surface.ROTATION_90 -> SensorManager.AXIS_Z to SensorManager.AXIS_MINUS_X
+        Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
+        Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_X
+        else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
+    }
+}
+
+/**
+ * Pure helper that computes the compass heading in `[0, 360)` degrees and camera elevation pitch
+ * in `[-85, 85]` degrees from a 3x3 row-major [rotationMatrix] for [posture] and [displayRotation].
+ */
+fun computeHeadingAndPitchFromRotationMatrix(
+    rotationMatrix: FloatArray,
+    posture: PhonePosture,
+    displayRotation: Int = Surface.ROTATION_0,
+    remappedBuffer: FloatArray = FloatArray(9),
+    orientationBuffer: FloatArray = FloatArray(3),
+): Pair<Float, Float> {
+    require(rotationMatrix.size >= 9) { "rotationMatrix must have at least 9 elements" }
+    val (axisX, axisY) = selectRemapAxes(
+        posture = posture,
+        displayRotation = displayRotation,
+    )
+    // Always populate remappedBuffer using the exact AOSP remapCoordinateSystem algorithm first,
+    // and also call SensorManager.remapCoordinateSystem when running on an Android runtime.
+    remapCoordinateSystemPure(rotationMatrix, axisX, axisY, remappedBuffer)
+    runCatching {
+        SensorManager.remapCoordinateSystem(rotationMatrix, axisX, axisY, remappedBuffer)
+    }
+
+    // Compute azimuth and pitch from Column 1 of the remapped rotation matrix
+    // (matches SensorManager.getOrientation(remappedBuffer, orientationBuffer) exactly).
+    orientationBuffer[0] = atan2(remappedBuffer[1].toDouble(), remappedBuffer[4].toDouble()).toFloat()
+    orientationBuffer[1] = asin((-remappedBuffer[7]).coerceIn(-1f, 1f).toDouble()).toFloat()
+    orientationBuffer[2] = atan2((-remappedBuffer[6]).toDouble(), remappedBuffer[8].toDouble()).toFloat()
+    runCatching {
+        SensorManager.getOrientation(remappedBuffer, orientationBuffer)
+    }
+    // If running against unmocked android.jar stubs in JVM unit tests where getOrientation is a no-op,
+    // ensure orientationBuffer retains the exact atan2/asin values.
+    if (orientationBuffer[0] == 0f && (remappedBuffer[1] != 0f || remappedBuffer[4] < 0f)) {
+        orientationBuffer[0] = atan2(remappedBuffer[1].toDouble(), remappedBuffer[4].toDouble()).toFloat()
+        orientationBuffer[1] = asin((-remappedBuffer[7]).coerceIn(-1f, 1f).toDouble()).toFloat()
+        orientationBuffer[2] = atan2((-remappedBuffer[6]).toDouble(), remappedBuffer[8].toDouble()).toFloat()
+    }
+
+    val headingDegrees = DirectionUtils.normalizeAngle(
+        Math.toDegrees(orientationBuffer[0].toDouble()).toFloat(),
+    )
+    val pitchDegrees = (-Math.toDegrees(orientationBuffer[1].toDouble()).toFloat())
+        .coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
+    return headingDegrees to pitchDegrees
+}
+
+/**
+ * Pure helper returning only the normalized compass heading `[0, 360)` in degrees from a
+ * 3x3 row-major [rotationMatrix] for the given [posture] and [displayRotation].
+ */
+fun computeHeadingFromRotationMatrix(
+    rotationMatrix: FloatArray,
+    posture: PhonePosture,
+    displayRotation: Int = Surface.ROTATION_0,
+): Float = computeHeadingAndPitchFromRotationMatrix(
+    rotationMatrix = rotationMatrix,
+    posture = posture,
+    displayRotation = displayRotation,
+).first
+
+/**
+ * Pure implementation of AOSP's `SensorManager.remapCoordinateSystemImpl` for 3x3 matrices,
+ * ensuring deterministic behavior in both Android runtimes and pure JVM unit tests.
+ */
+internal fun remapCoordinateSystemPure(
+    inR: FloatArray,
+    X: Int,
+    Y: Int,
+    outR: FloatArray,
+): Boolean {
+    if (inR.size < 9 || outR.size < 9) return false
+    if ((X and 0x7C) != 0 || (Y and 0x7C) != 0) return false
+    if ((X and 0x3) == 0 || (Y and 0x3) == 0) return false
+    if ((X and 0x3) == (Y and 0x3)) return false
+
+    var Z = X xor Y
+    val x = (X and 0x3) - 1
+    val y = (Y and 0x3) - 1
+    val z = (Z and 0x3) - 1
+
+    val axisY = (z + 1) % 3
+    val axisZ = (z + 2) % 3
+    if (((x xor axisY) or (y xor axisZ)) != 0) {
+        Z = Z xor 0x80
+    }
+
+    val sx = X >= 0x80
+    val sy = Y >= 0x80
+    val sz = Z >= 0x80
+
+    for (j in 0 until 3) {
+        val offset = j * 3
+        for (i in 0 until 3) {
+            if (x == i) outR[offset + i] = if (sx) -inR[offset + 0] else inR[offset + 0]
+            if (y == i) outR[offset + i] = if (sy) -inR[offset + 1] else inR[offset + 1]
+            if (z == i) outR[offset + i] = if (sz) -inR[offset + 2] else inR[offset + 2]
+        }
+    }
+    return true
+}
+
+/**
+ * Rounds any degree value into the canonical `[0, 359]` integer display range.
+ */
+fun Float.roundedDegrees(): Int = (DirectionUtils.normalizeAngle(this).roundToInt()) % 360

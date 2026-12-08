@@ -1,0 +1,545 @@
+package com.compass.app.core.location
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Looper
+import androidx.core.location.LocationListenerCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.core.location.LocationRequestCompat
+import com.compass.app.core.time.TimeProvider
+import com.compass.app.data.SettingsRepository
+import com.compass.app.location.LocationStatus
+import com.compass.app.utils.AppErrorReporter
+import com.compass.app.utils.PermissionManager
+import com.compass.app.utils.WorldCity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Reference-counted handle representing an active consumer of [LocationRepository].
+ * Closing or releasing the lease decrements the consumer count and stops hardware
+ * listeners automatically when the last consumer releases.
+ */
+interface LocationLease : AutoCloseable {
+    val highAccuracy: Boolean
+    override fun close()
+}
+
+/**
+ * Single source of truth for the app's Active Location across all features.
+ *
+ * Resolution priority:
+ * 1. Valid live GPS (or network-assisted when [LocationSourceMode.AUTOMATIC]) fix
+ * 2. Encrypted last-known location with timestamp
+ * 3. User-picked Home / Saved place / City / Manual location
+ */
+interface LocationRepository {
+    val activeLocation: StateFlow<ActiveLocation?>
+    val locationStatus: StateFlow<LocationStatus>
+    val locationQuality: StateFlow<LocationQuality>
+    val activeConsumerCount: StateFlow<Int>
+
+    fun acquire(highAccuracy: Boolean = false): LocationLease
+    fun setHomeLocation(location: ActiveLocation)
+    fun setHomeCity(city: WorldCity)
+    fun clearHomeLocation()
+    fun ingestLiveFix(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double?,
+        accuracyMeters: Float?,
+        timestampMillis: Long,
+        speedMetersPerSecond: Float? = null,
+        speedAccuracyMetersPerSecond: Float? = null,
+    ): Boolean
+    fun clearPersistedLastKnown()
+}
+
+/**
+ * Platform-independent core engine for [LocationRepository] so priority, fallback,
+ * stale-fix rejection, nearest-city lookup, and reference counting are 100% JVM unit-testable.
+ */
+open class CoreLocationRepository(
+    private val timeProvider: TimeProvider,
+    private val lastKnownStore: LastKnownLocationStore,
+    private val maxAccuracyProvider: () -> Float = { LocationFixValidator.DEFAULT_MAX_ACCURACY_METERS },
+    private val sourceModeProvider: () -> LocationSourceMode = { LocationSourceMode.AUTOMATIC },
+    private val onHardwareActiveChanged: (active: Boolean, highAccuracy: Boolean, mode: LocationSourceMode) -> Unit = { _, _, _ -> },
+) : LocationRepository {
+
+    private val lock = Any()
+    private val activeLeases = mutableSetOf<LeaseToken>()
+
+    private var liveLocation: ActiveLocation? = null
+    private var lastKnownLocation: ActiveLocation? = lastKnownStore.load()
+    private var homeLocation: ActiveLocation? = null
+    private var lastHardwareActive: Boolean = false
+    private var lastHardwareHighAccuracy: Boolean = false
+    private var lastHardwareMode: LocationSourceMode = sourceModeProvider()
+
+    private val _activeLocation = MutableStateFlow<ActiveLocation?>(null)
+    override val activeLocation: StateFlow<ActiveLocation?> = _activeLocation.asStateFlow()
+
+    private val _locationStatus = MutableStateFlow<LocationStatus>(LocationStatus.Idle)
+    override val locationStatus: StateFlow<LocationStatus> = _locationStatus.asStateFlow()
+
+    private val _locationQuality = MutableStateFlow(LocationQuality.NONE)
+    override val locationQuality: StateFlow<LocationQuality> = _locationQuality.asStateFlow()
+
+    private val _activeConsumerCount = MutableStateFlow(0)
+    override val activeConsumerCount: StateFlow<Int> = _activeConsumerCount.asStateFlow()
+
+    init {
+        recomputeActiveLocationLocked()
+    }
+
+    override fun acquire(highAccuracy: Boolean): LocationLease {
+        val token = LeaseToken(highAccuracy)
+        synchronized(lock) {
+            activeLeases.add(token)
+            _activeConsumerCount.value = activeLeases.size
+            syncHardwareRegistrationLocked()
+        }
+        return token
+    }
+
+    private fun release(token: LeaseToken) {
+        synchronized(lock) {
+            if (activeLeases.remove(token)) {
+                _activeConsumerCount.value = activeLeases.size
+                syncHardwareRegistrationLocked()
+            }
+        }
+    }
+
+    fun refreshHardwareConfig() {
+        synchronized(lock) {
+            syncHardwareRegistrationLocked(forceNotify = true)
+        }
+    }
+
+    fun markStatus(status: LocationStatus) {
+        synchronized(lock) {
+            if (liveLocation == null || status is LocationStatus.Granted) {
+                _locationStatus.value = status
+            }
+        }
+    }
+
+    override fun setHomeLocation(location: ActiveLocation) {
+        synchronized(lock) {
+            if (!LocationFixValidator.isCoordinateValid(location.latitude, location.longitude)) return
+            val nearest = NearestCityLocator.findNearest(location.latitude, location.longitude)
+            homeLocation = location.copy(
+                nearestCityLabel = location.nearestCityLabel ?: nearest?.displayLabel,
+                nearestCityDistanceKm = location.nearestCityDistanceKm ?: nearest?.distanceKm,
+                quality = LocationQuality.GOOD,
+            )
+            recomputeActiveLocationLocked()
+        }
+    }
+
+    override fun setHomeCity(city: WorldCity) {
+        setHomeLocation(
+            ActiveLocation(
+                latitude = city.latitude,
+                longitude = city.longitude,
+                altitudeMeters = city.elevationMeters,
+                accuracyMeters = null,
+                timestampMillis = timeProvider.realNowMillis(),
+                source = LocationSource.CITY_LIST,
+                label = "${city.name}, ${city.country}",
+                nearestCityLabel = "${city.name}, ${city.country}",
+                nearestCityDistanceKm = 0.0,
+                quality = LocationQuality.GOOD,
+            ),
+        )
+    }
+
+    override fun clearHomeLocation() {
+        synchronized(lock) {
+            homeLocation = null
+            recomputeActiveLocationLocked()
+        }
+    }
+
+    override fun ingestLiveFix(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double?,
+        accuracyMeters: Float?,
+        timestampMillis: Long,
+        speedMetersPerSecond: Float?,
+        speedAccuracyMetersPerSecond: Float?,
+    ): Boolean {
+        val nowMs = timeProvider.realNowMillis()
+        val maxAcc = maxAccuracyProvider().coerceAtLeast(5f)
+        synchronized(lock) {
+            val accepted = LocationFixValidator.shouldAcceptLiveFix(
+                latitude = latitude,
+                longitude = longitude,
+                accuracyMeters = accuracyMeters,
+                timestampMillis = timestampMillis,
+                nowMillis = nowMs,
+                lastAcceptedTimestampMillis = liveLocation?.timestampMillis,
+                maxAccuracyMeters = maxAcc,
+            )
+            if (!accepted) return false
+
+            val nearest = NearestCityLocator.findNearest(latitude, longitude)
+            val quality = LocationFixValidator.evaluateQuality(
+                source = LocationSource.LIVE_GPS,
+                accuracyMeters = accuracyMeters,
+                timestampMillis = timestampMillis,
+                nowMillis = nowMs,
+            )
+            val active = ActiveLocation(
+                latitude = latitude,
+                longitude = longitude,
+                altitudeMeters = altitudeMeters?.takeIf { it.isFinite() },
+                accuracyMeters = accuracyMeters?.takeIf { it.isFinite() && it > 0f },
+                timestampMillis = timestampMillis,
+                source = LocationSource.LIVE_GPS,
+                nearestCityLabel = nearest?.displayLabel,
+                nearestCityDistanceKm = nearest?.distanceKm,
+                speedMetersPerSecond = speedMetersPerSecond?.takeIf { it.isFinite() && it >= 0f },
+                speedAccuracyMetersPerSecond = speedAccuracyMetersPerSecond?.takeIf { it.isFinite() && it >= 0f },
+                quality = quality,
+            )
+            liveLocation = active
+            lastKnownLocation = active.copy(source = LocationSource.LAST_KNOWN, quality = LocationQuality.WEAK)
+            lastKnownStore.save(active)
+            _locationStatus.value = active.toLocationStatusGranted()
+            recomputeActiveLocationLocked()
+            return true
+        }
+    }
+
+    fun seedLastKnownIfMissing(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double?,
+        accuracyMeters: Float?,
+        timestampMillis: Long,
+    ) {
+        synchronized(lock) {
+            if (!LocationFixValidator.isCoordinateValid(latitude, longitude)) return
+            val existingTs = lastKnownLocation?.timestampMillis ?: 0L
+            if (timestampMillis <= existingTs) return
+            val nearest = NearestCityLocator.findNearest(latitude, longitude)
+            val cached = ActiveLocation(
+                latitude = latitude,
+                longitude = longitude,
+                altitudeMeters = altitudeMeters?.takeIf { it.isFinite() },
+                accuracyMeters = accuracyMeters?.takeIf { it.isFinite() && it > 0f },
+                timestampMillis = timestampMillis,
+                source = LocationSource.LAST_KNOWN,
+                nearestCityLabel = nearest?.displayLabel,
+                nearestCityDistanceKm = nearest?.distanceKm,
+                quality = LocationQuality.WEAK,
+            )
+            lastKnownLocation = cached
+            lastKnownStore.save(cached)
+            recomputeActiveLocationLocked()
+        }
+    }
+
+    override fun clearPersistedLastKnown() {
+        synchronized(lock) {
+            liveLocation = null
+            lastKnownLocation = null
+            lastKnownStore.clear()
+            recomputeActiveLocationLocked()
+        }
+    }
+
+    private fun recomputeActiveLocationLocked() {
+        val nowMs = timeProvider.realNowMillis()
+        val live = liveLocation
+        val liveFresh = live != null && (nowMs - live.timestampMillis) <= LocationFixValidator.MAX_LIVE_FIX_AGE_MS
+        val resolved = when {
+            liveFresh -> live
+            lastKnownLocation != null -> lastKnownLocation
+            homeLocation != null -> homeLocation
+            else -> live
+        }
+        _activeLocation.value = resolved
+        _locationQuality.value = if (resolved == null) {
+            LocationQuality.NONE
+        } else {
+            LocationFixValidator.evaluateQuality(
+                source = resolved.source,
+                accuracyMeters = resolved.accuracyMeters,
+                timestampMillis = resolved.timestampMillis,
+                nowMillis = nowMs,
+            )
+        }
+        if (resolved != null && _locationStatus.value !is LocationStatus.Granted) {
+            _locationStatus.value = resolved.toLocationStatusGranted()
+        }
+    }
+
+    private fun syncHardwareRegistrationLocked(forceNotify: Boolean = false) {
+        val active = activeLeases.isNotEmpty()
+        val highAcc = activeLeases.any { it.highAccuracy }
+        val mode = sourceModeProvider()
+        if (forceNotify || active != lastHardwareActive || highAcc != lastHardwareHighAccuracy || mode != lastHardwareMode) {
+            lastHardwareActive = active
+            lastHardwareHighAccuracy = highAcc
+            lastHardwareMode = mode
+            onHardwareActiveChanged(active, highAcc, mode)
+        }
+    }
+
+    private inner class LeaseToken(override val highAccuracy: Boolean) : LocationLease {
+        @Volatile
+        private var closed = false
+
+        override fun close() {
+            if (!closed) {
+                closed = true
+                release(this)
+            }
+        }
+    }
+}
+
+/**
+ * Android hardware-backed singleton [LocationRepository] registering a single shared
+ * [LocationManager] listener set only while at least one consumer holds a [LocationLease].
+ */
+class AndroidLocationRepository(
+    context: Context,
+    timeProvider: TimeProvider,
+    private val settingsRepository: SettingsRepository,
+) : LocationRepository {
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val permissionManager = PermissionManager(appContext)
+    private val registeredListeners = mutableListOf<LocationListenerCompat>()
+    private var locationManagerRef: LocationManager? = null
+
+    @Volatile
+    private var cachedMaxAccuracyMeters: Float = LocationFixValidator.DEFAULT_MAX_ACCURACY_METERS
+
+    @Volatile
+    private var cachedSourceMode: LocationSourceMode = LocationSourceMode.AUTOMATIC
+
+    private val core = CoreLocationRepository(
+        timeProvider = timeProvider,
+        lastKnownStore = EncryptedLastKnownLocationStore.create(appContext),
+        maxAccuracyProvider = { cachedMaxAccuracyMeters },
+        sourceModeProvider = { cachedSourceMode },
+        onHardwareActiveChanged = ::applyHardwareState,
+    )
+
+    override val activeLocation: StateFlow<ActiveLocation?> = core.activeLocation
+    override val locationStatus: StateFlow<LocationStatus> = core.locationStatus
+    override val locationQuality: StateFlow<LocationQuality> = core.locationQuality
+    override val activeConsumerCount: StateFlow<Int> = core.activeConsumerCount
+
+    init {
+        scope.launch {
+            settingsRepository.settingsFlow
+                .map { Triple(it.tripMaxAccuracyMeters, it.backtrackMinAccuracyMeters, it.locationSourceMode) }
+                .distinctUntilChanged()
+                .collect { (tripAcc, btAcc, mode) ->
+                    cachedMaxAccuracyMeters = maxOf(tripAcc, btAcc, LocationFixValidator.DEFAULT_MAX_ACCURACY_METERS)
+                    cachedSourceMode = mode
+                    core.refreshHardwareConfig()
+                }
+        }
+    }
+
+    override fun acquire(highAccuracy: Boolean): LocationLease = core.acquire(highAccuracy)
+
+    override fun setHomeLocation(location: ActiveLocation) = core.setHomeLocation(location)
+
+    override fun setHomeCity(city: WorldCity) = core.setHomeCity(city)
+
+    override fun clearHomeLocation() = core.clearHomeLocation()
+
+    override fun ingestLiveFix(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double?,
+        accuracyMeters: Float?,
+        timestampMillis: Long,
+        speedMetersPerSecond: Float?,
+        speedAccuracyMetersPerSecond: Float?,
+    ): Boolean = core.ingestLiveFix(
+        latitude = latitude,
+        longitude = longitude,
+        altitudeMeters = altitudeMeters,
+        accuracyMeters = accuracyMeters,
+        timestampMillis = timestampMillis,
+        speedMetersPerSecond = speedMetersPerSecond,
+        speedAccuracyMetersPerSecond = speedAccuracyMetersPerSecond,
+    )
+
+    override fun clearPersistedLastKnown() = core.clearPersistedLastKnown()
+
+    fun refreshPermissionsAndListeners() {
+        core.refreshHardwareConfig()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun applyHardwareState(active: Boolean, highAccuracy: Boolean, mode: LocationSourceMode) {
+        unregisterAllListeners()
+        if (!active) return
+
+        if (!PermissionManager.isAnyLocationGranted(appContext)) {
+            core.markStatus(LocationStatus.Idle)
+            return
+        }
+
+        val lm = runCatching {
+            appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        }.onFailure { AppErrorReporter.recordError("LocationService", it) }.getOrNull()
+
+        if (lm == null) {
+            core.markStatus(LocationStatus.Unavailable)
+            return
+        }
+        locationManagerRef = lm
+
+        val fineGranted = PermissionManager.isFineLocationGranted(appContext)
+        val coarseGranted = PermissionManager.isCoarseLocationGranted(appContext)
+        val gpsEnabled = permissionManager.canTriggerGpsLocationHardware()
+        val networkEnabled = mode == LocationSourceMode.AUTOMATIC && permissionManager.canTriggerNetworkLocationHardware()
+
+        seedFromSystemLastKnown(lm, fineGranted, coarseGranted, allowNetwork = mode == LocationSourceMode.AUTOMATIC)
+
+        if (!gpsEnabled && !networkEnabled) {
+            if (activeLocation.value == null) core.markStatus(LocationStatus.Unavailable)
+            return
+        }
+        if (activeLocation.value == null) {
+            core.markStatus(LocationStatus.WaitingForFix)
+        }
+
+        val intervalMs = if (highAccuracy) HIGH_ACCURACY_INTERVAL_MS else DEFAULT_INTERVAL_MS
+        val minDistanceM = if (highAccuracy) 0f else DEFAULT_MIN_DISTANCE_M
+        val request = LocationRequestCompat.Builder(intervalMs)
+            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+            .setMinUpdateIntervalMillis(intervalMs)
+            .setMinUpdateDistanceMeters(minDistanceM)
+            .build()
+
+        if (gpsEnabled && fineGranted) {
+            registerProvider(lm, LocationManager.GPS_PROVIDER, request, intervalMs, minDistanceM)
+        }
+        if (networkEnabled && (fineGranted || coarseGranted)) {
+            registerProvider(lm, LocationManager.NETWORK_PROVIDER, request, intervalMs, minDistanceM)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun registerProvider(
+        lm: LocationManager,
+        provider: String,
+        request: LocationRequestCompat,
+        intervalMs: Long,
+        minDistanceM: Float,
+    ) {
+        val listener = object : LocationListenerCompat {
+            override fun onLocationChanged(location: Location) {
+                handlePlatformLocation(location)
+            }
+
+            override fun onLocationChanged(locations: MutableList<Location>) {
+                locations.forEach(::handlePlatformLocation)
+            }
+
+            override fun onProviderEnabled(provider: String) = Unit
+
+            override fun onProviderDisabled(provider: String) {
+                val anyStillOn = permissionManager.canTriggerGpsLocationHardware() ||
+                    (cachedSourceMode == LocationSourceMode.AUTOMATIC && permissionManager.canTriggerNetworkLocationHardware())
+                if (!anyStillOn && activeLocation.value == null) {
+                    core.markStatus(LocationStatus.Unavailable)
+                }
+            }
+        }
+        try {
+            LocationManagerCompat.requestLocationUpdates(lm, provider, request, listener, Looper.getMainLooper())
+            registeredListeners.add(listener)
+        } catch (_: Throwable) {
+            runCatching {
+                lm.requestLocationUpdates(provider, intervalMs, minDistanceM, listener as LocationListener, Looper.getMainLooper())
+                registeredListeners.add(listener)
+            }.onFailure { AppErrorReporter.recordError("LocationRegister", it) }
+        }
+    }
+
+    private fun unregisterAllListeners() {
+        val lm = locationManagerRef ?: return
+        registeredListeners.forEach { listener ->
+            runCatching { LocationManagerCompat.removeUpdates(lm, listener) }
+                .onFailure { AppErrorReporter.recordError("LocationUnregister", it) }
+        }
+        registeredListeners.clear()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun seedFromSystemLastKnown(
+        lm: LocationManager,
+        fineGranted: Boolean,
+        coarseGranted: Boolean,
+        allowNetwork: Boolean,
+    ) {
+        val gps = if (fineGranted) runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull() else null
+        val net = if (allowNetwork && (fineGranted || coarseGranted)) {
+            runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+        } else {
+            null
+        }
+        val best = when {
+            gps != null && net != null -> if (gps.time >= net.time) gps else net
+            gps != null -> gps
+            else -> net
+        } ?: return
+        core.seedLastKnownIfMissing(
+            latitude = best.latitude,
+            longitude = best.longitude,
+            altitudeMeters = if (best.hasAltitude()) best.altitude else null,
+            accuracyMeters = if (best.hasAccuracy()) best.accuracy else null,
+            timestampMillis = best.time,
+        )
+    }
+
+    private fun handlePlatformLocation(location: Location) {
+        val spdAcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy()) {
+            location.speedAccuracyMetersPerSecond
+        } else {
+            null
+        }
+        core.ingestLiveFix(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            altitudeMeters = if (location.hasAltitude()) location.altitude else null,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+            timestampMillis = location.time,
+            speedMetersPerSecond = if (location.hasSpeed()) location.speed else null,
+            speedAccuracyMetersPerSecond = spdAcc,
+        )
+    }
+
+    companion object {
+        private const val HIGH_ACCURACY_INTERVAL_MS = 1_000L
+        private const val DEFAULT_INTERVAL_MS = 2_000L
+        private const val DEFAULT_MIN_DISTANCE_M = 2f
+    }
+}

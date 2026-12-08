@@ -10,7 +10,7 @@
 
 # Jetpack Glance AppWidget & action callbacks
 -keep class androidx.glance.** { *; }
--keep class com.example.widget.** { *; }
+-keep class com.compass.app.widget.** { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
 -keep class * extends androidx.glance.appwidget.action.ActionCallback { *; }
 
@@ -24,7 +24,7 @@
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class com.example.widget.CompassWidgetWorker { *; }
+-keep class com.compass.app.widget.CompassWidgetWorker { *; }
 
 # ViewModel & Compose / Navigation runtime safety
 -keepclassmembers class * extends androidx.lifecycle.ViewModel {

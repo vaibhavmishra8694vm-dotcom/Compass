@@ -1261,6 +1261,332 @@
     <string-array name="panchang_choghadiya_names_hi">
         <item>अमृत</item><item>शुभ</item><item>लाभ</item><item>चर</item><item>उद्वेग</item><item>रोग</item><item>काल</item>
     </string-array>
+
+    <!-- Dishashool, Chandra Vasa, Travel Check & Hindu-Day Timeline -->
+    <string name="dishashool_title_en">Disha Shool</string>
+    <string name="dishashool_title_hi">दिशाशूल</string>
+    <string name="dishashool_chip_format">Disha Shool: %1$s</string>
+    <string name="dishashool_direction_north_en">North</string>
+    <string name="dishashool_direction_north_hi">उत्तर</string>
+    <string name="dishashool_direction_east_en">East</string>
+    <string name="dishashool_direction_east_hi">पूर्व</string>
+    <string name="dishashool_direction_south_en">South</string>
+    <string name="dishashool_direction_south_hi">दक्षिण</string>
+    <string name="dishashool_direction_west_en">West</string>
+    <string name="dishashool_direction_west_hi">पश्चिम</string>
+    <string name="dishashool_before_sunrise_note">Before local sunrise — previous Hindu day applies</string>
+    <string name="dishashool_remedy_label">Traditional remedy (Parihara)</string>
+    <string name="dishashool_remedy_region_note">Traditional, varies by region</string>
+    <string name="dishashool_remedy_sunday">Ghee or betel leaf (paan)</string>
+    <string name="dishashool_remedy_monday">Milk (or looking in a mirror)</string>
+    <string name="dishashool_remedy_tuesday">Jaggery</string>
+    <string name="dishashool_remedy_wednesday">Sesame or coriander</string>
+    <string name="dishashool_remedy_thursday">Curd or cumin</string>
+    <string name="dishashool_remedy_friday">Curd or barley</string>
+    <string name="dishashool_remedy_saturday">Ginger or urad dal</string>
+    <string name="dishashool_disclaimer">Traditional belief from the Panchang. Not a scientific prediction. Traditions differ.</string>
+    <string name="dishashool_show_on_dial_label">Show red sector on compass</string>
+
+    <string name="chandra_vasa_title_en">Chandra Vasa</string>
+    <string name="chandra_vasa_title_hi">चन्द्र वास</string>
+    <string name="chandra_vasa_moon_rashi_label">Moon Rashi</string>
+    <string name="chandra_vasa_direction_label">Direction</string>
+    <string name="chandra_vasa_changes_at">Changes at %1$s</string>
+
+    <string name="dishashool_travel_check_title">Can I go today?</string>
+    <string name="dishashool_travel_mode_saved">Saved place</string>
+    <string name="dishashool_travel_mode_target">Target</string>
+    <string name="dishashool_travel_mode_coords">Lat / Lon</string>
+    <string name="dishashool_travel_mode_compass">Compass</string>
+    <string name="dishashool_travel_no_saved_places">No saved places yet. Save a place from the Places tab or pick a direction.</string>
+    <string name="dishashool_travel_no_target">No active compass target. Select a target place or choose another mode.</string>
+    <string name="dishashool_travel_lat_hint">Latitude (-90 to 90)</string>
+    <string name="dishashool_travel_lon_hint">Longitude (-180 to 180)</string>
+    <string name="dishashool_travel_invalid_coords">Enter valid destination coordinates</string>
+    <string name="dishashool_travel_tap_dial_hint">Tap a direction on the dial to check travel bearing</string>
+    <string name="dishashool_verdict_applies">Dishashool applies</string>
+    <string name="dishashool_verdict_borderline">Borderline</string>
+    <string name="dishashool_verdict_clear">Does not apply</string>
+    <string name="dishashool_bearing_summary">Destination: %1$s (%2$s)</string>
+    <string name="dishashool_today_direction_summary">Today\'s Dishashool: %1$s (±%2$s°)</string>
+    <string name="dishashool_this_week_title">This week</string>
+    <string name="dishashool_good_days_label">Good days for this direction: %1$s</string>
+    <string name="dishashool_good_days_none">None in this 7-day range</string>
+    <string name="dishashool_week_affected">Affected</string>
+    <string name="dishashool_week_borderline">Borderline</string>
+    <string name="dishashool_week_clear">Clear</string>
+
+    <string name="panchang_hindu_day_subtitle">Hindu day: sunrise to next sunrise</string>
+    <string name="panchang_before_sunrise_header">Before sunrise (%1$d)</string>
+    <string name="panchang_ended_before_sunrise">ended before sunrise</string>
+    <string name="panchang_relative_today">Today</string>
+    <string name="panchang_relative_tomorrow">Tomorrow</string>
+    <string name="panchang_relative_yesterday">Yesterday</string>
+    <string name="panchang_tithi_kshaya_badge">Kshaya (skipped)</string>
+    <string name="panchang_tithi_vriddhi_badge">Vriddhi (two sunrises)</string>
+    <string name="panchang_tithi_info_cd">About Tithi duration</string>
+    <string name="panchang_tithi_info_title">About Tithi Duration</string>
+    <string name="panchang_tithi_info_body">A tithi is based on the Moon\'s movement relative to the Sun, so it is not 24 hours long. It lasts between about 19 and 26 hours. The tithi at sunrise (Udaya) is the one that is counted for the day.</string>
+    <string name="panchang_tap_full_date_hint">Tap a row to toggle full date</string>
+    <string name="panchang_adhika_label">Adhika</string>
+    <string name="panchang_month_dual_format">%1$s (Amanta) / %2$s (Purnimanta)</string>
+    <string name="panchang_month_unavailable">Month unavailable</string>
+    <string name="panchang_month_compare_toggle">Compare Amanta &amp; Purnimanta</string>
+
+    <string name="settings_panchang_preset_title">Regional Panchang preset</string>
+    <string name="settings_panchang_preset_custom">Custom</string>
+    <string name="panchang_preset_kashi">Kashi (Purnimanta, Chaitradi)</string>
+    <string name="panchang_preset_south_maharashtra">South / Maharashtra (Amanta, Chaitradi)</string>
+    <string name="panchang_preset_gujarat">Gujarat (Amanta, Kartikadi)</string>
+    <string name="settings_dishashool_tolerance_title">Dishashool tolerance</string>
+    <string name="dishashool_tolerance_strict">±22.5°</string>
+    <string name="dishashool_tolerance_normal">±45°</string>
+    <string name="dishashool_tolerance_loose">±67.5°</string>
+    <string name="settings_show_chandra_vasa_title">Show Chandra Vasa</string>
+    <string name="settings_show_chandra_vasa_subtitle">Display Moon rashi direction and change time on Today tab</string>
+    <string name="settings_show_dishashool_dial_title">Show Dishashool on compass dial</string>
+    <string name="settings_show_dishashool_dial_subtitle">Draw today\'s Dishashool direction as a translucent red sector</string>
+    <string name="settings_show_dishashool_remedies_title">Show traditional remedies</string>
+    <string name="settings_show_dishashool_remedies_subtitle">Display regional parihara notes on Dishashool cards</string>
+    <string name="settings_show_devanagari_names_title">Show Devanagari names</string>
+    <string name="settings_show_devanagari_names_subtitle">Include Devanagari script on Panchang and Dishashool labels</string>
+
+    <!-- Birthday Sky (Sky on a Date) -->
+    <string name="loading">Loading…</string>
+    <string name="reset">Reset</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+
+    <string name="quick_action_birthday_sky">Birthday Sky</string>
+    <string name="birthday_sky_title">Birthday Sky</string>
+    <string name="birthday_date_time_sheet_title">Date, Time &amp; UTC Offset</string>
+    <string name="birthday_year_label">Year (1900–2100)</string>
+    <string name="birthday_year_range_hint">1900 to 2100</string>
+    <string name="birthday_year_prev">Previous year</string>
+    <string name="birthday_year_next">Next year</string>
+    <string name="birthday_month_label">Month</string>
+    <string name="birthday_day_label_format">Date: %1$d %2$s %3$d</string>
+    <string name="birthday_day_prev">Previous day</string>
+    <string name="birthday_day_next">Next day</string>
+    <string name="birthday_time_unknown_label">I don\'t know the time</string>
+    <string name="birthday_time_unknown_hint">Uses 12:00 local time for the sky and summary</string>
+    <string name="birthday_hour_label">Hour (0–23)</string>
+    <string name="birthday_minute_label">Minute (0–59)</string>
+    <string name="birthday_utc_offset_label">Time zone (UTC offset)</string>
+    <string name="birthday_utc_offset_hint">Offset (e.g. +05:30 or -05:00)</string>
+    <string name="birthday_utc_offset_error">Enter a valid offset between -12:00 and +14:00</string>
+    <string name="birthday_india_historical_tz_warning">Before 1947 India used different local times, and in 1942 to 1945 there was war-time daylight saving. Enter the UTC offset that was used then if you know it.</string>
+    <string name="birthday_apply_button">Apply</string>
+    <string name="birthday_set_button">Set</string>
+
+    <string name="birthday_place_picker_title">Choose Place</string>
+    <string name="birthday_use_current_gps_format">Use Current GPS (%1$.3f°, %2$.3f°)</string>
+    <string name="birthday_lat_label">Latitude</string>
+    <string name="birthday_lon_label">Longitude</string>
+    <string name="birthday_place_optional_name">Label (optional)</string>
+    <string name="birthday_search_cities_hint">Search India &amp; world cities</string>
+    <string name="birthday_saved_places_section">Saved Places</string>
+    <string name="birthday_cities_section_format">Built-in Cities (%1$d)</string>
+
+    <string name="birthday_sky_moment_header_format">Sky on %1$d %2$s %3$d · %4$s</string>
+    <string name="birthday_sky_compare_now_header">Same time at your location now</string>
+    <string name="birthday_tap_object_hint">Tap any star, planet, Sun, or Moon for details</string>
+    <string name="birthday_slider_label_format">Night slider (±12h): %1$s</string>
+    <string name="birthday_slider_exact_time">Selected time</string>
+    <string name="birthday_compare_now_toggle">Same time at your location now</string>
+
+    <string name="birthday_day_summary_title">Day Summary</string>
+    <string name="birthday_sky_highlights_title">Sky Highlights</string>
+    <string name="birthday_highlight_full_moon">Full Moon on this day</string>
+    <string name="birthday_highlight_new_moon">New Moon on this day</string>
+    <string name="birthday_highlight_conjunction_format">Close Moon–%1$s conjunction (%2$.1f°)</string>
+    <string name="birthday_highlight_opposition_format">%1$s near opposition (bright all night)</string>
+    <string name="birthday_highlight_march_equinox">March Equinox</string>
+    <string name="birthday_highlight_june_solstice">June Solstice</string>
+    <string name="birthday_highlight_sept_equinox">September Equinox</string>
+    <string name="birthday_highlight_dec_solstice">December Solstice</string>
+    <string name="birthday_weekday_label">Weekday</string>
+    <string name="birthday_moon_phase_label">Moon phase</string>
+    <string name="birthday_moon_phase_value_format">%1$s · %2$d%% lit · %3$.1f d old</string>
+    <string name="birthday_new_moons_label">Prev / Next New Moon</string>
+    <string name="birthday_full_moons_label">Prev / Next Full Moon</string>
+    <string name="birthday_sun_rise_set_label">Sunrise / Sunset</string>
+    <string name="birthday_day_length_label">Day length</string>
+    <string name="birthday_moon_rise_set_label">Moonrise / Moonset</string>
+    <string name="birthday_visible_planets_title">Planets visible that night</string>
+    <string name="birthday_visible_planets_none">No bright planets rise above 5° during that night.</string>
+    <string name="birthday_planet_best_time_format">Best at %1$s (%2$.0f° alt)</string>
+    <string name="birthday_approximate_short">approximate</string>
+
+    <string name="birthday_birth_summary_title">Birth Summary (Janm Vivaran)</string>
+    <string name="birthday_ayanamsa_note_format">Sidereal: %1$s (%2$.2f°)</string>
+    <string name="birthday_not_horoscope_disclaimer">Astronomical birth summary only — not a full horoscope. No predictions, doshas, dashas, or matching.</string>
+    <string name="birthday_hindu_weekday_label">Hindu weekday</string>
+    <string name="birthday_before_sunrise_short">before sunrise</string>
+    <string name="birthday_tithi_label">Tithi</string>
+    <string name="birthday_nakshatra_label">Nakshatra</string>
+    <string name="birthday_yoga_label">Yoga</string>
+    <string name="birthday_karana_label">Karana</string>
+    <string name="birthday_lagna_title">Lagna (Ascendant)</string>
+    <string name="birthday_sidereal_lagna_label">Sidereal Lagna</string>
+    <string name="birthday_tropical_lagna_label">Tropical Ascendant</string>
+    <string name="birthday_lagna_not_defined_high_lat">Not defined above 66° latitude.</string>
+    <string name="birthday_lagna_unknown_time_note">Estimated for 12:00 local time because birth time is unknown.</string>
+    <string name="birthday_col_body">Body</string>
+    <string name="birthday_col_sidereal">Sidereal (Rashi)</string>
+    <string name="birthday_col_tropical">Tropical</string>
+    <string name="birthday_retro_legend">(R) Retrograde apparent motion</string>
+    <string name="birthday_retro_and_approx_legend">(R) Retrograde · * Approximate planetary position outside 1900–2050</string>
+
+    <string name="birthday_saved_people_title">Saved Birth Skies</string>
+    <string name="birthday_saved_people_subtitle">Stored offline with AES-256-GCM encryption (up to %1$d entries).</string>
+    <string name="birthday_person_name_label">Name</string>
+    <string name="birthday_person_notes_label">Note (optional)</string>
+    <string name="birthday_save_current_button">Save Current Date &amp; Place</string>
+    <string name="birthday_saved_people_empty">No saved people yet. Save a birth date above to reopen it anytime offline.</string>
+    <string name="birthday_storage_corrupted_message">Encrypted birth profiles could not be decrypted. Reset storage to clear unreadable data.</string>
+    <string name="birthday_storage_reset_button">Reset encrypted storage</string>
+    <string name="birthday_saved_snackbar">Saved to encrypted storage</string>
+    <string name="birthday_storage_full_snackbar">Storage full (maximum 20 people). Delete an entry to save a new one.</string>
+
+    <string name="birthday_share_dialog_title">Share Birthday Sky</string>
+    <string name="birthday_share_dialog_desc">Exports an offline PNG dome star chart via Android share sheet.</string>
+    <string name="birthday_share_hide_place_label">Hide place name &amp; coordinates</string>
+    <string name="birthday_share_hide_place_hint">Recommended for privacy (on by default)</string>
+    <string name="birthday_share_include_name_label">Include person name on image</string>
+    <string name="birthday_share_png_button">Share Image</string>
+    <string name="birthday_share_chooser_title">Share Birthday Sky chart</string>
+    <string name="birthday_share_footer_offline">Calculated offline</string>
+    <string name="birthday_share_failed_snackbar">Could not open share sheet</string>
+
+    <string name="birthday_accuracy_title">Accuracy Notes</string>
+    <string name="birthday_accuracy_sun_moon">• Sun (~0.02°) &amp; Moon (~0.1°): Computed offline with Meeus Ch. 25 &amp; Ch. 47 (60-term series), topocentric parallax, and Espenak &amp; Meeus Delta T polynomials (1900–2100).</string>
+    <string name="birthday_accuracy_planets">• Planets (~1°): Computed with JPL Standish Keplerian elements (1800–2050). Planetary positions outside 1900–2050 are marked approximate.</string>
+    <string name="birthday_accuracy_timezone">• Historical time zones: Local time offsets changed across regions (including pre-1947 local times and 1942–1945 war-time DST in India). Enter the exact UTC offset used at that time if known.</string>
+    <string name="birthday_accuracy_sky_limits">• Viewing conditions: The sky chart models astronomical positions only and does not account for clouds, weather, light pollution, or horizon obstacles.</string>
+
+    <!-- Accuracy & Verification Pass (Sensors, Level Calibration, GPS, About Accuracy & Self-check) -->
+    <string name="heading_uncertainty_format">±%1$d°</string>
+    <string name="level_accuracy_calibrated">Level: ±0.3° (calibrated)</string>
+    <string name="level_accuracy_uncalibrated">Level: ±0.5° (uncalibrated)</string>
+    <string name="level_calibrate_button">Calibrate level</string>
+    <string name="level_calibration_reset_button">Reset</string>
+    <string name="level_calibration_dialog_title">Two-Position Level Calibration</string>
+    <string name="level_calibration_step1_title">Step 1 of 2: First Position</string>
+    <string name="level_calibration_step1_body">Place your phone flat, screen up, on any firm surface (it does not need to be perfectly flat). Keep it still and tap Capture Position 1.</string>
+    <string name="level_calibration_step2_title">Step 2 of 2: Rotate 180°</string>
+    <string name="level_calibration_step2_body">Keep the phone flat on the exact same spot, rotate it 180° horizontally (end-for-end) without flipping it over, and tap Capture &amp; Save.</string>
+    <string name="level_calibration_live_reading_format">Raw pitch %1$+.1f° · roll %2$+.1f°</string>
+    <string name="level_calibration_pos1_captured_format">Position 1 captured: pitch %1$+.1f°, roll %2$+.1f°</string>
+    <string name="level_calibration_capture1_button">Capture Position 1</string>
+    <string name="level_calibration_capture2_button">Capture &amp; Save</string>
+    <string name="level_calibration_cancel_button">Cancel</string>
+    <string name="level_calibration_offset_summary_format">Offset: pitch %1$+.1f°, roll %2$+.1f°</string>
+
+    <string name="trip_distance_uncertainty_format">±%1$d m GPS</string>
+    <string name="gps_accuracy_dominance_note">WGS-84 math (&lt;0.01% error). Real-world accuracy is dominated by GPS (~5–15 m outdoors, more indoors).</string>
+    <string name="gps_accuracy_short_note_format">GPS ±%1$d m · real error ~5–15 m outdoors, more indoors</string>
+
+    <string name="settings_compass_mag_bias_title">Use calibrated magnetometer bias</string>
+    <string name="settings_compass_mag_bias_active_subtitle">Applies Metal Detector sphere-fit hard-iron offset (%1$.1f µT) to compass heading.</string>
+    <string name="settings_compass_mag_bias_unavailable_subtitle">Run the 3D sphere-fit calibration in Metal Detector first to enable this option.</string>
+
+    <string name="settings_about_accuracy_title">About accuracy</string>
+    <string name="settings_about_accuracy_subtitle">Expected precision and hardware limits for every feature</string>
+    <string name="about_accuracy_dialog_title">About Accuracy</string>
+    <string name="about_accuracy_intro">All astronomy and map math runs offline using WGS-84 ellipsoidal formulas and Meeus planetary/lunar models. Real-world precision also depends on your phone sensors and GPS.</string>
+    <string name="about_accuracy_col_feature">Feature</string>
+    <string name="about_accuracy_col_target">Expected accuracy</string>
+    <string name="about_accuracy_row_sun">Sun position</string>
+    <string name="about_accuracy_val_sun">&lt; 0.02° (Meeus Ch. 25 + nutation/aberration)</string>
+    <string name="about_accuracy_row_moon">Moon position (topocentric)</string>
+    <string name="about_accuracy_val_moon">&lt; 0.1° (Meeus Ch. 47 60-term + WGS-84 parallax)</string>
+    <string name="about_accuracy_row_planets">Planets</string>
+    <string name="about_accuracy_val_planets">~1° (JPL Standish elements; approx. outside 1900–2050)</string>
+    <string name="about_accuracy_row_sun_times">Sunrise &amp; sunset</string>
+    <string name="about_accuracy_val_sun_times">Within ~1 min at normal latitudes (standard refraction)</string>
+    <string name="about_accuracy_row_panchang">Tithi, Nakshatra, Yoga, Karana</string>
+    <string name="about_accuracy_val_panchang">Within 5–10 min (&lt; 1% of tithi length)</string>
+    <string name="about_accuracy_row_prayer">Prayer times</string>
+    <string name="about_accuracy_val_prayer">Within 1–2 min of the chosen calculation method</string>
+    <string name="about_accuracy_row_geodesy">Distance, bearing, Qibla &amp; trails</string>
+    <string name="about_accuracy_val_geodesy">Math &lt; 0.01% (WGS-84 Vincenty). Real error is GPS (~5–15 m outdoors, more indoors).</string>
+    <string name="about_accuracy_row_compass">Compass heading</string>
+    <string name="about_accuracy_val_compass">~2–5° after calibration (limited by phone magnetometer &amp; nearby metal)</string>
+    <string name="about_accuracy_row_level">Bubble level</string>
+    <string name="about_accuracy_val_level">~0.2–0.5° (~±0.3° after 2-position calibration)</string>
+    <string name="about_accuracy_row_declination">Magnetic declination</string>
+    <string name="about_accuracy_val_declination">~0.2–0.5° via Android OS World Magnetic Model (depends on OS updates)</string>
+    <string name="about_accuracy_row_metal">Metal / EMF detector</string>
+    <string name="about_accuracy_val_metal">Relative signal only; cannot measure metal depth or type</string>
+    <string name="about_accuracy_close_button">Close</string>
+
+    <string name="settings_self_check_title">Self-check</string>
+    <string name="settings_self_check_subtitle">Run quick offline math verification tests on this device</string>
+    <string name="self_check_dialog_title">Offline Self-Check</string>
+    <string name="self_check_running_label">Running offline accuracy checks…</string>
+    <string name="self_check_summary_pass_format">All %1$d checks passed in %2$d ms</string>
+    <string name="self_check_summary_fail_format">%1$d of %2$d checks passed (%3$d ms)</string>
+    <string name="self_check_status_pass">PASS</string>
+    <string name="self_check_status_fail">FAIL</string>
+    <string name="self_check_rerun_button">Run again</string>
+    <string name="self_check_close_button">Close</string>
+
+    <!-- Active Location Chip, Picker, Location Source & Cross-Feature Integration -->
+    <string name="active_location_waiting">Waiting for location…</string>
+    <string name="active_location_pick_prompt">Tap to choose location</string>
+    <string name="active_location_near_format">Near %1$s</string>
+    <string name="active_location_source_live">Live GPS</string>
+    <string name="active_location_source_last_known_just_now">Last known · just now</string>
+    <string name="active_location_source_last_known_mins_format">Last known · %1$d min ago</string>
+    <string name="active_location_source_last_known_hours_format">Last known · %1$d hr ago</string>
+    <string name="active_location_source_last_known_days_format">Last known · %1$d d ago</string>
+    <string name="active_location_source_saved">Saved place</string>
+    <string name="active_location_source_city">Selected city</string>
+    <string name="active_location_source_manual">Manual coordinates</string>
+    <string name="active_location_accuracy_short_format">±%1$d m</string>
+    <string name="active_location_quality_good">Good location signal</string>
+    <string name="active_location_quality_weak">Weak or cached location</string>
+    <string name="active_location_quality_none">No location available</string>
+    <string name="location_override_banner_format">Using %1$s (not your location)</string>
+    <string name="location_override_use_mine">Use my location</string>
+
+    <string name="location_picker_title">Choose Location</string>
+    <string name="location_picker_use_gps">Use Live GPS</string>
+    <string name="location_picker_use_gps_subtitle">Switch back to your phone\'s live satellite position</string>
+    <string name="location_picker_saved_places_header">Saved Places</string>
+    <string name="location_picker_cities_header">Built-in Cities (Offline)</string>
+    <string name="location_picker_search_city_hint">Search city or country</string>
+    <string name="location_picker_manual_header">Enter Coordinates</string>
+    <string name="location_picker_lat_label">Latitude (-90 to 90)</string>
+    <string name="location_picker_lon_label">Longitude (-180 to 180)</string>
+    <string name="location_picker_label_optional">Place label (optional)</string>
+    <string name="location_picker_apply_manual">Apply Coordinates</string>
+    <string name="location_picker_invalid_coords">Enter valid latitude (-90..90) and longitude (-180..180).</string>
+
+    <string name="settings_location_source_title">Location source</string>
+    <string name="settings_location_source_automatic">Automatic</string>
+    <string name="settings_location_source_gps_only">GPS only</string>
+    <string name="settings_location_source_gps_only_note">GPS only avoids network/cell location providers. Locks may take longer indoors.</string>
+
+    <string name="place_action_panchang_namaz">Panchang &amp; Namaz here</string>
+    <string name="place_action_sky_here">Sky from here</string>
+    <string name="place_action_planner_here">Planner spot</string>
+    <string name="place_action_travel_check">Travel check</string>
+
+    <!-- Dedicated About Screen -->
+    <string name="settings_open_about_screen_title">About Compass</string>
+    <string name="settings_open_about_screen_subtitle">Version, offline guarantee, open-source licenses &amp; data attributions</string>
+    <string name="about_screen_title">About</string>
+    <string name="about_screen_offline_badge">Works fully offline · Zero internet permission</string>
+    <string name="about_screen_privacy_title">Privacy &amp; Security</string>
+    <string name="about_screen_privacy_body">No internet permission, no telemetry, no analytics, and no ads. Saved Places, Backtrack paths, Planner spots, Birthday Sky profiles, and cached location stay on this device encrypted with Android Keystore AES-256-GCM.</string>
+    <string name="about_screen_attributions_title">Astronomical &amp; Geographic Data</string>
+    <string name="about_screen_attributions_body">• Star catalog: Yale Bright Star Catalogue (BSC5, public domain)\n• Deep-sky objects: Messier &amp; NGC catalogs (public domain)\n• Constellations: IAU 88 official constellation boundaries &amp; stick figures\n• Astronomy models: Jean Meeus (Astronomical Algorithms Ch. 25 &amp; Ch. 47), JPL Standish planetary elements, Espenak &amp; Meeus Delta T\n• Geodesy: WGS-84 ellipsoid (Vincenty inverse/direct formulas)\n• Cities: Offline bundled world &amp; India city coordinate table</string>
+    <string name="about_screen_licenses_title">Open-Source Libraries</string>
+    <string name="about_screen_licenses_body">Built with Kotlin, AndroidX Jetpack Compose, Material 3, Navigation Compose, DataStore, CameraX, Biometric, Glance, and WorkManager — licensed under the Apache License, Version 2.0.</string>
 </resources>
+
 
 

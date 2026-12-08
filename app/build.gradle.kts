@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.compass.app"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    // Unique application ID (change here if publishing under another reverse-domain ID)
+    // Unique application ID (preserved across updates)
     applicationId = "com.aistudio.compass.vrkmtp"
     minSdk = 24
     targetSdk = 36
@@ -93,17 +93,17 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  testImplementation(libs.androidx.compose.ui.test.junit4)
-  testImplementation(libs.androidx.core)
-  testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
-  testImplementation(libs.robolectric)
-  androidTestImplementation(platform(libs.androidx.compose.bom))
-  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  androidTestImplementation(libs.androidx.espresso.core)
-  androidTestImplementation(libs.androidx.junit)
-  androidTestImplementation(libs.androidx.runner)
-  debugImplementation(libs.androidx.compose.ui.test.manifest)
+  // Unused template test dependencies commented out to keep builds fast and offline-ready:
+  // testImplementation(libs.androidx.compose.ui.test.junit4)
+  // testImplementation(libs.androidx.core)
+  // testImplementation(libs.androidx.junit)
+  // testImplementation(libs.robolectric)
+  // androidTestImplementation(platform(libs.androidx.compose.bom))
+  // androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+  // androidTestImplementation(libs.androidx.espresso.core)
+  // androidTestImplementation(libs.androidx.junit)
+  // androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.tooling)
 }
