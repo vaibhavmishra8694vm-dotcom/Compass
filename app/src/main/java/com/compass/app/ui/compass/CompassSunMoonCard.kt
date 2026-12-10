@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Brightness3
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -66,6 +68,7 @@ fun SunMoonInfoCard(
     modifier: Modifier = Modifier,
     goldenBlueHours: GoldenBlueHourTimes? = null,
     timeFormat: TimeFormat = TimeFormat.HOUR_12,
+    onVerifySunTimesOnline: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
@@ -88,20 +91,42 @@ fun SunMoonInfoCard(
                 moonPhase != null
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.WbSunny,
-                        contentDescription = null,
-                        tint = SunAccentColor,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.sun_moon_card_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WbSunny,
+                            contentDescription = null,
+                            tint = SunAccentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.sun_moon_card_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (onVerifySunTimesOnline != null) {
+                        TextButton(
+                            onClick = onVerifySunTimesOnline,
+                            modifier = Modifier.testTag("sun_moon_verify_online_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudSync,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = " " + stringResource(R.string.verify_online_button),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
 
                 FlowRow(

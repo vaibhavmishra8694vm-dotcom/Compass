@@ -73,6 +73,7 @@ fun PanchangScreen(
     modifier: Modifier = Modifier,
     targetWaypoint: Waypoint? = null,
     onSetShowDishashoolOnDial: (Boolean) -> Unit = {},
+    onVerifyPrayerTimesOnline: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val panchangViewModel: PanchangViewModel = viewModel(
@@ -290,6 +291,7 @@ fun PanchangScreen(
                                 timeZone = timeZone,
                                 onShiftDay = panchangViewModel::shiftDay,
                                 onOpenQibla = onOpenQibla,
+                                onVerifyPrayerTimesOnline = onVerifyPrayerTimesOnline,
                             )
                         }
                     }

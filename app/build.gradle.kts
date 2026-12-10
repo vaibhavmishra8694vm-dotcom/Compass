@@ -16,6 +16,33 @@ android {
     versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envFileKey = run {
+      val envFile = rootProject.file(".env")
+      if (envFile.exists()) {
+        envFile.readLines()
+          .map { it.trim() }
+          .firstOrNull { it.startsWith("MAPS_API_KEY=") }
+          ?.substringAfter("=")
+          ?.trim()
+          ?.trim('"', '\'')
+      } else {
+        null
+      }
+    }
+    val rawMapsKey = (
+      providers.gradleProperty("MAPS_API_KEY").orNull
+        ?: System.getenv("MAPS_API_KEY")
+        ?: envFileKey
+        ?: ""
+      ).trim()
+    val effectiveMapsKey = if (rawMapsKey.equals("YOUR_GOOGLE_MAPS_API_KEY", ignoreCase = true)) {
+      ""
+    } else {
+      rawMapsKey
+    }
+    manifestPlaceholders["MAPS_API_KEY"] = effectiveMapsKey
+    buildConfigField("Boolean", "HAS_GOOGLE_MAPS_KEY", effectiveMapsKey.isNotEmpty().toString())
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -93,9 +120,12 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.maps.compose)
+  implementation(libs.osmdroid.android)
+  implementation(libs.play.services.maps)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
-  // Unused template test dependencies commented out to keep builds fast and offline-ready:
+  // Unused template test dependencies commented out to keep builds fast:
   // testImplementation(libs.androidx.compose.ui.test.junit4)
   // testImplementation(libs.androidx.core)
   // testImplementation(libs.androidx.junit)

@@ -15,11 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ internal fun PanchangNamazTab(
     timeZone: TimeZone,
     onShiftDay: (Int) -> Unit,
     onOpenQibla: () -> Unit,
+    onVerifyPrayerTimesOnline: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -303,6 +306,22 @@ internal fun PanchangNamazTab(
                         label = stringResource(R.string.namaz_last_third),
                         value = fmtTime(prayerTimes.lastThirdMillis),
                     )
+                    if (onVerifyPrayerTimesOnline != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = onVerifyPrayerTimesOnline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("namaz_verify_online_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudSync,
+                                contentDescription = null,
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(R.string.verify_online_button))
+                        }
+                    }
                 }
             }
         }

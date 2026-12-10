@@ -48,6 +48,11 @@
 -keepclassmembers class * extends androidx.biometric.BiometricPrompt$AuthenticationCallback { *; }
 -dontwarn androidx.biometric.**
 
+# OpenStreetMap (osmdroid) and Google Maps Compose
+-keep class org.osmdroid.** { *; }
+-dontwarn org.osmdroid.**
+-dontwarn com.google.maps.android.**
+
 # Strip all debug/info/verbose logging calls from release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

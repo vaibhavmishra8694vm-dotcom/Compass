@@ -1,6 +1,6 @@
 # Manual Accuracy Verification Checklist
 
-Use this checklist to spot-check the offline Compass app against independent published references:
+Use this checklist to spot-check the Compass app against independent published references:
 - **Sun & Moon rise/set & azimuth**: NOAA Solar Calculator (`gml.noaa.gov/grad/solcalc/`) or `timeanddate.com`
 - **Panchang (Tithi, Nakshatra, Yoga, Karana, Sunrise/Moonrise, Rahu Kaal)**: Drik Panchang (`drikpanchang.com`) and a printed Kashi / regional panchang
 - **Prayer Times**: Official method timetable (Karachi, ISNA, MWL, Umm al-Qura, etc.)
@@ -79,3 +79,12 @@ Tolerance: within **1–2 min** of the method's exact definition (with 0-minute 
 - [ ] **Level 2-Position Calibration**: Place phone flat on a slightly sloped table, run **Level > Calibrate level** (Position 1 → rotate 180° horizontally → Position 2), then flip 180° again and confirm the calibrated reading is symmetric (`+θ` and `-θ` within `0.3°`).
 - [ ] **Qibla & Waypoints**: Verify bearing & distance to Kaaba from Varanasi (`~274°`, `~4,400 km`) and Mumbai (`~280°`, `~3,420 km`) against GeographicLib.
 - [ ] **Trip / Backtrack**: Walk a known `200 m–500 m` straight track outdoors with open sky and check that the recorded distance falls within the displayed `±Xm GPS` uncertainty band.
+
+---
+
+## 5. Optional Online Verification & Map Picker Checks
+
+- [ ] **Consent Gate**: On a fresh install, confirm **Settings > Online features** is OFF and tapping **Verify data online** or **Choose on map** shows the consent notice before any network call is made.
+- [ ] **Verify Data Online**: Enable **Online features**, tap **Check all**, and verify Clock, Altitude (MSL), Sun times, Prayer times & Hijri, and Sky positions (Sun, Moon, Jupiter) each display our value, the online value, difference, status badge, and source name.
+- [ ] **Choose on Map**: Open **Choose on map** from Active Location, Places, Panchang, Dishashool Travel Check, Birthday Sky, Sky Map, and Planner (both Observer and Target), search a place, move the pin, and verify the confirmation note *"Using a point you chose on the map"* appears.
+

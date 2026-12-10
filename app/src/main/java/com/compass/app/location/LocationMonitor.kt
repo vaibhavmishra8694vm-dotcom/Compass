@@ -30,7 +30,7 @@ import com.compass.app.utils.PermissionState
 import com.compass.app.utils.findActivity
 
 /**
- * High-level status for offline-capable GPS location tracking.
+ * High-level status for GPS location tracking.
  */
 sealed interface LocationStatus {
     data object Idle : LocationStatus
@@ -44,6 +44,7 @@ sealed interface LocationStatus {
         val timestampMillis: Long,
         val speedMetersPerSecond: Float? = null,
         val speedAccuracyMetersPerSecond: Float? = null,
+        val mslAltitudeMeters: Double? = null,
     ) : LocationStatus
     data object Denied : LocationStatus
     data object Unavailable : LocationStatus

@@ -55,22 +55,31 @@ fun AddWaypointBottomSheet(
     onDismiss: () -> Unit,
     onSave: (name: String, note: String) -> Unit,
     privacyModeEnabled: Boolean = false,
+    onSaveWithCoordinates: ((name: String, lat: Double, lon: Double, altitude: Double?, note: String) -> Unit)? = null,
+    initialSuggestedName: String = "",
+    initialIsFromMap: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initialSuggestedName.take(WaypointValidator.MAX_NAME_LENGTH)) }
     var note by remember { mutableStateOf("") }
     var isRevealed by remember { mutableStateOf(false) }
+    var activeLat by remember(location) { mutableStateOf(location.latitude) }
+    var activeLon by remember(location) { mutableStateOf(location.longitude) }
+    var activeAlt by remember(location) { mutableStateOf(location.altitudeMeters) }
+    var isFromMap by remember(initialIsFromMap) { mutableStateOf(initialIsFromMap) }
+    var showMapPicker by remember { mutableStateOf(false) }
+
     val isMasked = privacyModeEnabled && !isRevealed
     val (latText, lonText) = if (isMasked) {
         Formatters.MASKED_COORDINATE_PLACEHOLDER to Formatters.MASKED_COORDINATE_PLACEHOLDER
     } else {
         Formatters.formatCoordinates(
-            latitude = location.latitude,
-            longitude = location.longitude,
+            latitude = activeLat,
+            longitude = activeLon,
             format = coordinateFormat,
         )
     }
-    val altText = location.altitudeMeters?.let { Formatters.formatAltitude(it, altitudeUnit) }
+    val altText = activeAlt?.let { Formatters.formatAltitude(it, altitudeUnit) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -112,6 +121,27 @@ fun AddWaypointBottomSheet(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
+            }
+
+            if (isFromMap) {
+                Text(
+                    text = stringResource(R.string.map_picker_using_chosen_point),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (onSaveWithCoordinates != null) {
+                OutlinedButton(
+                    onClick = { showMapPicker = true },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("add_waypoint_choose_on_map_button"),
+                ) {
+                    Text(text = stringResource(R.string.map_picker_button))
+                }
             }
 
             OutlinedTextField(
@@ -170,7 +200,13 @@ fun AddWaypointBottomSheet(
                     Text(text = stringResource(R.string.dialog_cancel))
                 }
                 Button(
-                    onClick = { onSave(name.trim(), note.trim()) },
+                    onClick = {
+                        if (onSaveWithCoordinates != null) {
+                            onSaveWithCoordinates(name.trim(), activeLat, activeLon, activeAlt, note.trim())
+                        } else {
+                            onSave(name.trim(), note.trim())
+                        }
+                    },
                     enabled = name.isNotBlank(),
                     shape = CircleShape,
                     modifier = Modifier
@@ -182,6 +218,23 @@ fun AddWaypointBottomSheet(
                 }
             }
         }
+    }
+
+    if (showMapPicker) {
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = activeLat,
+            initialLongitude = activeLon,
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                activeLat = picked.latitude
+                activeLon = picked.longitude
+                activeAlt = picked.altitudeMeters
+                if (!picked.name.isNullOrBlank() && name.isBlank()) {
+                    name = picked.name.take(WaypointValidator.MAX_NAME_LENGTH)
+                }
+                isFromMap = true
+            },
+        )
     }
 }
 

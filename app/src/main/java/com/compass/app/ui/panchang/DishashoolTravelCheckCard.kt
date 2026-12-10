@@ -89,6 +89,8 @@ internal fun DishashoolTravelCheckCard(
     }
     var latInput by remember { mutableStateOf("") }
     var lonInput by remember { mutableStateOf("") }
+    var isFromMap by remember { mutableStateOf(false) }
+    var showMapPicker by remember { mutableStateOf(false) }
     var dialBearingDeg by remember { mutableDoubleStateOf(90.0) }
 
     val resolvedBearing: Double? = when (mode) {
@@ -198,7 +200,7 @@ internal fun DishashoolTravelCheckCard(
                     ) {
                         OutlinedTextField(
                             value = latInput,
-                            onValueChange = { latInput = it },
+                            onValueChange = { latInput = it; isFromMap = false },
                             label = { Text(stringResource(R.string.dishashool_travel_lat_hint)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -206,11 +208,26 @@ internal fun DishashoolTravelCheckCard(
                         )
                         OutlinedTextField(
                             value = lonInput,
-                            onValueChange = { lonInput = it },
+                            onValueChange = { lonInput = it; isFromMap = false },
                             label = { Text(stringResource(R.string.dishashool_travel_lon_hint)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f).testTag("travel_lon_input"),
+                        )
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { showMapPicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("travel_choose_on_map_button"),
+                    ) {
+                        Text(stringResource(R.string.map_picker_button))
+                    }
+                    if (isFromMap) {
+                        Text(
+                            text = stringResource(R.string.map_picker_using_chosen_point),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     if (resolvedBearing == null && (latInput.isNotBlank() || lonInput.isNotBlank())) {
@@ -355,5 +372,19 @@ internal fun DishashoolTravelCheckCard(
                 )
             }
         }
+    }
+
+    if (showMapPicker) {
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = latInput.trim().toDoubleOrNull() ?: location.latitude,
+            initialLongitude = lonInput.trim().toDoubleOrNull() ?: location.longitude,
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                latInput = String.format(Locale.US, "%.5f", picked.latitude)
+                lonInput = String.format(Locale.US, "%.5f", picked.longitude)
+                mode = TravelInputMode.COORDINATES
+                isFromMap = true
+            },
+        )
     }
 }

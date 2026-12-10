@@ -145,7 +145,7 @@ internal fun CompassTabContent(
     onOpenPlanner: () -> Unit = {},
     onOpenPanchang: () -> Unit = {},
     onOpenNamaz: () -> Unit = {},
-    onOpenBirthdaySky: () -> Unit = {},
+    onVerifySunTimesOnline: (() -> Unit)? = null,
     savedPlaces: List<Waypoint> = emptyList(),
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -479,7 +479,6 @@ internal fun CompassTabContent(
             onOpenPlanner = onOpenPlanner,
             onOpenPanchang = onOpenPanchang,
             onOpenNamaz = onOpenNamaz,
-            onOpenBirthdaySky = onOpenBirthdaySky,
         )
 
         CompassInfoCardsColumn(
@@ -540,6 +539,7 @@ internal fun CompassTabContent(
             onBacktrackCardPositioned = { backtrackCardY = it },
             onOpenPanchang = onOpenPanchang,
             onOpenNamaz = onOpenNamaz,
+            onVerifySunTimesOnline = onVerifySunTimesOnline,
         )
     }
 

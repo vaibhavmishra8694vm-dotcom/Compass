@@ -7,6 +7,8 @@ import com.compass.app.core.heading.AndroidHeadingRepository
 import com.compass.app.core.heading.HeadingRepository
 import com.compass.app.core.location.AndroidLocationRepository
 import com.compass.app.core.location.LocationRepository
+import com.compass.app.core.online.HttpsOnlineClient
+import com.compass.app.core.online.OnlineVerificationEngine
 import com.compass.app.core.target.TargetRepository
 import com.compass.app.core.time.SystemTimeProvider
 import com.compass.app.core.time.TimeProvider
@@ -88,6 +90,13 @@ class AppContainer private constructor(
 
     val birthdaySkyRepository: BirthdaySkyRepository by lazy {
         EncryptedFileBirthdaySkyRepository.getInstance(appContext)
+    }
+
+    val onlineVerificationEngine: OnlineVerificationEngine by lazy {
+        OnlineVerificationEngine(
+            httpClient = HttpsOnlineClient(),
+            timeProvider = timeProvider,
+        )
     }
 
     private val onWidgetHeadingSaved: suspend () -> Unit = {

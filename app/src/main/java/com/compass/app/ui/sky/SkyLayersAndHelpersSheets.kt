@@ -461,6 +461,8 @@ fun SkyManualLocationDialog(
     var latText by remember { mutableStateOf("%.4f".format(Locale.US, initialLat)) }
     var lonText by remember { mutableStateOf("%.4f".format(Locale.US, initialLon)) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isFromMap by remember { mutableStateOf(false) }
+    var showMapPicker by remember { mutableStateOf(false) }
 
     val invalidLocationError = stringResource(R.string.sky_manual_location_error)
 
@@ -477,7 +479,7 @@ fun SkyManualLocationDialog(
                 )
                 OutlinedTextField(
                     value = latText,
-                    onValueChange = { latText = it; errorMsg = null },
+                    onValueChange = { latText = it; errorMsg = null; isFromMap = false },
                     label = { Text(stringResource(R.string.sky_latitude_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -487,7 +489,7 @@ fun SkyManualLocationDialog(
                 )
                 OutlinedTextField(
                     value = lonText,
-                    onValueChange = { lonText = it; errorMsg = null },
+                    onValueChange = { lonText = it; errorMsg = null; isFromMap = false },
                     label = { Text(stringResource(R.string.sky_longitude_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -495,6 +497,21 @@ fun SkyManualLocationDialog(
                         .fillMaxWidth()
                         .testTag("sky_manual_lon_input"),
                 )
+                OutlinedButton(
+                    onClick = { showMapPicker = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sky_manual_choose_on_map_button"),
+                ) {
+                    Text(stringResource(R.string.map_picker_button))
+                }
+                if (isFromMap) {
+                    Text(
+                        text = stringResource(R.string.map_picker_using_chosen_point),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 errorMsg?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -521,4 +538,18 @@ fun SkyManualLocationDialog(
             }
         },
     )
+
+    if (showMapPicker) {
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = latText.trim().toDoubleOrNull() ?: initialLat,
+            initialLongitude = lonText.trim().toDoubleOrNull() ?: initialLon,
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                latText = "%.5f".format(Locale.US, picked.latitude)
+                lonText = "%.5f".format(Locale.US, picked.longitude)
+                errorMsg = null
+                isFromMap = true
+            },
+        )
+    }
 }

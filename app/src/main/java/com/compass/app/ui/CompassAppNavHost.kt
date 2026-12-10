@@ -13,7 +13,6 @@ import com.compass.app.data.WaypointsLoadState
 import com.compass.app.location.BacktrackRecordingSnapshot
 import com.compass.app.location.StoppedBacktrackSession
 import com.compass.app.sensors.SensorAccuracy
-import com.compass.app.ui.birthday.BirthdaySkyScreen
 import com.compass.app.ui.common.CalibrationBottomSheet
 import com.compass.app.ui.compass.CompassScreen
 import com.compass.app.ui.metal.MetalDetectorScreen
@@ -34,12 +33,14 @@ internal const val ROUTE_SKY_MAP = "sky_map"
 internal const val ROUTE_PLANNER = "planner"
 internal const val ROUTE_PANCHANG = "panchang"
 internal const val ROUTE_NAMAZ = "namaz"
-internal const val ROUTE_BIRTHDAY_SKY = "birthday_sky"
 internal const val ROUTE_ABOUT = "about"
+internal const val ROUTE_VERIFY_ONLINE = "verify_online"
+internal const val ROUTE_VERIFY_ONLINE_SUN = "verify_online_sun"
+internal const val ROUTE_VERIFY_ONLINE_PRAYER = "verify_online_prayer"
 
 /**
  * Navigation host connecting the primary Compass tab hub with Settings, Metal/EMF Detector,
- * Vibration Meter, and Offline Sky Map.
+ * Vibration Meter, Sky Map, Planner, Panchang, and Verify Data Online.
  */
 @Composable
 internal fun CompassAppNavHost(
@@ -91,7 +92,7 @@ internal fun CompassAppNavHost(
         val targetRoute = pendingDeepLinkRoute ?: return@LaunchedEffect
         when (targetRoute) {
             ROUTE_PANCHANG, ROUTE_NAMAZ, ROUTE_SKY_MAP, ROUTE_PLANNER,
-            ROUTE_BIRTHDAY_SKY, ROUTE_METAL_DETECTOR, ROUTE_VIBRATION_METER,
+            ROUTE_METAL_DETECTOR, ROUTE_VIBRATION_METER,
             ROUTE_SETTINGS, ROUTE_ABOUT -> navigateSingleTop(targetRoute)
             ROUTE_COMPASS -> runCatching { navController.popBackStack(ROUTE_COMPASS, inclusive = false) }
         }
@@ -182,7 +183,7 @@ internal fun CompassAppNavHost(
                 onOpenPlanner = { navigateSingleTop(ROUTE_PLANNER) },
                 onOpenPanchang = { navigateSingleTop(ROUTE_PANCHANG) },
                 onOpenNamaz = { navigateSingleTop(ROUTE_NAMAZ) },
-                onOpenBirthdaySky = { navigateSingleTop(ROUTE_BIRTHDAY_SKY) },
+                onVerifySunTimesOnline = { navigateSingleTop(ROUTE_VERIFY_ONLINE_SUN) },
                 onSaveLevelCalibration = viewModel::saveLevelCalibration,
                 onClearLevelCalibration = viewModel::clearLevelCalibration,
             )
@@ -215,18 +216,9 @@ internal fun CompassAppNavHost(
         composable(ROUTE_SKY_MAP) {
             SkyMapScreen(
                 viewModel = viewModel,
-                onNavigateBack = ::popBackSafely,
-                onOpenSettings = { navigateSingleTop(ROUTE_SETTINGS) },
-                onOpenBirthdaySky = { navigateSingleTop(ROUTE_BIRTHDAY_SKY) },
-            )
-        }
-
-        composable(ROUTE_BIRTHDAY_SKY) {
-            BirthdaySkyScreen(
-                settings = settings,
                 waypointsState = waypointsState,
                 onNavigateBack = ::popBackSafely,
-                onToggleSkyFavorite = viewModel::toggleSkyFavorite,
+                onOpenSettings = { navigateSingleTop(ROUTE_SETTINGS) },
             )
         }
 
@@ -256,6 +248,7 @@ internal fun CompassAppNavHost(
                     viewModel.openQiblaCompass()
                     popBackSafely()
                 },
+                onVerifyPrayerTimesOnline = { navigateSingleTop(ROUTE_VERIFY_ONLINE_PRAYER) },
             )
         }
 
@@ -272,6 +265,7 @@ internal fun CompassAppNavHost(
                     viewModel.openQiblaCompass()
                     popBackSafely()
                 },
+                onVerifyPrayerTimesOnline = { navigateSingleTop(ROUTE_VERIFY_ONLINE_PRAYER) },
             )
         }
 
@@ -382,6 +376,17 @@ internal fun CompassAppNavHost(
                 onSetShowDevanagariNames = viewModel::setShowDevanagariNames,
                 onSetUseCompassMagnetometerBias = viewModel::setUseCompassMagnetometerBias,
                 onSelectLocationSourceMode = viewModel::setLocationSourceMode,
+                onSetOnlineFeaturesEnabled = viewModel::setOnlineFeaturesEnabled,
+                onAcceptOnlineConsentAndEnable = viewModel::acceptOnlineConsentAndEnable,
+                onSelectOnlineLocationPrecision = viewModel::setOnlineLocationPrecision,
+                onSelectMapProvider = viewModel::setMapProviderPreference,
+                onOpenDataVerification = { navigateSingleTop(ROUTE_VERIFY_ONLINE) },
+                onClearOnlineResults = {
+                    com.compass.app.AppContainer
+                        .getInstance(navController.context.applicationContext)
+                        .onlineVerificationEngine
+                        .clearResults()
+                },
                 onOpenAboutScreen = { navigateSingleTop(ROUTE_ABOUT) },
             )
         }
@@ -390,6 +395,39 @@ internal fun CompassAppNavHost(
             com.compass.app.ui.settings.AboutScreen(
                 isDarkTheme = isDarkTheme,
                 onNavigateBack = ::popBackSafely,
+            )
+        }
+
+        composable(ROUTE_VERIFY_ONLINE) {
+            com.compass.app.ui.online.VerifyDataOnlineScreen(
+                settings = settings,
+                initialAutoRunCategory = null,
+                onNavigateBack = ::popBackSafely,
+                onAcceptOnlineConsent = viewModel::acceptOnlineConsentAndEnable,
+                onApplyElevationOverride = viewModel::setOnlineElevationOverrideMeters,
+                onApplyPrayerAdjustments = viewModel::setPrayerAdjustments,
+            )
+        }
+
+        composable(ROUTE_VERIFY_ONLINE_SUN) {
+            com.compass.app.ui.online.VerifyDataOnlineScreen(
+                settings = settings,
+                initialAutoRunCategory = com.compass.app.core.online.OnlineCheckCategory.SUN_TIMES,
+                onNavigateBack = ::popBackSafely,
+                onAcceptOnlineConsent = viewModel::acceptOnlineConsentAndEnable,
+                onApplyElevationOverride = viewModel::setOnlineElevationOverrideMeters,
+                onApplyPrayerAdjustments = viewModel::setPrayerAdjustments,
+            )
+        }
+
+        composable(ROUTE_VERIFY_ONLINE_PRAYER) {
+            com.compass.app.ui.online.VerifyDataOnlineScreen(
+                settings = settings,
+                initialAutoRunCategory = com.compass.app.core.online.OnlineCheckCategory.PRAYER_TIMES,
+                onNavigateBack = ::popBackSafely,
+                onAcceptOnlineConsent = viewModel::acceptOnlineConsentAndEnable,
+                onApplyElevationOverride = viewModel::setOnlineElevationOverrideMeters,
+                onApplyPrayerAdjustments = viewModel::setPrayerAdjustments,
             )
         }
     }

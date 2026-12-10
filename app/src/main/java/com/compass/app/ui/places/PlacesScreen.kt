@@ -109,6 +109,9 @@ fun PlacesScreen(
     var pendingAddAfterFix by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var capturedLocation by remember { mutableStateOf<LocationStatus.Granted?>(null) }
+    var capturedSuggestedName by remember { mutableStateOf("") }
+    var capturedFromMap by remember { mutableStateOf(false) }
+    var showAddFromMapPicker by remember { mutableStateOf(false) }
     var renamingWaypoint by remember { mutableStateOf<Waypoint?>(null) }
     var deletingWaypoint by remember { mutableStateOf<Waypoint?>(null) }
     var copyingWaypoint by remember { mutableStateOf<Waypoint?>(null) }
@@ -121,6 +124,8 @@ fun PlacesScreen(
             val current = grantedLocation
             if (current != null) {
                 capturedLocation = current
+                capturedSuggestedName = ""
+                capturedFromMap = false
                 showAddSheet = true
             } else {
                 pendingAddAfterFix = true
@@ -133,6 +138,8 @@ fun PlacesScreen(
         if (pendingAddAfterFix && grantedLocation != null) {
             pendingAddAfterFix = false
             capturedLocation = grantedLocation
+            capturedSuggestedName = ""
+            capturedFromMap = false
             showAddSheet = true
         }
     }
@@ -190,6 +197,20 @@ fun PlacesScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
+            }
+        }
+
+        if (waypointsState is WaypointsLoadState.Ready) {
+            Spacer(modifier = Modifier.height(10.dp))
+            androidx.compose.material3.OutlinedButton(
+                onClick = { showAddFromMapPicker = true },
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("places_add_from_map_button"),
+            ) {
+                Text(text = stringResource(R.string.map_picker_button))
             }
         }
 
@@ -307,6 +328,8 @@ fun PlacesScreen(
             altitudeUnit = altitudeUnit,
             coordinateFormat = coordinateFormat,
             privacyModeEnabled = privacyModeEnabled,
+            initialSuggestedName = capturedSuggestedName,
+            initialIsFromMap = capturedFromMap,
             onDismiss = { showAddSheet = false },
             onSave = { name, note ->
                 onAddWaypoint(
@@ -317,6 +340,30 @@ fun PlacesScreen(
                     note,
                 )
                 showAddSheet = false
+            },
+            onSaveWithCoordinates = { name, lat, lon, alt, note ->
+                onAddWaypoint(name, lat, lon, alt, note)
+                showAddSheet = false
+            },
+        )
+    }
+
+    if (showAddFromMapPicker) {
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = grantedLocation?.latitude,
+            initialLongitude = grantedLocation?.longitude,
+            onDismiss = { showAddFromMapPicker = false },
+            onPicked = { picked ->
+                capturedLocation = LocationStatus.Granted(
+                    latitude = picked.latitude,
+                    longitude = picked.longitude,
+                    altitudeMeters = picked.altitudeMeters,
+                    accuracyMeters = null,
+                    timestampMillis = System.currentTimeMillis(),
+                )
+                capturedSuggestedName = picked.name.orEmpty()
+                capturedFromMap = true
+                showAddSheet = true
             },
         )
     }

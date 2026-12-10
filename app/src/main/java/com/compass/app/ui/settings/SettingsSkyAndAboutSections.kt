@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Height
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Schedule
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -391,9 +391,9 @@ internal fun AboutSettingsSection(
         )
         SectionDivider()
         ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_about_offline_title), fontWeight = FontWeight.Medium) },
-            supportingContent = { Text(stringResource(R.string.settings_about_offline_subtitle)) },
-            leadingContent = { SettingIconBadge(icon = Icons.Outlined.WifiOff) },
+            headlineContent = { Text(stringResource(R.string.settings_about_privacy_title), fontWeight = FontWeight.Medium) },
+            supportingContent = { Text(stringResource(R.string.settings_about_privacy_subtitle)) },
+            leadingContent = { SettingIconBadge(icon = Icons.Outlined.Lock) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
         SectionDivider()

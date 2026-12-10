@@ -91,6 +91,7 @@ internal fun CompassInfoCardsColumn(
     onBacktrackCardPositioned: (Int) -> Unit,
     onOpenPanchang: () -> Unit = {},
     onOpenNamaz: () -> Unit = {},
+    onVerifySunTimesOnline: (() -> Unit)? = null,
 ) {
     if (backtrackGuideState != null) {
         Spacer(modifier = Modifier.height(16.dp))
@@ -168,6 +169,7 @@ internal fun CompassInfoCardsColumn(
             onRequestLocation = locationController.requestPermission,
             goldenBlueHours = sunMoonSnapshot?.goldenBlueHours,
             timeFormat = settings.timeFormat,
+            onVerifySunTimesOnline = onVerifySunTimesOnline,
         )
     }
 

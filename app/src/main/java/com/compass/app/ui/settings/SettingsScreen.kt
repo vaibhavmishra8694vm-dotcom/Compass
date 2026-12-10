@@ -49,7 +49,9 @@ import com.compass.app.data.DistanceUnit
 import com.compass.app.data.HapticStrength
 import com.compass.app.data.HeadingSmoothing
 import com.compass.app.data.InterferenceSensitivity
+import com.compass.app.data.MapProviderPreference
 import com.compass.app.data.NorthMode
+import com.compass.app.data.OnlineLocationPrecision
 import com.compass.app.data.ScreenshotProtection
 import com.compass.app.data.SkyLabelDensity
 import com.compass.app.data.SkyNamesLanguage
@@ -189,6 +191,12 @@ fun SettingsScreen(
     onSetShowDevanagariNames: (Boolean) -> Unit = {},
     onSetUseCompassMagnetometerBias: (Boolean) -> Unit = {},
     onSelectLocationSourceMode: (com.compass.app.core.location.LocationSourceMode) -> Unit = {},
+    onSetOnlineFeaturesEnabled: (Boolean) -> Unit = {},
+    onAcceptOnlineConsentAndEnable: () -> Unit = {},
+    onSelectOnlineLocationPrecision: (OnlineLocationPrecision) -> Unit = {},
+    onSelectMapProvider: (MapProviderPreference) -> Unit = {},
+    onOpenDataVerification: () -> Unit = {},
+    onClearOnlineResults: () -> Unit = {},
     onOpenAboutScreen: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -206,10 +214,12 @@ fun SettingsScreen(
     var showEraseAllDataDialog by remember { mutableStateOf(false) }
     var showAboutAccuracyDialog by remember { mutableStateOf(false) }
     var showSelfCheckDialog by remember { mutableStateOf(false) }
+    var showOnlineConsentDialog by remember { mutableStateOf(false) }
 
     val authTitle = stringResource(R.string.app_lock_confirm_identity_title)
     val authUnavailableMessage = stringResource(R.string.app_lock_error_unavailable)
     val clearedMetalCalibrationMessage = stringResource(R.string.settings_metal_clear_calibration_done)
+    val clearedOnlineResultsMessage = stringResource(R.string.settings_online_clear_results_done)
 
     fun pulseIfEnabled(overrideStrength: HapticStrength? = null) {
         when (overrideStrength ?: settings.hapticStrength) {
@@ -295,6 +305,27 @@ fun SettingsScreen(
                         onSetShowShareLocationNotice = onSetShowShareLocationNotice,
                         onRequestDeleteAllPlaces = { showDeleteAllPlacesDialog = true },
                         onRequestEraseAllData = { showEraseAllDataDialog = true },
+                    )
+                }
+                item(key = "online_features") {
+                    OnlineFeaturesSettingsSection(
+                        settings = settings,
+                        isDarkTheme = isDarkTheme,
+                        pulseIfEnabled = { pulseIfEnabled() },
+                        onRequestToggleOnlineMaster = { enabled ->
+                            if (enabled && !settings.onlineConsentAccepted) {
+                                showOnlineConsentDialog = true
+                            } else {
+                                onSetOnlineFeaturesEnabled(enabled)
+                            }
+                        },
+                        onSelectOnlineLocationPrecision = onSelectOnlineLocationPrecision,
+                        onSelectMapProvider = onSelectMapProvider,
+                        onOpenDataVerification = onOpenDataVerification,
+                        onClearOnlineResults = {
+                            onClearOnlineResults()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(clearedOnlineResultsMessage) }
+                        },
                     )
                 }
                 item(key = "appearance") {
@@ -518,6 +549,15 @@ fun SettingsScreen(
         AccuracySelfCheckDialog(
             isDarkTheme = isDarkTheme,
             onDismiss = { showSelfCheckDialog = false },
+        )
+    }
+    if (showOnlineConsentDialog) {
+        com.compass.app.ui.online.OnlineConsentDialog(
+            onAccept = {
+                showOnlineConsentDialog = false
+                onAcceptOnlineConsentAndEnable()
+            },
+            onDecline = { showOnlineConsentDialog = false },
         )
     }
 }

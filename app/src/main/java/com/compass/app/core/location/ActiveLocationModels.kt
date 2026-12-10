@@ -31,6 +31,7 @@ data class ActiveLocation(
     val latitude: Double,
     val longitude: Double,
     val altitudeMeters: Double? = null,
+    val mslAltitudeMeters: Double? = null,
     val accuracyMeters: Float? = null,
     val timestampMillis: Long,
     val source: LocationSource,
@@ -50,11 +51,12 @@ data class ActiveLocation(
     fun toLocationStatusGranted(): LocationStatus.Granted = LocationStatus.Granted(
         latitude = latitude,
         longitude = longitude,
-        altitudeMeters = altitudeMeters,
+        altitudeMeters = mslAltitudeMeters ?: altitudeMeters,
         accuracyMeters = accuracyMeters,
         timestampMillis = timestampMillis,
         speedMetersPerSecond = speedMetersPerSecond,
         speedAccuracyMetersPerSecond = speedAccuracyMetersPerSecond,
+        mslAltitudeMeters = mslAltitudeMeters,
     )
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocationCity
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Search
@@ -238,6 +239,8 @@ fun LocationPickerBottomSheet(
     var lonInput by remember { mutableStateOf("") }
     var labelInput by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf(false) }
+    var showMapPicker by remember { mutableStateOf(false) }
+    var isFromMap by remember { mutableStateOf(false) }
 
     val filteredCities = remember(searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -382,6 +385,7 @@ fun LocationPickerBottomSheet(
                     onValueChange = {
                         latInput = it
                         validationError = false
+                        isFromMap = false
                     },
                     label = { Text(stringResource(R.string.location_picker_lat_label)) },
                     singleLine = true,
@@ -395,6 +399,7 @@ fun LocationPickerBottomSheet(
                     onValueChange = {
                         lonInput = it
                         validationError = false
+                        isFromMap = false
                     },
                     label = { Text(stringResource(R.string.location_picker_lon_label)) },
                     singleLine = true,
@@ -402,6 +407,29 @@ fun LocationPickerBottomSheet(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("location_picker_lon_input"),
+                )
+            }
+            OutlinedButton(
+                onClick = { showMapPicker = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("location_picker_choose_on_map_btn"),
+                shape = CircleShape,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Map,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = stringResource(R.string.map_picker_button))
+            }
+            if (isFromMap) {
+                Text(
+                    text = stringResource(R.string.map_picker_using_chosen_point),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             OutlinedTextField(
@@ -443,6 +471,23 @@ fun LocationPickerBottomSheet(
             }
             Spacer(modifier = Modifier.height(4.dp))
         }
+    }
+
+    if (showMapPicker) {
+        MapLocationPickerDialog(
+            initialLatitude = latInput.trim().toDoubleOrNull(),
+            initialLongitude = lonInput.trim().toDoubleOrNull(),
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                latInput = String.format(java.util.Locale.US, "%.5f", picked.latitude)
+                lonInput = String.format(java.util.Locale.US, "%.5f", picked.longitude)
+                if (!picked.name.isNullOrBlank() && labelInput.isBlank()) {
+                    labelInput = picked.name
+                }
+                validationError = false
+                isFromMap = true
+            },
+        )
     }
 }
 

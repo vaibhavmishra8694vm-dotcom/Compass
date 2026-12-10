@@ -155,7 +155,7 @@ fun CompassScreen(
     onOpenPlanner: () -> Unit = {},
     onOpenPanchang: () -> Unit = {},
     onOpenNamaz: () -> Unit = {},
-    onOpenBirthdaySky: () -> Unit = {},
+    onVerifySunTimesOnline: (() -> Unit)? = null,
     onSaveLevelCalibration: (Float, Float) -> Unit = { _, _ -> },
     onClearLevelCalibration: () -> Unit = {},
 ) {
@@ -617,10 +617,7 @@ fun CompassScreen(
                             performInteractionHaptic(haptic, settings.hapticStrength)
                             onOpenNamaz()
                         },
-                        onOpenBirthdaySky = {
-                            performInteractionHaptic(haptic, settings.hapticStrength)
-                            onOpenBirthdaySky()
-                        },
+                        onVerifySunTimesOnline = onVerifySunTimesOnline,
                         savedPlaces = (waypointsState as? WaypointsLoadState.Ready)?.waypoints.orEmpty(),
                     )
 

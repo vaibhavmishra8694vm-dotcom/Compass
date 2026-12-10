@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 
 /**
- * Offline Jetpack DataStore implementation of [SettingsRepository].
+ * Jetpack DataStore implementation of [SettingsRepository].
  * Persists user preferences under the `"compass_settings"` store using exact legacy key names.
  */
 class DataStoreSettingsRepository private constructor(
@@ -604,6 +604,36 @@ class DataStoreSettingsRepository private constructor(
 
     override suspend fun setLocationSourceMode(mode: LocationSourceMode) {
         dataStore.edit { it[SettingsKeys.KEY_LOCATION_SOURCE_MODE] = mode.name }
+    }
+
+    override suspend fun setOnlineFeaturesEnabled(enabled: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_ONLINE_FEATURES_ENABLED] = enabled }
+    }
+
+    override suspend fun setOnlineConsentAccepted(accepted: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_ONLINE_CONSENT_ACCEPTED] = accepted }
+    }
+
+    override suspend fun setOnlineLocationPrecision(precision: OnlineLocationPrecision) {
+        dataStore.edit { it[SettingsKeys.KEY_ONLINE_LOCATION_PRECISION] = precision.name }
+    }
+
+    override suspend fun setMapProviderPreference(provider: MapProviderPreference) {
+        dataStore.edit { it[SettingsKeys.KEY_MAP_PROVIDER_PREFERENCE] = provider.name }
+    }
+
+    override suspend fun setHasSeenMapTilesNotice(seen: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_HAS_SEEN_MAP_TILES_NOTICE] = seen }
+    }
+
+    override suspend fun setOnlineElevationOverrideMeters(elevationMeters: Double?) {
+        dataStore.edit { prefs ->
+            if (elevationMeters != null && elevationMeters.isFinite()) {
+                prefs[SettingsKeys.KEY_ONLINE_ELEVATION_OVERRIDE_M] = elevationMeters.coerceIn(-500.0, 9_000.0)
+            } else {
+                prefs.remove(SettingsKeys.KEY_ONLINE_ELEVATION_OVERRIDE_M)
+            }
+        }
     }
 
     override suspend fun updateLastKnownLocation(latitude: Double, longitude: Double) {

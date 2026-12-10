@@ -23,7 +23,9 @@ import com.compass.app.data.InMemoryBirthdaySkyRepository
 import com.compass.app.data.InMemoryPlannerRepository
 import com.compass.app.data.InMemoryWaypointRepository
 import com.compass.app.data.InterferenceSensitivity
+import com.compass.app.data.MapProviderPreference
 import com.compass.app.data.NorthMode
+import com.compass.app.data.OnlineLocationPrecision
 import com.compass.app.data.PlannerRepository
 import com.compass.app.data.ScreenshotProtection
 import com.compass.app.data.SettingsRepository
@@ -374,6 +376,14 @@ class CompassViewModel(
 
     fun setLocationSourceMode(mode: com.compass.app.core.location.LocationSourceMode) =
         settingsHolder.setLocationSourceMode(mode)
+
+    fun setOnlineFeaturesEnabled(enabled: Boolean) = settingsHolder.setOnlineFeaturesEnabled(enabled)
+    fun setOnlineConsentAccepted(accepted: Boolean) = settingsHolder.setOnlineConsentAccepted(accepted)
+    fun acceptOnlineConsentAndEnable() = settingsHolder.acceptOnlineConsentAndEnable()
+    fun setOnlineLocationPrecision(precision: OnlineLocationPrecision) = settingsHolder.setOnlineLocationPrecision(precision)
+    fun setMapProviderPreference(provider: MapProviderPreference) = settingsHolder.setMapProviderPreference(provider)
+    fun setHasSeenMapTilesNotice(seen: Boolean) = settingsHolder.setHasSeenMapTilesNotice(seen)
+    fun setOnlineElevationOverrideMeters(elevationMeters: Double?) = settingsHolder.setOnlineElevationOverrideMeters(elevationMeters)
 
     class Factory(
         private val settingsRepository: SettingsRepository,

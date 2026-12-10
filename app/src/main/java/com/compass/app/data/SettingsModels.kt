@@ -144,6 +144,17 @@ enum class SkyTimelapseSpeed(val multiplier: Int, val label: String) {
     X3600(3600, "3600×"),
 }
 
+enum class OnlineLocationPrecision {
+    APPROX_1KM,
+    FINE_100M,
+}
+
+enum class MapProviderPreference {
+    AUTO,
+    GOOGLE,
+    OPENSTREETMAP,
+}
+
 @Immutable
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.SYSTEM,
@@ -248,6 +259,12 @@ data class AppSettings(
     val isLevelCalibrated: Boolean = false,
     val useCompassMagnetometerBias: Boolean = false,
     val locationSourceMode: LocationSourceMode = LocationSourceMode.AUTOMATIC,
+    val onlineFeaturesEnabled: Boolean = false,
+    val onlineConsentAccepted: Boolean = false,
+    val onlineLocationPrecision: OnlineLocationPrecision = OnlineLocationPrecision.APPROX_1KM,
+    val mapProviderPreference: MapProviderPreference = MapProviderPreference.AUTO,
+    val hasSeenMapTilesNotice: Boolean = false,
+    val onlineElevationOverrideMeters: Double? = null,
 ) {
     val hideInRecents: Boolean
         get() = screenshotProtection != ScreenshotProtection.OFF
@@ -374,6 +391,12 @@ interface SettingsRepository {
     suspend fun clearLevelCalibration() {}
     suspend fun setUseCompassMagnetometerBias(enabled: Boolean) {}
     suspend fun setLocationSourceMode(mode: LocationSourceMode) {}
+    suspend fun setOnlineFeaturesEnabled(enabled: Boolean) {}
+    suspend fun setOnlineConsentAccepted(accepted: Boolean) {}
+    suspend fun setOnlineLocationPrecision(precision: OnlineLocationPrecision) {}
+    suspend fun setMapProviderPreference(provider: MapProviderPreference) {}
+    suspend fun setHasSeenMapTilesNotice(seen: Boolean) {}
+    suspend fun setOnlineElevationOverrideMeters(elevationMeters: Double?) {}
     suspend fun updateLastKnownLocation(latitude: Double, longitude: Double) {}
     suspend fun updateLastHeading(headingDegrees: Float, timestampMillis: Long)
     suspend fun setOnboardingCompleted(completed: Boolean)

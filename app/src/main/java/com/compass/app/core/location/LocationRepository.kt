@@ -62,7 +62,9 @@ interface LocationRepository {
         timestampMillis: Long,
         speedMetersPerSecond: Float? = null,
         speedAccuracyMetersPerSecond: Float? = null,
+        mslAltitudeMeters: Double? = null,
     ): Boolean
+    fun setOnlineElevationOverride(elevationMeters: Double?) {}
     fun clearPersistedLastKnown()
 }
 
@@ -84,6 +86,7 @@ open class CoreLocationRepository(
     private var liveLocation: ActiveLocation? = null
     private var lastKnownLocation: ActiveLocation? = lastKnownStore.load()
     private var homeLocation: ActiveLocation? = null
+    private var onlineElevationOverrideMeters: Double? = null
     private var lastHardwareActive: Boolean = false
     private var lastHardwareHighAccuracy: Boolean = false
     private var lastHardwareMode: LocationSourceMode = sourceModeProvider()
@@ -182,6 +185,7 @@ open class CoreLocationRepository(
         timestampMillis: Long,
         speedMetersPerSecond: Float?,
         speedAccuracyMetersPerSecond: Float?,
+        mslAltitudeMeters: Double?,
     ): Boolean {
         val nowMs = timeProvider.realNowMillis()
         val maxAcc = maxAccuracyProvider().coerceAtLeast(5f)
@@ -208,6 +212,7 @@ open class CoreLocationRepository(
                 latitude = latitude,
                 longitude = longitude,
                 altitudeMeters = altitudeMeters?.takeIf { it.isFinite() },
+                mslAltitudeMeters = mslAltitudeMeters?.takeIf { it.isFinite() },
                 accuracyMeters = accuracyMeters?.takeIf { it.isFinite() && it > 0f },
                 timestampMillis = timestampMillis,
                 source = LocationSource.LIVE_GPS,
@@ -223,6 +228,13 @@ open class CoreLocationRepository(
             _locationStatus.value = active.toLocationStatusGranted()
             recomputeActiveLocationLocked()
             return true
+        }
+    }
+
+    override fun setOnlineElevationOverride(elevationMeters: Double?) {
+        synchronized(lock) {
+            onlineElevationOverrideMeters = elevationMeters?.takeIf { it.isFinite() }
+            recomputeActiveLocationLocked()
         }
     }
 
@@ -268,11 +280,20 @@ open class CoreLocationRepository(
         val nowMs = timeProvider.realNowMillis()
         val live = liveLocation
         val liveFresh = live != null && (nowMs - live.timestampMillis) <= LocationFixValidator.MAX_LIVE_FIX_AGE_MS
-        val resolved = when {
+        val baseResolved = when {
             liveFresh -> live
             lastKnownLocation != null -> lastKnownLocation
             homeLocation != null -> homeLocation
             else -> live
+        }
+        val elevOverride = onlineElevationOverrideMeters
+        val resolved = if (baseResolved != null && elevOverride != null) {
+            baseResolved.copy(
+                altitudeMeters = elevOverride,
+                mslAltitudeMeters = elevOverride,
+            )
+        } else {
+            baseResolved
         }
         _activeLocation.value = resolved
         _locationQuality.value = if (resolved == null) {
@@ -353,11 +374,23 @@ class AndroidLocationRepository(
     init {
         scope.launch {
             settingsRepository.settingsFlow
-                .map { Triple(it.tripMaxAccuracyMeters, it.backtrackMinAccuracyMeters, it.locationSourceMode) }
+                .map {
+                    listOf(
+                        it.tripMaxAccuracyMeters,
+                        it.backtrackMinAccuracyMeters,
+                        it.locationSourceMode,
+                        it.onlineElevationOverrideMeters,
+                    )
+                }
                 .distinctUntilChanged()
-                .collect { (tripAcc, btAcc, mode) ->
+                .collect { values ->
+                    val tripAcc = values[0] as Float
+                    val btAcc = values[1] as Float
+                    val mode = values[2] as LocationSourceMode
+                    val elevOverride = values[3] as Double?
                     cachedMaxAccuracyMeters = maxOf(tripAcc, btAcc, LocationFixValidator.DEFAULT_MAX_ACCURACY_METERS)
                     cachedSourceMode = mode
+                    core.setOnlineElevationOverride(elevOverride)
                     core.refreshHardwareConfig()
                 }
         }
@@ -379,6 +412,7 @@ class AndroidLocationRepository(
         timestampMillis: Long,
         speedMetersPerSecond: Float?,
         speedAccuracyMetersPerSecond: Float?,
+        mslAltitudeMeters: Double?,
     ): Boolean = core.ingestLiveFix(
         latitude = latitude,
         longitude = longitude,
@@ -387,7 +421,11 @@ class AndroidLocationRepository(
         timestampMillis = timestampMillis,
         speedMetersPerSecond = speedMetersPerSecond,
         speedAccuracyMetersPerSecond = speedAccuracyMetersPerSecond,
+        mslAltitudeMeters = mslAltitudeMeters,
     )
+
+    override fun setOnlineElevationOverride(elevationMeters: Double?) =
+        core.setOnlineElevationOverride(elevationMeters)
 
     override fun clearPersistedLastKnown() = core.clearPersistedLastKnown()
 
@@ -526,6 +564,11 @@ class AndroidLocationRepository(
         } else {
             null
         }
+        val mslAlt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && location.hasMslAltitude()) {
+            location.mslAltitudeMeters.takeIf { it.isFinite() }
+        } else {
+            null
+        }
         core.ingestLiveFix(
             latitude = location.latitude,
             longitude = location.longitude,
@@ -534,6 +577,7 @@ class AndroidLocationRepository(
             timestampMillis = location.time,
             speedMetersPerSecond = if (location.hasSpeed()) location.speed else null,
             speedAccuracyMetersPerSecond = spdAcc,
+            mslAltitudeMeters = mslAlt,
         )
     }
 

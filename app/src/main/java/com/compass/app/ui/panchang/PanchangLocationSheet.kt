@@ -62,6 +62,9 @@ internal fun PanchangLocationSheet(
     var searchQuery by remember { mutableStateOf("") }
     var latInput by remember { mutableStateOf("") }
     var lonInput by remember { mutableStateOf("") }
+    var pickedMapName by remember { mutableStateOf<String?>(null) }
+    var isFromMap by remember { mutableStateOf(false) }
+    var showMapPicker by remember { mutableStateOf(false) }
     var showInvalidError by remember { mutableStateOf(false) }
 
     val filteredCities = remember(searchQuery) {
@@ -241,6 +244,7 @@ internal fun PanchangLocationSheet(
                     onValueChange = {
                         latInput = it
                         showInvalidError = false
+                        isFromMap = false
                     },
                     label = { Text(stringResource(R.string.panchang_loc_lat_label)) },
                     singleLine = true,
@@ -252,11 +256,27 @@ internal fun PanchangLocationSheet(
                     onValueChange = {
                         lonInput = it
                         showInvalidError = false
+                        isFromMap = false
                     },
                     label = { Text(stringResource(R.string.panchang_loc_lon_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
+                )
+            }
+            androidx.compose.material3.OutlinedButton(
+                onClick = { showMapPicker = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("panchang_choose_on_map_button"),
+            ) {
+                Text(stringResource(R.string.map_picker_button))
+            }
+            if (isFromMap) {
+                Text(
+                    text = stringResource(R.string.map_picker_using_chosen_point),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             if (showInvalidError) {
@@ -271,7 +291,8 @@ internal fun PanchangLocationSheet(
                     val lat = latInput.trim().toDoubleOrNull()
                     val lon = lonInput.trim().toDoubleOrNull()
                     if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) {
-                        val label = String.format(java.util.Locale.US, "%.4f°, %.4f°", lat, lon)
+                        val label = pickedMapName?.takeIf { isFromMap && it.isNotBlank() }
+                            ?: String.format(java.util.Locale.US, "%.4f°, %.4f°", lat, lon)
                         onSelectCustomLocation(label, lat, lon)
                         onDismiss()
                     } else {
@@ -286,5 +307,20 @@ internal fun PanchangLocationSheet(
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showMapPicker) {
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = latInput.trim().toDoubleOrNull(),
+            initialLongitude = lonInput.trim().toDoubleOrNull(),
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                latInput = String.format(java.util.Locale.US, "%.5f", picked.latitude)
+                lonInput = String.format(java.util.Locale.US, "%.5f", picked.longitude)
+                pickedMapName = picked.name
+                isFromMap = true
+                showInvalidError = false
+            },
+        )
     }
 }

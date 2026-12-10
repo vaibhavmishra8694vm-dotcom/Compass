@@ -1,6 +1,6 @@
 # Compass App — Accuracy Targets & Limits
 
-All calculations in this app run **100% offline** on the device using a single shared WGS-84 geodesy module (`GeoUtils`) and a single shared Meeus astronomy core (`PlannerAstronomy`).
+All calculations in this app run directly on your device using a single shared WGS-84 geodesy module (`GeoUtils`) and a single shared Meeus astronomy core (`PlannerAstronomy`). You can optionally cross-check clock offset, elevation, sun times, prayer times, and sky positions via **Settings > Online features > Verify data online**.
 
 ## Accuracy Targets
 
@@ -22,6 +22,6 @@ All calculations in this app run **100% offline** on the device using a single s
 
 1. **Phone Magnetometer & Nearby Iron**: Compass headings are displayed in whole degrees with a live `±X°` uncertainty estimate. Even well-calibrated phone magnetometers are limited to roughly `2–5°` in clean outdoor environments and degrade sharply near cars, rebar, speakers, or magnetic phone cases.
 2. **GPS Fix Accuracy**: Geodesic math on the WGS-84 ellipsoid is accurate to well under `0.01%`, so real-world distance, bearing, Qibla, Trip, and Backtrack errors are dominated by the phone's GPS receiver (typically `5–15 m` outdoors under open sky, and `20–100+ m` indoors).
-3. **Android OS World Magnetic Model**: True North declination is computed offline via Android's `GeomagneticField`. Its accuracy depends on the WMM epoch bundled with the device's Android OS version.
+3. **Android OS World Magnetic Model**: True North declination is computed on your device via Android's `GeomagneticField`. Its accuracy depends on the WMM epoch bundled with the device's Android OS version.
 4. **Atmospheric Refraction & Terrain**: Sunrise, sunset, moonrise, moonset, and photographer alignments assume standard sea-level atmospheric refraction (`1010 hPa`, `10°C`) and a flat geometric/sea horizon. Mountains, buildings, or temperature inversions can shift observed events by several minutes.
 5. **Historical Time Zones**: For dates before 1947 (or wartime DST periods such as 1942–1945 in India), historical UTC offsets differed from modern standard zones. Enter the exact UTC offset used at that time when known.

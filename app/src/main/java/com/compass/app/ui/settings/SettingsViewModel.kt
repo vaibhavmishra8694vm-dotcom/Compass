@@ -13,7 +13,9 @@ import com.compass.app.data.DistanceUnit
 import com.compass.app.data.HapticStrength
 import com.compass.app.data.HeadingSmoothing
 import com.compass.app.data.InterferenceSensitivity
+import com.compass.app.data.MapProviderPreference
 import com.compass.app.data.NorthMode
+import com.compass.app.data.OnlineLocationPrecision
 import com.compass.app.data.ScreenshotProtection
 import com.compass.app.data.SettingsRepository
 import com.compass.app.data.SkyLabelDensity
@@ -252,6 +254,28 @@ class SettingsStateHolder(
     }
     fun setLocationSourceMode(mode: LocationSourceMode) = persist("SetLocationSourceMode") {
         settingsRepository.setLocationSourceMode(mode)
+    }
+    fun setOnlineFeaturesEnabled(enabled: Boolean) = persist("SetOnlineEnabled") {
+        settingsRepository.setOnlineFeaturesEnabled(enabled)
+    }
+    fun setOnlineConsentAccepted(accepted: Boolean) = persist("SetOnlineConsent") {
+        settingsRepository.setOnlineConsentAccepted(accepted)
+    }
+    fun acceptOnlineConsentAndEnable() = persist("AcceptOnlineConsent") {
+        settingsRepository.setOnlineConsentAccepted(true)
+        settingsRepository.setOnlineFeaturesEnabled(true)
+    }
+    fun setOnlineLocationPrecision(precision: OnlineLocationPrecision) = persist("SetOnlinePrecision") {
+        settingsRepository.setOnlineLocationPrecision(precision)
+    }
+    fun setMapProviderPreference(provider: MapProviderPreference) = persist("SetMapProvider") {
+        settingsRepository.setMapProviderPreference(provider)
+    }
+    fun setHasSeenMapTilesNotice(seen: Boolean) = persist("SetMapNotice") {
+        settingsRepository.setHasSeenMapTilesNotice(seen)
+    }
+    fun setOnlineElevationOverrideMeters(elevationMeters: Double?) = persist("SetOnlineElev") {
+        settingsRepository.setOnlineElevationOverrideMeters(elevationMeters)
     }
     fun updateLastKnownLocation(latitude: Double, longitude: Double) = persist("SaveLastLoc") {
         settingsRepository.updateLastKnownLocation(latitude, longitude)

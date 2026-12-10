@@ -44,6 +44,8 @@ jobs:
           sed -i "s/versionName = \"[^\"]*\"/versionName = \"1.0.$N\"/" app/build.gradle.kts
 
       - name: Build debug APK
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: gradle assembleDebug --no-daemon
 
       - name: Rename APK

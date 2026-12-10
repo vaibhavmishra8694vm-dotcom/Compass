@@ -23,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -55,8 +55,8 @@ import com.compass.app.R
 
 /**
  * Dedicated About screen displaying app identity, version from [BuildConfig.VERSION_NAME],
- * offline guarantee, privacy summary, astronomical & geographic data attributions, open-source
- * licenses, and shortcuts to About Accuracy & Offline Self-Check.
+ * privacy summary, astronomical & geographic data attributions, open-source licenses,
+ * and shortcuts to About Accuracy & Math Self-Check.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,13 +164,13 @@ fun AboutScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.WifiOff,
+                                    imageVector = Icons.Outlined.Lock,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = stringResource(R.string.about_screen_offline_badge),
+                                    text = stringResource(R.string.about_screen_privacy_badge),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     textAlign = TextAlign.Center,

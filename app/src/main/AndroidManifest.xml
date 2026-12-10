@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Foreground location permissions for offline GPS coordinates, altitude, and magnetic declination -->
+    <!-- Foreground location permissions for GPS coordinates, altitude, and magnetic declination -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
@@ -13,15 +13,14 @@
     <!-- Haptic feedback permission for cardinal ticks and Qibla/Target alignment pulses -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Foreground location service & ongoing notification for offline Backtrack recording -->
+    <!-- Foreground location service & ongoing notification for Backtrack recording -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Enforce 100% offline guarantee even against transitive library manifest merges -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <!-- Internet permission used only when the user explicitly runs an online check or opens the map picker -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".CompassApplication"
@@ -30,10 +29,17 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Compass"
         android:usesCleartextTraffic="false">
+
+        <!-- Optional Google Maps SDK key provided at build time; empty value falls back to OpenStreetMap -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

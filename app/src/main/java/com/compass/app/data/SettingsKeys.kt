@@ -138,6 +138,12 @@ internal object SettingsKeys {
     val KEY_LEVEL_CALIBRATED = booleanPreferencesKey("level_calibrated")
     val KEY_USE_COMPASS_MAG_BIAS = booleanPreferencesKey("use_compass_mag_bias")
     val KEY_LOCATION_SOURCE_MODE = stringPreferencesKey("location_source_mode")
+    val KEY_ONLINE_FEATURES_ENABLED = booleanPreferencesKey("online_features_enabled")
+    val KEY_ONLINE_CONSENT_ACCEPTED = booleanPreferencesKey("online_consent_accepted")
+    val KEY_ONLINE_LOCATION_PRECISION = stringPreferencesKey("online_location_precision")
+    val KEY_MAP_PROVIDER_PREFERENCE = stringPreferencesKey("map_provider_preference")
+    val KEY_HAS_SEEN_MAP_TILES_NOTICE = booleanPreferencesKey("has_seen_map_tiles_notice")
+    val KEY_ONLINE_ELEVATION_OVERRIDE_M = doublePreferencesKey("online_elevation_override_m")
     val KEY_LAST_LATITUDE = doublePreferencesKey("last_known_latitude")
     val KEY_LAST_LONGITUDE = doublePreferencesKey("last_known_longitude")
     val KEY_LAST_HEADING_DEGREES = floatPreferencesKey("last_heading_degrees")
@@ -257,6 +263,12 @@ internal object SettingsKeys {
         KEY_LEVEL_CALIBRATED,
         KEY_USE_COMPASS_MAG_BIAS,
         KEY_LOCATION_SOURCE_MODE,
+        KEY_ONLINE_FEATURES_ENABLED,
+        KEY_ONLINE_CONSENT_ACCEPTED,
+        KEY_ONLINE_LOCATION_PRECISION,
+        KEY_MAP_PROVIDER_PREFERENCE,
+        KEY_HAS_SEEN_MAP_TILES_NOTICE,
+        KEY_ONLINE_ELEVATION_OVERRIDE_M,
     )
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
@@ -480,6 +492,18 @@ internal object SettingsKeys {
             isLevelCalibrated = prefs[KEY_LEVEL_CALIBRATED] ?: defaults.isLevelCalibrated,
             useCompassMagnetometerBias = prefs[KEY_USE_COMPASS_MAG_BIAS] ?: defaults.useCompassMagnetometerBias,
             locationSourceMode = parseEnum(prefs[KEY_LOCATION_SOURCE_MODE], defaults.locationSourceMode),
+            onlineFeaturesEnabled = prefs[KEY_ONLINE_FEATURES_ENABLED] ?: defaults.onlineFeaturesEnabled,
+            onlineConsentAccepted = prefs[KEY_ONLINE_CONSENT_ACCEPTED] ?: defaults.onlineConsentAccepted,
+            onlineLocationPrecision = parseEnum(
+                prefs[KEY_ONLINE_LOCATION_PRECISION],
+                defaults.onlineLocationPrecision,
+            ),
+            mapProviderPreference = parseEnum(
+                prefs[KEY_MAP_PROVIDER_PREFERENCE],
+                defaults.mapProviderPreference,
+            ),
+            hasSeenMapTilesNotice = prefs[KEY_HAS_SEEN_MAP_TILES_NOTICE] ?: defaults.hasSeenMapTilesNotice,
+            onlineElevationOverrideMeters = prefs[KEY_ONLINE_ELEVATION_OVERRIDE_M]?.takeIf { it.isFinite() },
         )
     }
 

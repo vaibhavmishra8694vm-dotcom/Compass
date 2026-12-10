@@ -115,6 +115,11 @@ internal fun CompassDialogsHost(
                 onDismissQuickAdd()
                 onSelectPlacesTab()
             },
+            onSaveWithCoordinates = { name, lat, lon, alt, note ->
+                onAddWaypoint(name, lat, lon, alt, note)
+                onDismissQuickAdd()
+                onSelectPlacesTab()
+            },
         )
     }
 

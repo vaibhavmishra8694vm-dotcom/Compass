@@ -46,7 +46,7 @@
     <string name="qibla_summary_format">Qibla: %1$d° • %2$s</string>
     <string name="facing_qibla_badge">Facing Qibla</string>
     <string name="qibla_location_needed_title">Qibla direction needs location</string>
-    <string name="qibla_location_needed_subtitle">Enable offline GPS location to calculate the Qibla bearing and distance to Mecca.</string>
+    <string name="qibla_location_needed_subtitle">Enable GPS location to calculate the Qibla bearing and distance to Mecca.</string>
     <string name="sun_moon_card_title">Sun &amp; Moon</string>
     <string name="sun_label">Sun</string>
     <string name="moon_label">Moon</string>
@@ -56,7 +56,7 @@
     <string name="polar_time_unavailable">—</string>
     <string name="moon_phase_format">%1$s • %2$d%%</string>
     <string name="sun_moon_location_needed_title">Sun &amp; Moon tracking needs location</string>
-    <string name="sun_moon_location_needed_subtitle">Enable offline GPS location to compute solar and lunar azimuth, altitude, and sunrise/sunset times.</string>
+    <string name="sun_moon_location_needed_subtitle">Enable GPS location to compute solar and lunar azimuth, altitude, and sunrise/sunset times.</string>
     <string name="gps_card_title">Location &amp; GPS</string>
     <string name="latitude_label">Latitude</string>
     <string name="longitude_label">Longitude</string>
@@ -65,9 +65,9 @@
     <string name="gps_accuracy_format">±%1$d m</string>
     <string name="gps_accuracy_pending">Pending</string>
     <string name="enable_gps_title">Enable GPS for True North, Qibla &amp; Sun/Moon</string>
-    <string name="enable_gps_subtitle">Grant location access to compute offline magnetic declination, Qibla, celestial positions, and coordinates.</string>
+    <string name="enable_gps_subtitle">Grant location access to compute magnetic declination, Qibla, celestial positions, and coordinates on your device.</string>
     <string name="enable_gps_button">Enable Location</string>
-    <string name="location_waiting_message">Acquiring offline GPS fix… Compass remains active in Magnetic North.</string>
+    <string name="location_waiting_message">Acquiring GPS fix… Compass remains active in Magnetic North.</string>
     <string name="location_denied_title">Location permission denied</string>
     <string name="location_denied_subtitle">Compass continues to work in Magnetic North mode. Grant location access to enable True North, Qibla, Sun/Moon, and GPS coordinates.</string>
     <string name="location_unavailable_title">GPS unavailable</string>
@@ -90,14 +90,14 @@
     <!-- First-launch onboarding & permissions rationale -->
     <string name="onboarding_icon_description">Compass app emblem</string>
     <string name="onboarding_title">Welcome to Compass</string>
-    <string name="onboarding_subtitle">Private offline compass, places, level, and AR view.</string>
+    <string name="onboarding_subtitle">Compass, places, sky map, level, and AR view.</string>
     <string name="onboarding_location_title">Location</string>
-    <string name="onboarding_location_description">Used for true north, Qibla, and saving places on your device.</string>
+    <string name="onboarding_location_description">Your location is used on your device. It leaves the device only when you tap an online check or use the map picker, as explained there.</string>
     <string name="onboarding_camera_title">Camera</string>
-    <string name="onboarding_camera_description">Used only for the live AR preview. Nothing is recorded or saved.</string>
+    <string name="onboarding_camera_description">Used only for the live AR preview. The camera preview is never recorded or saved.</string>
     <string name="onboarding_biometrics_title">Biometrics &amp; PIN</string>
     <string name="onboarding_biometrics_description">Optional app lock to protect your saved places.</string>
-    <string name="onboarding_on_device_banner">Everything stays on your device. No internet access, no tracking, and nothing is ever sent anywhere.</string>
+    <string name="onboarding_on_device_banner">Your location is used on your device. It leaves the device only when you tap an online check or use the map picker, as explained there.</string>
     <string name="onboarding_enable_location_button">Enable Location</string>
     <string name="onboarding_continue_button">Continue</string>
     <string name="onboarding_skip_button">Continue in Magnetic North</string>
@@ -188,8 +188,8 @@
     <string name="time_format_12h">12-hour</string>
     <string name="time_format_24h">24-hour</string>
     <string name="settings_about_version_format">Version %1$s</string>
-    <string name="settings_about_offline_title">Works fully offline</string>
-    <string name="settings_about_offline_subtitle">Magnetic declination, Qibla bearing, Sun &amp; Moon tracking, and GPS coordinates compute locally with no network access.</string>
+    <string name="settings_about_privacy_title">On-device calculations &amp; privacy</string>
+    <string name="settings_about_privacy_subtitle">Your location is used on your device. It leaves the device only when you tap an online check or use the map picker, as explained there.</string>
     <string name="settings_reset_title">Reset to defaults</string>
     <string name="settings_reset_subtitle">Restore all preferences to default values</string>
     <string name="settings_reset_dialog_title">Reset to defaults?</string>
@@ -217,7 +217,7 @@
     <string name="places_waiting_gps_hint">Waiting for a GPS fix before saving a waypoint.</string>
     <string name="places_gps_needed_hint">Location access is required to capture your current coordinates.</string>
     <string name="places_empty_title">No saved places yet</string>
-    <string name="places_empty_subtitle">Save your current offline coordinates as encrypted waypoints for trailheads, campsites, parked vehicles, or landmarks.</string>
+    <string name="places_empty_subtitle">Save your current coordinates as encrypted waypoints for trailheads, campsites, parked vehicles, or landmarks.</string>
     <string name="places_decryption_error_title">Unable to decrypt saved places</string>
     <string name="places_decryption_error_subtitle">The Android Keystore key or encrypted storage file could not be verified. Reset saved places to create a new encryption key and clear unreadable data.</string>
     <string name="places_reset_button">Reset saved places</string>
@@ -246,7 +246,7 @@
 
     <!-- AR Camera Compass -->
     <string name="ar_permission_title">Camera Preview for AR</string>
-    <string name="ar_camera_rationale">Used only to show a live preview. Nothing is recorded, saved or sent.</string>
+    <string name="ar_camera_rationale">Used only to show a live preview. The camera preview is never recorded or saved.</string>
     <string name="ar_allow_camera_button">Enable Camera</string>
     <string name="ar_permission_denied_title">Camera Permission Denied</string>
     <string name="ar_permission_denied_subtitle">Camera access was denied, so the AR live preview cannot start. Other tabs continue to work normally.</string>
@@ -445,7 +445,7 @@
     <string name="backtrack_waiting_gps">Waiting for GPS fix (&lt; %1$d m)…</string>
     <string name="backtrack_battery_note">Recording keeps GPS active while screen is off and uses extra battery. Breadcrumbs stay in memory until you save them.</string>
     <string name="backtrack_gps_warning">GPS can be off by 5 to 15 m. Use this as a rough guide, not exact navigation.</string>
-    <string name="backtrack_gps_warning_title">Offline rough guide</string>
+    <string name="backtrack_gps_warning_title">GPS rough guide</string>
     <string name="backtrack_gps_warning_confirm">Got it</string>
     <string name="backtrack_notification_channel_name">Backtrack</string>
     <string name="backtrack_notification_channel_desc">Ongoing status notification while recording a return trail</string>
@@ -691,7 +691,7 @@
     <string name="back">Back</string>
     <string name="allow">Allow</string>
     <string name="sky_map_title">Sky Map</string>
-    <string name="sky_loading_catalog">Loading offline star catalog…</string>
+    <string name="sky_loading_catalog">Loading star catalog…</string>
     <string name="sky_accuracy_note">Positions are approximate (planets about 1 degree). Not for telescope pointing.</string>
     <string name="sky_mode_look">Look</string>
     <string name="sky_mode_dome">Dome</string>
@@ -824,7 +824,7 @@
     <string name="settings_sky_sensor_mode_subtitle">Track device orientation by default instead of manual pan</string>
     <string name="settings_sky_smoothing_title">Sky sensor smoothing</string>
     <string name="settings_sky_timelapse_speed_title">Time-lapse default speed</string>
-    <string name="settings_about_sky_catalog_title">Offline star &amp; sky catalogs</string>
+    <string name="settings_about_sky_catalog_title">Bundled star &amp; sky catalogs</string>
     <string name="settings_about_sky_catalog_subtitle">Yale Bright Star Catalogue (BSC5, J2000, Public Domain), IAU 88 constellations, Messier catalog, and JPL approximate planetary elements (1800–2050).</string>
 
     <!-- Photographer's Alignment Planner -->
@@ -837,7 +837,7 @@
     <string name="planner_limits_info_cd">Limits and accuracy</string>
     <string name="planner_limits_title">Geometry &amp; Accuracy</string>
     <string name="planner_limits_message">Results are pure geometry. The app does not know about hills, buildings, trees or the weather in between, nor the real ground height. Check the spot in daylight with Scout mode.</string>
-    <string name="planner_limits_accuracy">Offline model accuracy: Sun ~0.02°, Moon ~0.1° (topocentric with parallax &amp; refraction).</string>
+    <string name="planner_limits_accuracy">Model accuracy: Sun ~0.02°, Moon ~0.1° (topocentric with parallax &amp; refraction).</string>
     <string name="planner_limits_ack">Got it</string>
 
     <string name="planner_observer_title">Observer</string>
@@ -996,7 +996,7 @@
     <string name="panchang_next_day_cd">Next day</string>
     <string name="panchang_today_action">Today</string>
     <string name="panchang_missing_location_title">Location required</string>
-    <string name="panchang_missing_location_body">Grant location permission, pick a city, or enter coordinates to calculate offline Panchang and Prayer times.</string>
+    <string name="panchang_missing_location_body">Grant location permission, pick a city, or enter coordinates to calculate Panchang and Prayer times.</string>
     <string name="panchang_pick_city_action">Choose city or location</string>
     <string name="panchang_polar_notice">Sun does not rise or set normally at this latitude on this date (polar day or polar night). Sunrise-based periods are unavailable.</string>
     <string name="panchang_disclaimer">Calculated for your location. Times can differ by a few minutes from printed calendars, which use different methods.</string>
@@ -1358,7 +1358,6 @@
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
 
-    <string name="quick_action_birthday_sky">Birthday Sky</string>
     <string name="birthday_sky_title">Birthday Sky</string>
     <string name="birthday_date_time_sheet_title">Date, Time &amp; UTC Offset</string>
     <string name="birthday_year_label">Year (1900–2100)</string>
@@ -1440,28 +1439,28 @@
     <string name="birthday_retro_and_approx_legend">(R) Retrograde · * Approximate planetary position outside 1900–2050</string>
 
     <string name="birthday_saved_people_title">Saved Birth Skies</string>
-    <string name="birthday_saved_people_subtitle">Stored offline with AES-256-GCM encryption (up to %1$d entries).</string>
+    <string name="birthday_saved_people_subtitle">Stored on this device with AES-256-GCM encryption (up to %1$d entries).</string>
     <string name="birthday_person_name_label">Name</string>
     <string name="birthday_person_notes_label">Note (optional)</string>
     <string name="birthday_save_current_button">Save Current Date &amp; Place</string>
-    <string name="birthday_saved_people_empty">No saved people yet. Save a birth date above to reopen it anytime offline.</string>
+    <string name="birthday_saved_people_empty">No saved people yet. Save a birth date above to reopen it anytime.</string>
     <string name="birthday_storage_corrupted_message">Encrypted birth profiles could not be decrypted. Reset storage to clear unreadable data.</string>
     <string name="birthday_storage_reset_button">Reset encrypted storage</string>
     <string name="birthday_saved_snackbar">Saved to encrypted storage</string>
     <string name="birthday_storage_full_snackbar">Storage full (maximum 20 people). Delete an entry to save a new one.</string>
 
     <string name="birthday_share_dialog_title">Share Birthday Sky</string>
-    <string name="birthday_share_dialog_desc">Exports an offline PNG dome star chart via Android share sheet.</string>
+    <string name="birthday_share_dialog_desc">Exports a PNG sky chart via Android share sheet.</string>
     <string name="birthday_share_hide_place_label">Hide place name &amp; coordinates</string>
     <string name="birthday_share_hide_place_hint">Recommended for privacy (on by default)</string>
     <string name="birthday_share_include_name_label">Include person name on image</string>
     <string name="birthday_share_png_button">Share Image</string>
     <string name="birthday_share_chooser_title">Share Birthday Sky chart</string>
-    <string name="birthday_share_footer_offline">Calculated offline</string>
+    <string name="birthday_share_footer_label">Compass · Astronomical sky chart</string>
     <string name="birthday_share_failed_snackbar">Could not open share sheet</string>
 
     <string name="birthday_accuracy_title">Accuracy Notes</string>
-    <string name="birthday_accuracy_sun_moon">• Sun (~0.02°) &amp; Moon (~0.1°): Computed offline with Meeus Ch. 25 &amp; Ch. 47 (60-term series), topocentric parallax, and Espenak &amp; Meeus Delta T polynomials (1900–2100).</string>
+    <string name="birthday_accuracy_sun_moon">• Sun (~0.02°) &amp; Moon (~0.1°): Computed on-device with Meeus Ch. 25 &amp; Ch. 47 (60-term series), topocentric parallax, and Espenak &amp; Meeus Delta T polynomials (1900–2100).</string>
     <string name="birthday_accuracy_planets">• Planets (~1°): Computed with JPL Standish Keplerian elements (1800–2050). Planetary positions outside 1900–2050 are marked approximate.</string>
     <string name="birthday_accuracy_timezone">• Historical time zones: Local time offsets changed across regions (including pre-1947 local times and 1942–1945 war-time DST in India). Enter the exact UTC offset used at that time if known.</string>
     <string name="birthday_accuracy_sky_limits">• Viewing conditions: The sky chart models astronomical positions only and does not account for clouds, weather, light pollution, or horizon obstacles.</string>
@@ -1495,7 +1494,7 @@
     <string name="settings_about_accuracy_title">About accuracy</string>
     <string name="settings_about_accuracy_subtitle">Expected precision and hardware limits for every feature</string>
     <string name="about_accuracy_dialog_title">About Accuracy</string>
-    <string name="about_accuracy_intro">All astronomy and map math runs offline using WGS-84 ellipsoidal formulas and Meeus planetary/lunar models. Real-world precision also depends on your phone sensors and GPS.</string>
+    <string name="about_accuracy_intro">Astronomy and geodesy math runs on your device using WGS-84 ellipsoidal formulas and Meeus planetary/lunar models. You can also run optional online verification checks in Settings. Real-world precision depends on your phone sensors and GPS.</string>
     <string name="about_accuracy_col_feature">Feature</string>
     <string name="about_accuracy_col_target">Expected accuracy</string>
     <string name="about_accuracy_row_sun">Sun position</string>
@@ -1523,9 +1522,9 @@
     <string name="about_accuracy_close_button">Close</string>
 
     <string name="settings_self_check_title">Self-check</string>
-    <string name="settings_self_check_subtitle">Run quick offline math verification tests on this device</string>
-    <string name="self_check_dialog_title">Offline Self-Check</string>
-    <string name="self_check_running_label">Running offline accuracy checks…</string>
+    <string name="settings_self_check_subtitle">Run quick on-device math verification tests</string>
+    <string name="self_check_dialog_title">Math Self-Check</string>
+    <string name="self_check_running_label">Running on-device accuracy checks…</string>
     <string name="self_check_summary_pass_format">All %1$d checks passed in %2$d ms</string>
     <string name="self_check_summary_fail_format">%1$d of %2$d checks passed (%3$d ms)</string>
     <string name="self_check_status_pass">PASS</string>
@@ -1556,7 +1555,7 @@
     <string name="location_picker_use_gps">Use Live GPS</string>
     <string name="location_picker_use_gps_subtitle">Switch back to your phone\'s live satellite position</string>
     <string name="location_picker_saved_places_header">Saved Places</string>
-    <string name="location_picker_cities_header">Built-in Cities (Offline)</string>
+    <string name="location_picker_cities_header">Built-in Cities</string>
     <string name="location_picker_search_city_hint">Search city or country</string>
     <string name="location_picker_manual_header">Enter Coordinates</string>
     <string name="location_picker_lat_label">Latitude (-90 to 90)</string>
@@ -1577,15 +1576,100 @@
 
     <!-- Dedicated About Screen -->
     <string name="settings_open_about_screen_title">About Compass</string>
-    <string name="settings_open_about_screen_subtitle">Version, offline guarantee, open-source licenses &amp; data attributions</string>
+    <string name="settings_open_about_screen_subtitle">Version, privacy summary, open-source licenses &amp; data attributions</string>
     <string name="about_screen_title">About</string>
-    <string name="about_screen_offline_badge">Works fully offline · Zero internet permission</string>
+    <string name="about_screen_privacy_badge">On-device calculations · Optional online tools</string>
     <string name="about_screen_privacy_title">Privacy &amp; Security</string>
-    <string name="about_screen_privacy_body">No internet permission, no telemetry, no analytics, and no ads. Saved Places, Backtrack paths, Planner spots, Birthday Sky profiles, and cached location stay on this device encrypted with Android Keystore AES-256-GCM.</string>
+    <string name="about_screen_privacy_body">Your location is used on your device. It leaves the device only when you tap an online check or use the map picker, as explained there. No analytics, no ads, and no background network calls. Saved Places, Backtrack paths, Planner spots, Birthday Sky profiles, and cached location stay on this device encrypted with Android Keystore AES-256-GCM.</string>
     <string name="about_screen_attributions_title">Astronomical &amp; Geographic Data</string>
-    <string name="about_screen_attributions_body">• Star catalog: Yale Bright Star Catalogue (BSC5, public domain)\n• Deep-sky objects: Messier &amp; NGC catalogs (public domain)\n• Constellations: IAU 88 official constellation boundaries &amp; stick figures\n• Astronomy models: Jean Meeus (Astronomical Algorithms Ch. 25 &amp; Ch. 47), JPL Standish planetary elements, Espenak &amp; Meeus Delta T\n• Geodesy: WGS-84 ellipsoid (Vincenty inverse/direct formulas)\n• Cities: Offline bundled world &amp; India city coordinate table</string>
+    <string name="about_screen_attributions_body">• Star catalog: Yale Bright Star Catalogue (BSC5, public domain)\n• Deep-sky objects: Messier &amp; NGC catalogs (public domain)\n• Constellations: IAU 88 official constellation boundaries &amp; stick figures\n• Astronomy models: Jean Meeus (Astronomical Algorithms Ch. 25 &amp; Ch. 47), JPL Standish planetary elements, Espenak &amp; Meeus Delta T\n• Geodesy: WGS-84 ellipsoid (Vincenty inverse/direct formulas)\n• Cities: Built-in world &amp; India city coordinate table\n• Optional online verification: Open-Meteo, sunrise-sunset.org, Aladhan, NASA JPL Horizons\n• Map picker tiles: Google Maps or OpenStreetMap (© OpenStreetMap contributors)</string>
     <string name="about_screen_licenses_title">Open-Source Libraries</string>
     <string name="about_screen_licenses_body">Built with Kotlin, AndroidX Jetpack Compose, Material 3, Navigation Compose, DataStore, CameraX, Biometric, Glance, and WorkManager — licensed under the Apache License, Version 2.0.</string>
+
+    <!-- Online Features & Data Verification -->
+    <string name="settings_section_online">Online features</string>
+    <string name="settings_online_master_title">Allow online checks and map</string>
+    <string name="settings_online_master_subtitle">Off by default. Nothing connects unless you turn this on and tap a check or map.</string>
+    <string name="settings_online_precision_title">Location precision sent online</string>
+    <string name="settings_online_precision_approx">Approximate (~1 km)</string>
+    <string name="settings_online_precision_fine">Fine (~100 m)</string>
+    <string name="settings_map_provider_title">Map provider</string>
+    <string name="settings_map_provider_auto">Auto</string>
+    <string name="settings_map_provider_google">Google</string>
+    <string name="settings_map_provider_osm">OpenStreetMap</string>
+    <string name="settings_data_verification_title">Data verification</string>
+    <string name="settings_data_verification_subtitle">Compare on-device clock, elevation, sun, prayer, and sky values with online sources</string>
+    <string name="settings_online_clear_results_title">Clear online results</string>
+    <string name="settings_online_clear_results_subtitle">Clears in-memory comparison rows from this session</string>
+    <string name="settings_online_clear_results_done">Online verification results cleared</string>
+
+    <string name="online_consent_title">Before connecting online</string>
+    <string name="online_consent_body">Online checks and the map picker only run when you tap them. No automatic or background requests are ever made.\n\nData sent when you run a check or open the map:\n• Rounded coordinates (2 decimals ~1 km by default, or 3 decimals ~100 m if you choose Fine)\n• Selected date and prayer calculation method (for sunrise/prayer checks)\n• App name and version in the HTTP User-Agent header\n\nServices contacted:\n• Open-Meteo (elevation &amp; server clock)\n• sunrise-sunset.org (sunrise, sunset &amp; civil twilight)\n• Aladhan API (prayer times &amp; Hijri date)\n• NASA JPL Horizons (Sun, Moon &amp; planet positions)\n• Google Maps or OpenStreetMap (map tiles &amp; search)\n\nNo account, device ID, or tracking identifier is sent, and responses are kept in memory only.</string>
+    <string name="online_consent_accept">Allow</string>
+    <string name="online_consent_decline">Not now</string>
+
+    <string name="verify_online_title">Verify data online</string>
+    <string name="verify_online_button">Verify online</string>
+    <string name="verify_online_run_all">Run all checks</string>
+    <string name="verify_online_run_one">Run</string>
+    <string name="verify_online_running">Checking…</string>
+    <string name="verify_online_note_methods">Online services can differ by a minute or two because of different methods. A difference is not always an error.</string>
+    <string name="verify_online_disabled_notice">Online checks are turned off. Tap Run to review the privacy notice and enable them, or manage this under Settings &gt; Online features.</string>
+    <string name="verify_online_no_location">Select or acquire a location first to run location-based checks.</string>
+    <string name="verify_online_col_ours">App value</string>
+    <string name="verify_online_col_online">Online value</string>
+    <string name="verify_online_col_diff">Difference</string>
+    <string name="verify_online_col_tolerance">Tolerance</string>
+    <string name="verify_online_status_match">Match</string>
+    <string name="verify_online_status_small_diff">Small difference</string>
+    <string name="verify_online_status_mismatch">Mismatch</string>
+    <string name="verify_online_status_failed">Could not check</string>
+    <string name="verify_online_open_date_settings">Open Date &amp; Time settings</string>
+    <string name="verify_online_use_elevation">Use online elevation as my altitude</string>
+    <string name="verify_online_use_elevation_confirm_title">Use online elevation?</string>
+    <string name="verify_online_use_elevation_confirm_body">Replace your active altitude with %1$.0f m MSL from Open-Meteo? You can clear this override anytime from Settings or by running a new check.</string>
+    <string name="verify_online_elevation_applied">Active altitude updated to %1$.0f m MSL</string>
+    <string name="verify_online_clear_elevation">Reset altitude override</string>
+    <string name="verify_online_prayer_suggestion_format">Suggested adjustment: %1$+d min</string>
+    <string name="verify_online_apply_adjustment">Apply this adjustment</string>
+    <string name="verify_online_apply_adjustment_title">Apply prayer adjustment?</string>
+    <string name="verify_online_apply_adjustment_body">Set %1$s manual offset to %2$+d min (clamped within ±30 min)?</string>
+    <string name="verify_online_adjustment_applied">%1$s adjustment updated to %2$+d min</string>
+    <string name="verify_online_panchang_card_title">Panchang comparison</string>
+    <string name="verify_online_panchang_card_body">Compare our calculated tithi, nakshatra, and Rahu Kaal directly on Drik Panchang in your browser.</string>
+    <string name="verify_online_open_drik_panchang">Open Drik Panchang in the browser</string>
+    <string name="verify_online_copy_report">Copy report</string>
+    <string name="verify_online_include_coords">Include rounded coordinates in copied report</string>
+    <string name="verify_online_report_copied">Verification report copied</string>
+    <string name="verify_online_source_format">Source: %1$s · Checked %2$s</string>
+    <string name="verify_online_no_internet">No internet connection</string>
+
+    <!-- Choose on Map Location Picker -->
+    <string name="map_picker_button">Choose on map</string>
+    <string name="map_picker_title">Choose location on map</string>
+    <string name="map_picker_search_hint">Search place or address</string>
+    <string name="map_picker_search_cd">Search location</string>
+    <string name="map_picker_my_location_cd">Center on my location</string>
+    <string name="map_picker_layer_map">Map</string>
+    <string name="map_picker_layer_satellite">Satellite</string>
+    <string name="map_picker_confirm">Confirm</string>
+    <string name="map_picker_cancel">Cancel</string>
+    <string name="map_picker_tile_notice">The map loads tiles from Google or OpenStreetMap, which can see the area you view.</string>
+    <string name="map_picker_tile_notice_dismiss">Got it</string>
+    <string name="map_picker_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="map_picker_search_empty">No matching place found</string>
+    <string name="map_picker_search_failed">Place search unavailable right now</string>
+    <string name="map_picker_using_chosen_point">Using a point you chose on the map</string>
+
+    <!-- Unified Birthday Sky inside Sky Tab -->
+    <string name="sky_birthday_entry_label">Birthday Sky</string>
+    <string name="sky_birthday_setup_title">Sky on a date</string>
+    <string name="sky_birthday_show_sky_button">Show sky</string>
+    <string name="sky_birthday_banner_format">Sky on %1$s • %2$s</string>
+    <string name="sky_birthday_action_edit">Edit</string>
+    <string name="sky_birthday_action_back_to_now">Back to now</string>
+    <string name="sky_birthday_action_details">Details</string>
+    <string name="sky_birthday_details_title">Birthday Sky Details</string>
 </resources>
 
 

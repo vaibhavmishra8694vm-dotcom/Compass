@@ -83,9 +83,14 @@ internal fun SkyMapTopHud(
     onResetAlignOffset: () -> Unit,
     onResetTimeToNow: () -> Unit,
     onClearPoleFinder: () -> Unit,
+    birthdayBannerText: String? = null,
+    onEditBirthdaySky: () -> Unit = {},
+    onExitBirthdaySky: () -> Unit = {},
+    onOpenBirthdayDetails: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isRed = settings.skyNightVisionRed
+    val isBirthdayActive = birthdayBannerText != null
 
     Column(
         modifier = modifier
@@ -141,15 +146,17 @@ internal fun SkyMapTopHud(
                 ) {
                     Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.sky_search_title), tint = hudContentColor)
                 }
-                IconButton(
-                    onClick = onOpenTime,
-                    modifier = Modifier.testTag("sky_time_button"),
-                ) {
-                    Icon(
-                        Icons.Rounded.Schedule,
-                        contentDescription = stringResource(R.string.sky_time_travel_title),
-                        tint = if (abs(timeOffsetMs) > 60_000L || isTimelapsePlaying) hudAccentColor else hudContentColor,
-                    )
+                if (!isBirthdayActive) {
+                    IconButton(
+                        onClick = onOpenTime,
+                        modifier = Modifier.testTag("sky_time_button"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Schedule,
+                            contentDescription = stringResource(R.string.sky_time_travel_title),
+                            tint = if (abs(timeOffsetMs) > 60_000L || isTimelapsePlaying) hudAccentColor else hudContentColor,
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onOpenTonight,
@@ -162,6 +169,72 @@ internal fun SkyMapTopHud(
                     modifier = Modifier.testTag("sky_settings_button"),
                 ) {
                     Icon(Icons.Rounded.Layers, contentDescription = stringResource(R.string.sky_layers_title), tint = hudContentColor)
+                }
+            }
+        }
+
+        if (birthdayBannerText != null) {
+            Surface(
+                color = if (isRed) Color(0xDD2B0505) else Color(0xE610213D),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sky_birthday_banner"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cake,
+                            contentDescription = null,
+                            tint = hudAccentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = birthdayBannerText,
+                            color = hudContentColor,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HudMiniPill(
+                            label = stringResource(R.string.sky_birthday_action_edit),
+                            containerColor = hudAccentColor.copy(alpha = 0.2f),
+                            contentColor = hudAccentColor,
+                            testTag = "sky_birthday_banner_edit",
+                            onClick = onEditBirthdaySky,
+                        )
+                        HudMiniPill(
+                            label = stringResource(R.string.sky_birthday_action_back_to_now),
+                            containerColor = hudContentColor.copy(alpha = 0.14f),
+                            contentColor = hudContentColor,
+                            testTag = "sky_birthday_banner_back_to_now",
+                            onClick = onExitBirthdaySky,
+                        )
+                        HudMiniPill(
+                            label = stringResource(R.string.sky_birthday_action_details),
+                            containerColor = hudAccentColor.copy(alpha = 0.2f),
+                            contentColor = hudAccentColor,
+                            testTag = "sky_birthday_banner_details",
+                            onClick = onOpenBirthdayDetails,
+                        )
+                    }
                 }
             }
         }
@@ -219,14 +292,18 @@ internal fun SkyMapTopHud(
             }
         }
 
-        if (abs(skyAlignOffsetDeg) > 0.1 || abs(timeOffsetMs) > 60_000L || !hasRealLocation || poleFinderMode != PoleFinderMode.NONE) {
+        val showStatusRow = abs(skyAlignOffsetDeg) > 0.1 ||
+            (!isBirthdayActive && (abs(timeOffsetMs) > 60_000L || isTimelapsePlaying)) ||
+            (!isBirthdayActive && !hasRealLocation) ||
+            poleFinderMode != PoleFinderMode.NONE
+        if (showStatusRow) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (!hasRealLocation) {
+                if (!isBirthdayActive && !hasRealLocation) {
                     HudMiniPill(
                         label = stringResource(R.string.sky_set_location_chip),
                         containerColor = hudContainerColor,
@@ -242,7 +319,7 @@ internal fun SkyMapTopHud(
                         onClick = onResetAlignOffset,
                     )
                 }
-                if (abs(timeOffsetMs) > 60_000L || isTimelapsePlaying) {
+                if (!isBirthdayActive && (abs(timeOffsetMs) > 60_000L || isTimelapsePlaying)) {
                     HudMiniPill(
                         label = if (isTimelapsePlaying) {
                             stringResource(R.string.sky_timelapse_now_format, settings.skyTimelapseSpeed.label)
@@ -302,6 +379,9 @@ internal fun SkyMapBottomDock(
     onOpenHelpers: () -> Unit,
     onOpenLocation: () -> Unit,
     onOpenBirthdaySky: () -> Unit = {},
+    isBirthdaySkyActive: Boolean = false,
+    birthdaySliderOffsetMinutes: Int = 0,
+    onBirthdaySliderChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -312,6 +392,63 @@ internal fun SkyMapBottomDock(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (isBirthdaySkyActive) {
+            Surface(
+                color = hudContainerColor,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sky_birthday_slider_card"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val offsetLabel = if (birthdaySliderOffsetMinutes == 0) {
+                            stringResource(R.string.birthday_slider_exact_time)
+                        } else {
+                            String.format(Locale.US, "%+.1f h", birthdaySliderOffsetMinutes / 60.0)
+                        }
+                        Text(
+                            text = stringResource(R.string.birthday_slider_label_format, offsetLabel),
+                            color = hudContentColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (birthdaySliderOffsetMinutes != 0) {
+                            Text(
+                                text = stringResource(R.string.reset),
+                                color = hudAccentColor,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .testTag("sky_birthday_slider_reset")
+                                    .clickable { onBirthdaySliderChange(0) }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    androidx.compose.material3.Slider(
+                        value = birthdaySliderOffsetMinutes.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = kotlin.math.round(raw / 15f).toInt() * 15
+                            onBirthdaySliderChange(snapped.coerceIn(-720, 720))
+                        },
+                        valueRange = -720f..720f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sky_birthday_time_slider"),
+                    )
+                }
+            }
+        }
+
         Surface(
             color = hudContainerColor,
             shape = RoundedCornerShape(18.dp),
@@ -325,15 +462,17 @@ internal fun SkyMapBottomDock(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HudToggleChip(
-                    icon = if (viewMode == SkyViewMode.DOME) Icons.Rounded.Public else Icons.Rounded.Explore,
-                    label = if (viewMode == SkyViewMode.DOME) stringResource(R.string.sky_mode_dome) else stringResource(R.string.sky_mode_look),
-                    active = true,
-                    accent = hudAccentColor,
-                    contentColor = hudContentColor,
-                    testTag = "sky_view_mode_toggle",
-                    onClick = onToggleViewMode,
-                )
+                if (!isBirthdaySkyActive) {
+                    HudToggleChip(
+                        icon = if (viewMode == SkyViewMode.DOME) Icons.Rounded.Public else Icons.Rounded.Explore,
+                        label = if (viewMode == SkyViewMode.DOME) stringResource(R.string.sky_mode_dome) else stringResource(R.string.sky_mode_look),
+                        active = true,
+                        accent = hudAccentColor,
+                        contentColor = hudContentColor,
+                        testTag = "sky_view_mode_toggle",
+                        onClick = onToggleViewMode,
+                    )
+                }
                 HudToggleChip(
                     icon = if (sensorMode) Icons.Rounded.MyLocation else Icons.Rounded.TouchApp,
                     label = if (sensorMode) stringResource(R.string.sky_mode_sensor) else stringResource(R.string.sky_mode_manual),
@@ -370,19 +509,21 @@ internal fun SkyMapBottomDock(
                     testTag = "sky_helpers_button",
                     onClick = onOpenHelpers,
                 )
-                HudToggleChip(
-                    icon = Icons.Rounded.LocationOn,
-                    label = stringResource(R.string.sky_location_button),
-                    active = hasManualLocation,
-                    accent = hudAccentColor,
-                    contentColor = hudContentColor,
-                    testTag = "sky_location_button",
-                    onClick = onOpenLocation,
-                )
+                if (!isBirthdaySkyActive) {
+                    HudToggleChip(
+                        icon = Icons.Rounded.LocationOn,
+                        label = stringResource(R.string.sky_location_button),
+                        active = hasManualLocation,
+                        accent = hudAccentColor,
+                        contentColor = hudContentColor,
+                        testTag = "sky_location_button",
+                        onClick = onOpenLocation,
+                    )
+                }
                 HudToggleChip(
                     icon = Icons.Rounded.Cake,
-                    label = stringResource(R.string.quick_action_birthday_sky),
-                    active = false,
+                    label = stringResource(R.string.sky_birthday_entry_label),
+                    active = isBirthdaySkyActive,
                     accent = hudAccentColor,
                     contentColor = hudContentColor,
                     testTag = "sky_birthday_sky_button",
@@ -408,12 +549,14 @@ private fun HudMiniPill(
     label: String,
     containerColor: Color,
     contentColor: Color,
+    testTag: String? = null,
     onClick: () -> Unit,
 ) {
     Surface(
         color = containerColor,
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = (if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .clickable(onClick = onClick),
     ) {
         Text(
             text = label,

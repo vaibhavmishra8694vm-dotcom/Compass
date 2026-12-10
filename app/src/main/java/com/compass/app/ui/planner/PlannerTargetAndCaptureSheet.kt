@@ -131,6 +131,9 @@ internal fun PlannerTargetAndObserverSheet(
         mutableStateOf(uiState.target.distanceMeters?.let { String.format(Locale.US, "%.0f", it) } ?: "")
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isObserverFromMap by remember { mutableStateOf(false) }
+    var isTargetFromMap by remember { mutableStateOf(false) }
+    var mapPickerTarget by remember { mutableStateOf<String?>(null) } // "observer" or "target"
     val invalidCoordsText = stringResource(R.string.planner_invalid_coords_error)
 
     ModalBottomSheet(
@@ -193,7 +196,7 @@ internal fun PlannerTargetAndObserverSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = obsLatText,
-                        onValueChange = { obsLatText = it },
+                        onValueChange = { obsLatText = it; isObserverFromMap = false },
                         label = { Text(stringResource(R.string.latitude_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -201,11 +204,26 @@ internal fun PlannerTargetAndObserverSheet(
                     )
                     OutlinedTextField(
                         value = obsLonText,
-                        onValueChange = { obsLonText = it },
+                        onValueChange = { obsLonText = it; isObserverFromMap = false },
                         label = { Text(stringResource(R.string.longitude_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("planner_obs_lon_input"),
+                    )
+                }
+                OutlinedButton(
+                    onClick = { mapPickerTarget = "observer" },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("planner_obs_choose_on_map_button"),
+                ) {
+                    Text(stringResource(R.string.map_picker_button))
+                }
+                if (isObserverFromMap) {
+                    Text(
+                        text = stringResource(R.string.map_picker_using_chosen_point),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -282,7 +300,7 @@ internal fun PlannerTargetAndObserverSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = targetLatText,
-                        onValueChange = { targetLatText = it },
+                        onValueChange = { targetLatText = it; isTargetFromMap = false },
                         label = { Text(stringResource(R.string.latitude_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -290,11 +308,26 @@ internal fun PlannerTargetAndObserverSheet(
                     )
                     OutlinedTextField(
                         value = targetLonText,
-                        onValueChange = { targetLonText = it },
+                        onValueChange = { targetLonText = it; isTargetFromMap = false },
                         label = { Text(stringResource(R.string.longitude_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("planner_target_lon_input"),
+                    )
+                }
+                OutlinedButton(
+                    onClick = { mapPickerTarget = "target" },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("planner_target_choose_on_map_button"),
+                ) {
+                    Text(stringResource(R.string.map_picker_button))
+                }
+                if (isTargetFromMap) {
+                    Text(
+                        text = stringResource(R.string.map_picker_using_chosen_point),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -424,6 +457,31 @@ internal fun PlannerTargetAndObserverSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (mapPickerTarget != null) {
+        val isObs = mapPickerTarget == "observer"
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = if (isObs) obsLatText.trim().toDoubleOrNull() else targetLatText.trim().toDoubleOrNull(),
+            initialLongitude = if (isObs) obsLonText.trim().toDoubleOrNull() else targetLonText.trim().toDoubleOrNull(),
+            onDismiss = { mapPickerTarget = null },
+            onPicked = { picked ->
+                if (isObs) {
+                    obsSource = ObserverSource.MANUAL
+                    obsLatText = String.format(Locale.US, "%.6f", picked.latitude)
+                    obsLonText = String.format(Locale.US, "%.6f", picked.longitude)
+                    isObserverFromMap = true
+                } else {
+                    targetLatText = String.format(Locale.US, "%.6f", picked.latitude)
+                    targetLonText = String.format(Locale.US, "%.6f", picked.longitude)
+                    if (!picked.name.isNullOrBlank() && targetName.isBlank()) {
+                        targetName = picked.name.take(50)
+                    }
+                    isTargetFromMap = true
+                }
+                errorMessage = null
+            },
+        )
     }
 }
 

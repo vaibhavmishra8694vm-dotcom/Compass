@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Explore
@@ -75,7 +73,6 @@ internal fun QuickActionsGrid(
     onOpenPlanner: () -> Unit = {},
     onOpenPanchang: () -> Unit = {},
     onOpenNamaz: () -> Unit = {},
-    onOpenBirthdaySky: () -> Unit = {},
 ) {
     val isTrueNorth = northMode == NorthMode.TRUE_NORTH
 
@@ -243,26 +240,6 @@ internal fun QuickActionsGrid(
                     .weight(1f)
                     .testTag("namaz_chip"),
             )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            QuickActionGridTile(
-                label = stringResource(R.string.quick_action_birthday_sky),
-                icon = Icons.Outlined.Cake,
-                isSelected = false,
-                isDarkTheme = isDarkTheme,
-                onClick = onOpenBirthdaySky,
-                accessibilityDescription = stringResource(R.string.birthday_sky_title),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("birthday_sky_chip"),
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.weight(1f))
         }
     }
 }

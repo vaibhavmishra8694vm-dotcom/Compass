@@ -32,7 +32,6 @@ import com.compass.app.ui.CompassAppNavHost
 import com.compass.app.ui.CompassTab
 import com.compass.app.ui.CompassViewModel
 import com.compass.app.ui.OnboardingScreen
-import com.compass.app.ui.ROUTE_BIRTHDAY_SKY
 import com.compass.app.ui.ROUTE_NAMAZ
 import com.compass.app.ui.ROUTE_PANCHANG
 import com.compass.app.ui.ROUTE_PLANNER
@@ -111,7 +110,6 @@ class MainActivity : FragmentActivity() {
             val isSettingsOnTop = currentRoute == ROUTE_SETTINGS
             val isPlannerOnTop = currentRoute == ROUTE_PLANNER
             val isPanchangOnTop = currentRoute == ROUTE_PANCHANG || currentRoute == ROUTE_NAMAZ
-            val isBirthdaySkyOnTop = currentRoute == ROUTE_BIRTHDAY_SKY
 
             var isCompassSensitiveSheetOpen by remember { mutableStateOf(false) }
             var showCalibrationFromSettings by remember { mutableStateOf(false) }
@@ -139,7 +137,6 @@ class MainActivity : FragmentActivity() {
             val isSensitiveSurfaceVisible = hasCompletedOnboarding == true && (
                 isPlannerOnTop ||
                     isPanchangOnTop ||
-                    isBirthdaySkyOnTop ||
                     (!isSettingsOnTop && (
                         selectedTab == CompassTab.PLACES ||
                             tripState.isRunning ||

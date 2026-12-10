@@ -492,6 +492,8 @@ internal fun BirthdayPlacePickerSheet(
     var manualLonText by remember { mutableStateOf(String.format(Locale.US, "%.4f", currentLon)) }
     var manualLabel by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf(false) }
+    var isFromMap by remember { mutableStateOf(false) }
+    var showMapPicker by remember { mutableStateOf(false) }
 
     val filteredCities = remember(searchQuery) {
         val q = searchQuery.trim()
@@ -551,7 +553,7 @@ internal fun BirthdayPlacePickerSheet(
             ) {
                 OutlinedTextField(
                     value = manualLatText,
-                    onValueChange = { manualLatText = it; manualError = false },
+                    onValueChange = { manualLatText = it; manualError = false; isFromMap = false },
                     label = { Text(stringResource(R.string.birthday_lat_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -562,7 +564,7 @@ internal fun BirthdayPlacePickerSheet(
                 )
                 OutlinedTextField(
                     value = manualLonText,
-                    onValueChange = { manualLonText = it; manualError = false },
+                    onValueChange = { manualLonText = it; manualError = false; isFromMap = false },
                     label = { Text(stringResource(R.string.birthday_lon_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -570,6 +572,21 @@ internal fun BirthdayPlacePickerSheet(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("birthday_manual_lon_input"),
+                )
+            }
+            OutlinedButton(
+                onClick = { showMapPicker = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("birthday_place_choose_on_map_button"),
+            ) {
+                Text(stringResource(R.string.map_picker_button))
+            }
+            if (isFromMap) {
+                Text(
+                    text = stringResource(R.string.map_picker_using_chosen_point),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             Row(
@@ -707,5 +724,22 @@ internal fun BirthdayPlacePickerSheet(
             }
             Spacer(Modifier.height(4.dp))
         }
+    }
+
+    if (showMapPicker) {
+        com.compass.app.ui.common.MapLocationPickerDialog(
+            initialLatitude = manualLatText.trim().toDoubleOrNull() ?: currentLat,
+            initialLongitude = manualLonText.trim().toDoubleOrNull() ?: currentLon,
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                manualLatText = String.format(Locale.US, "%.5f", picked.latitude)
+                manualLonText = String.format(Locale.US, "%.5f", picked.longitude)
+                if (!picked.name.isNullOrBlank()) {
+                    manualLabel = picked.name
+                }
+                manualError = false
+                isFromMap = true
+            },
+        )
     }
 }
