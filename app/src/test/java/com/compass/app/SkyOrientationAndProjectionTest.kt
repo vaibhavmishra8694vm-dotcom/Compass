@@ -409,4 +409,264 @@ class SkyOrientationAndProjectionTest {
         camState = camState.pan(deltaAzDeg = 0.0, deltaAltDeg = -200.0)
         assertEquals(-90.0, camState.elevationDeg, 1e-4)
     }
+
+    /**
+     * Helper building a rotated device-to-world ENU matrix for Landscape (ROTATION_90) or
+     * Reverse Landscape (ROTATION_270) pitching continuously from 0° to 100° elevation.
+     */
+    private fun rotatedPitchMatrixEnu(
+        pitchDeg: Double,
+        yawClockwiseDeg: Double,
+        displayRotation: Int,
+    ): DoubleArray {
+        val portrait = portraitPitchMatrixEnu(pitchDeg, yawClockwiseDeg)
+        val pCol0 = EnuVec3(portrait[0], portrait[3], portrait[6]) // desired screen right
+        val pCol1 = EnuVec3(portrait[1], portrait[4], portrait[7]) // desired screen up
+        val pCol2 = EnuVec3(portrait[2], portrait[5], portrait[8]) // device +Z (always -forward)
+
+        // Invert displayRotation mapping so basisFromRotationMatrixEnu(m, displayRotation) recovers (pCol0, pCol1, -pCol2)
+        val (dCol0, dCol1) = when (displayRotation) {
+            SkyDisplayRotation.ROTATION_90 -> pCol1 to (-pCol0)
+            SkyDisplayRotation.ROTATION_180 -> (-pCol0) to (-pCol1)
+            SkyDisplayRotation.ROTATION_270 -> (-pCol1) to pCol0
+            else -> pCol0 to pCol1
+        }
+        return doubleArrayOf(
+            dCol0.e, dCol1.e, pCol2.e,
+            dCol0.n, dCol1.n, pCol2.n,
+            dCol0.u, dCol1.u, pCol2.u,
+        )
+    }
+
+    // (h) Sweeping 30° -> 95° upward with TYPE_GAME_ROTATION_VECTOR + 3D R_mag reference never flips
+    //     at 55° even if a posture-switching 2D compassAzimuthDeg jumps by 180° at 55°.
+    @Test
+    fun upwardSweep50To95With3dMagneticReferenceNeverFlipsOnPostureChange() {
+        val pipeline = SkyOrientationPipeline()
+        val trueYawDeg = 42.0
+        val gameArbitraryOffsetDeg = -117.0
+        val declinationDeg = 3.5
+
+        // Warm up at 30° elevation so yawOffset locks to True North
+        val initGame = portraitPitchMatrixEnu(pitchDeg = 30.0, yawClockwiseDeg = trueYawDeg - gameArbitraryOffsetDeg - declinationDeg)
+        val initMag = portraitPitchMatrixEnu(pitchDeg = 30.0, yawClockwiseDeg = trueYawDeg - declinationDeg)
+        val initOut = pipeline.update3D(
+            primaryRotationMatrix = initGame,
+            primaryIsMagneticAligned = false,
+            magneticReferenceMatrix = initMag,
+            fallbackCompassAzimuthDeg = trueYawDeg,
+            declinationDeg = declinationDeg,
+            smoothing = HeadingSmoothing.LOW,
+        )
+        assertEquals(trueYawDeg, initOut.displayAzimuthDeg, 0.5)
+
+        val starAz = trueYawDeg
+        val starAlt = 82.0
+        val prevXY = FloatArray(2)
+        val curXY = FloatArray(2)
+        var hasPrev = false
+
+        // Sweep continuously from 45° to 95° in 1° steps; simulate 2D compass jumping 180° at 55°
+        for (pitchInt in 45..95) {
+            val pitch = pitchInt.toDouble()
+            val gameMat = portraitPitchMatrixEnu(pitchDeg = pitch, yawClockwiseDeg = trueYawDeg - gameArbitraryOffsetDeg - declinationDeg)
+            // Above 70° inject wild magnetic noise into R_mag to prove the freeze protects the view
+            val magYaw = if (pitch >= 70.0) (trueYawDeg - declinationDeg + 165.0) else (trueYawDeg - declinationDeg)
+            val magMat = portraitPitchMatrixEnu(pitchDeg = pitch, yawClockwiseDeg = magYaw)
+            // Simulate posture-switching 2D compass jumping 180° at 55° elevation
+            val simulated2dCompass = if (pitch >= 55.0) (trueYawDeg + 180.0) % 360.0 else trueYawDeg
+
+            val out = pipeline.update3D(
+                primaryRotationMatrix = gameMat,
+                primaryIsMagneticAligned = false,
+                magneticReferenceMatrix = magMat,
+                fallbackCompassAzimuthDeg = simulated2dCompass,
+                declinationDeg = declinationDeg,
+                smoothing = HeadingSmoothing.LOW,
+            )
+
+            // HUD display azimuth must stay steady near trueYawDeg (42°), NEVER jumping 180° to 222°
+            val azErr = abs(com.compass.app.utils.SkyAstronomyMath.normalizeDeg180(out.displayAzimuthDeg - trueYawDeg))
+            assertTrue(
+                "HUD azimuth jumped to ${out.displayAzimuthDeg} at pitch=$pitch (err=$azErr)",
+                azErr < 3.0,
+            )
+            if (pitch >= 70.0) {
+                assertTrue("Yaw tracker must be frozen at pitch=$pitch", out.isYawFrozen)
+            }
+
+            val cam = SkyProjectionAndEvents.StereographicCamera.fromQuaternionEnu(
+                worldQuaternion = out.worldQuaternion,
+                displayRotation = SkyDisplayRotation.ROTATION_0,
+                fovDeg = fovDeg,
+                width = width,
+                height = height,
+            )
+            if (cam.projectAzAlt(starAz, starAlt, curXY, marginPx = 400f)) {
+                if (hasPrev) {
+                    val jumpPx = hypot((curXY[0] - prevXY[0]).toDouble(), (curXY[1] - prevXY[1]).toDouble())
+                    assertTrue(
+                        "Sky star jumped $jumpPx px at pitch=$pitch during 45->95 sweep",
+                        jumpPx < 40.0,
+                    )
+                }
+                prevXY[0] = curXY[0]
+                prevXY[1] = curXY[1]
+                hasPrev = true
+            }
+        }
+        assertTrue("Target star should have been projected during sweep", hasPrev)
+    }
+
+    // (i) 3D relative yaw calculation R_mag * R_game^T works across all display rotations,
+    //     at 90° zenith, and rejects stale/desynchronized gravity frames.
+    @Test
+    fun relativeYaw3dWorksAcrossRotationsAndZenithAndRejectsStaleFrames() {
+        val expectedOffset = -63.0
+        for (rot in listOf(
+            SkyDisplayRotation.ROTATION_0,
+            SkyDisplayRotation.ROTATION_90,
+            SkyDisplayRotation.ROTATION_180,
+            SkyDisplayRotation.ROTATION_270,
+        )) {
+            for (pitch in listOf(0.0, 55.0, 75.0, 90.0)) {
+                val gameMat = rotatedPitchMatrixEnu(pitchDeg = pitch, yawClockwiseDeg = 120.0, displayRotation = rot)
+                val magMat = rotatedPitchMatrixEnu(pitchDeg = pitch, yawClockwiseDeg = 120.0 + expectedOffset, displayRotation = rot)
+                val computed = SkyQuaternion.relativeYawClockwiseDeg(gameMat, magMat)
+                assertTrue("relativeYaw should be non-null for rot=$rot pitch=$pitch", computed != null)
+                assertEquals("rot=$rot pitch=$pitch", expectedOffset, computed ?: 0.0, 1e-4)
+            }
+        }
+
+        // Stale magnetic frame 30° behind in pitch must be rejected by gravity consistency guard
+        val fastGame = portraitPitchMatrixEnu(pitchDeg = 60.0, yawClockwiseDeg = 10.0)
+        val staleMag = portraitPitchMatrixEnu(pitchDeg = 30.0, yawClockwiseDeg = 40.0)
+        val rejected = SkyQuaternion.relativeYawClockwiseDeg(fastGame, staleMag)
+        assertTrue("Desynchronized stale magnetic matrix should be rejected", rejected == null)
+    }
+
+    // (j) TYPE_ROTATION_VECTOR fallback (primaryIsMagneticAligned = true) ignores 2D compass jumps
+    //     and applies constant declination smoothly through 50°–90°.
+    @Test
+    fun rotationVectorFallbackIgnores2dCompassFlipAndAppliesDeclination() {
+        val pipeline = SkyOrientationPipeline()
+        val decl = 5.0
+        for (pitchInt in 45..90) {
+            val pitch = pitchInt.toDouble()
+            val rotVecMat = portraitPitchMatrixEnu(pitchDeg = pitch, yawClockwiseDeg = 100.0)
+            // Even with a wildly bogus 2D compass heading, primaryIsMagneticAligned must ignore it
+            val out = pipeline.update3D(
+                primaryRotationMatrix = rotVecMat,
+                primaryIsMagneticAligned = true,
+                magneticReferenceMatrix = null,
+                fallbackCompassAzimuthDeg = if (pitch >= 55.0) 280.0 else 100.0,
+                declinationDeg = decl,
+                smoothing = HeadingSmoothing.LOW,
+            )
+            assertEquals(decl, out.yawOffsetDeg, 1e-6)
+            assertEquals(105.0, out.displayAzimuthDeg, 1.5)
+        }
+    }
+
+    // (k) Landscape upward sweeps (ROTATION_90 & ROTATION_270) from 50° to 95° stay continuous
+    //     without mirroring or flipping handedness.
+    @Test
+    fun landscapeUpwardSweeps50To95StayContinuousWithoutFlip() {
+        val skyPoints = listOf(0.0 to 85.0, 90.0 to 80.0, 180.0 to 85.0)
+        for (rot in listOf(SkyDisplayRotation.ROTATION_90, SkyDisplayRotation.ROTATION_270)) {
+            val prevPos = Array(skyPoints.size) { FloatArray(2) }
+            val curPos = Array(skyPoints.size) { FloatArray(2) }
+            var prevCross = 0.0
+            for (step in 0..90) {
+                val pitch = 50.0 + step * 0.5 // 50° .. 95°
+                val m = rotatedPitchMatrixEnu(pitchDeg = pitch, yawClockwiseDeg = 0.0, displayRotation = rot)
+                val cam = SkyProjectionAndEvents.StereographicCamera.fromRotationMatrixEnu(
+                    rotationMatrixEnu = m,
+                    displayRotation = rot,
+                    fovDeg = fovDeg,
+                    width = height,
+                    height = width,
+                )
+                for (i in skyPoints.indices) {
+                    val (az, alt) = skyPoints[i]
+                    assertTrue(cam.projectAzAlt(az, alt, curPos[i], marginPx = 600f))
+                    if (step > 0) {
+                        val jump = hypot(
+                            (curPos[i][0] - prevPos[i][0]).toDouble(),
+                            (curPos[i][1] - prevPos[i][1]).toDouble(),
+                        )
+                        assertTrue("rot=$rot jumped $jump px at pitch=$pitch", jump < 25.0)
+                    }
+                    prevPos[i][0] = curPos[i][0]
+                    prevPos[i][1] = curPos[i][1]
+                }
+                val cross = ((curPos[1][0] - curPos[0][0]) * (curPos[2][1] - curPos[0][1]) -
+                    (curPos[1][1] - curPos[0][1]) * (curPos[2][0] - curPos[0][0])).toDouble()
+                if (step == 0) {
+                    prevCross = cross
+                } else {
+                    assertTrue("rot=$rot flipped handedness at pitch=$pitch", cross * prevCross > 0.0)
+                }
+            }
+        }
+    }
+
+    // (l) Camera-frame Find-It angles match screen directions at zenith, and Sensor->Manual
+    //     handoff near/past zenith preserves exact orientation and pans smoothly without flipping.
+    @Test
+    fun findItCameraAnglesAndSensorToManualHandoffNearZenithAreSmooth() {
+        // Pointing straight up at zenith facing North: right = East, up = South, forward = Up
+        val zenithBasis = SkyQuaternion.fromRotationMatrix(portraitPitchMatrixEnu(90.0, 0.0))
+            .toCameraBasisEnu(SkyDisplayRotation.ROTATION_0)
+
+        // Target 10° South of zenith (az=180, alt=80) is directly UP on screen -> ~0° right, +10° up
+        val (rightS, upS) = zenithBasis.relativeTargetAnglesDeg(EnuVec3.fromAzAlt(180.0, 80.0))
+        assertEquals(0.0, rightS, 0.5)
+        assertEquals(10.0, upS, 0.5)
+
+        // Target 10° East of zenith (az=90, alt=80) is directly RIGHT on screen -> +10° right, ~0° up
+        val (rightE, upE) = zenithBasis.relativeTargetAnglesDeg(EnuVec3.fromAzAlt(90.0, 80.0))
+        assertEquals(10.0, rightE, 0.5)
+        assertEquals(0.0, upE, 0.5)
+
+        // Sensor -> Manual handoff from 94° over-zenith pitch must have zero initial jump
+        val overZenithBasis = SkyQuaternion.fromRotationMatrix(portraitPitchMatrixEnu(94.0, 25.0))
+            .toCameraBasisEnu(SkyDisplayRotation.ROTATION_0)
+        val handedOff = ManualSkyCameraState.fromBasis(overZenithBasis)
+        val handoffBasis = handedOff.toBasisEnu()
+        assertEquals(1.0, handoffBasis.forward.dot(overZenithBasis.forward), 1e-6)
+        assertEquals(1.0, handoffBasis.up.dot(overZenithBasis.up), 1e-6)
+
+        // Panning back toward zenith (-6°) moves cleanly across vertical without flipping
+        val panned = handedOff.pan(deltaAzDeg = 0.0, deltaAltDeg = -6.0).toBasisEnu()
+        assertTrue("Elevation should stay near zenith after small pan", panned.forward.elevationDeg() > 85.0)
+        assertEquals(0.0, panned.forward.dot(panned.up), 1e-6)
+    }
+
+    // (m) Resetting pipeline on pause/resume immediately re-locks to a brand-new GAME_ROTATION_VECTOR
+    //     yaw origin, even if resumed while already pointing at 85° zenith.
+    @Test
+    fun pipelineResetReLocksImmediatelyWhenResumedAtZenith() {
+        val pipeline = SkyOrientationPipeline()
+        val trueYaw = 150.0
+
+        // Session 1: arbitrary game yaw offset = +40°
+        val g1 = portraitPitchMatrixEnu(35.0, trueYaw - 40.0)
+        val m1 = portraitPitchMatrixEnu(35.0, trueYaw)
+        val out1 = pipeline.update3D(g1, false, m1, null, 0.0, HeadingSmoothing.LOW)
+        assertEquals(trueYaw, out1.displayAzimuthDeg, 0.5)
+
+        // Simulate ON_PAUSE -> reset() -> ON_RESUME with brand-new arbitrary yaw offset (-125°) at 85° elevation
+        pipeline.reset()
+        val g2 = portraitPitchMatrixEnu(85.0, trueYaw + 125.0)
+        val m2 = portraitPitchMatrixEnu(85.0, trueYaw)
+        val out2 = pipeline.update3D(g2, false, m2, null, 0.0, HeadingSmoothing.LOW)
+        assertEquals(trueYaw, out2.displayAzimuthDeg, 0.5)
+        assertTrue("Should immediately freeze after initial zenith lock", out2.isYawFrozen)
+
+        // Subsequent noisy magnetic reading while still at 85° must be ignored (strictly frozen)
+        val noisyM2 = portraitPitchMatrixEnu(85.0, (trueYaw + 170.0) % 360.0)
+        val out3 = pipeline.update3D(g2, false, noisyM2, null, 0.0, HeadingSmoothing.LOW)
+        assertEquals(out2.yawOffsetDeg, out3.yawOffsetDeg, 1e-9)
+    }
 }

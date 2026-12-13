@@ -175,6 +175,8 @@ fun SkyCanvasView(
     val latestSelected by rememberUpdatedState(selectedTarget)
     val latestPath by rememberUpdatedState(pathPoints)
     val latestPoleFinder by rememberUpdatedState(poleFinderMode)
+    val latestOnManualPanZoom by rememberUpdatedState(onManualPanZoom)
+    val latestOnObjectTapped by rememberUpdatedState(onObjectTapped)
 
     val resources = remember { SkyCanvasResources() }
     val redMode = settings.skyNightVisionRed
@@ -202,11 +204,11 @@ fun SkyCanvasView(
                     val degPerPx = curFov / w
                     if (latestViewMode == SkyViewMode.DOME) {
                         val dAz = -pan.x * 0.25
-                        onManualPanZoom(dAz, 0.0, newFov)
+                        latestOnManualPanZoom(dAz, 0.0, newFov)
                     } else {
                         val dAz = -pan.x * degPerPx
                         val dAlt = pan.y * degPerPx
-                        onManualPanZoom(dAz, dAlt, newFov)
+                        latestOnManualPanZoom(dAz, dAlt, newFov)
                     }
                 }
             }
@@ -225,7 +227,7 @@ fun SkyCanvasView(
                         fovDeg = latestFov,
                     )
                     if (hit != null) {
-                        onObjectTapped(hit)
+                        latestOnObjectTapped(hit)
                     }
                 }
             },

@@ -127,7 +127,71 @@ data class SkyCameraBasisEnu(
     val right: EnuVec3,
     val up: EnuVec3,
     val forward: EnuVec3,
-)
+) {
+    /**
+     * Singularity-free display azimuth in `[0, 360)` for HUD readouts.
+     *
+     * Below 80° elevation this matches `forward.displayAzimuthDeg()`. Between 80° and 88° it
+     * smoothly blends toward the horizontal direction of `-up` (near zenith) or `+up` (near nadir),
+     * so pointing straight up at 85°–95° never causes the HUD compass direction to spin or flip 180°.
+     */
+    fun displayAzimuthDeg(): Double {
+        val altDeg = forward.elevationDeg()
+        val absAlt = abs(altDeg)
+        val fwdHoriz = hypot(forward.e, forward.n)
+        if (absAlt <= 80.0 && fwdHoriz >= 1e-4) {
+            return SkyAstronomyMath.normalizeDeg360(Math.toDegrees(atan2(forward.e, forward.n)))
+        }
+
+        // Near zenith (+90°), screen top (+up) tilts opposite the viewer's facing azimuth,
+        // so -up preserves the continuous facing azimuth; near nadir (-90°), +up preserves it.
+        val upSign = if (altDeg >= 0.0) -1.0 else 1.0
+        val refE = up.e * upSign
+        val refN = up.n * upSign
+        val refHoriz = hypot(refE, refN)
+
+        val blend = ((absAlt - 80.0) / 8.0).coerceIn(0.0, 1.0)
+        val fE = if (fwdHoriz >= 1e-6) forward.e / fwdHoriz else 0.0
+        val fN = if (fwdHoriz >= 1e-6) forward.n / fwdHoriz else 0.0
+        val rE = if (refHoriz >= 1e-6) refE / refHoriz else fE
+        val rN = if (refHoriz >= 1e-6) refN / refHoriz else fN
+
+        // When tilted past vertical (forward and -up point in opposite horizontal half-planes),
+        // avoid cancellation: hold -up within 5° of zenith, then show forward azimuth cleanly.
+        val fDotR = fE * rE + fN * rN
+        if (fwdHoriz >= 1e-6 && refHoriz >= 1e-6 && fDotR < 0.0) {
+            return if (absAlt >= 85.0) {
+                SkyAstronomyMath.normalizeDeg360(Math.toDegrees(atan2(refE, refN)))
+            } else {
+                SkyAstronomyMath.normalizeDeg360(Math.toDegrees(atan2(forward.e, forward.n)))
+            }
+        }
+
+        val mixE = fE * (1.0 - blend) + rE * blend
+        val mixN = fN * (1.0 - blend) + rN * blend
+        if (hypot(mixE, mixN) < 1e-6) {
+            return if (refHoriz >= 1e-6) {
+                SkyAstronomyMath.normalizeDeg360(Math.toDegrees(atan2(refE, refN)))
+            } else {
+                0.0
+            }
+        }
+        return SkyAstronomyMath.normalizeDeg360(Math.toDegrees(atan2(mixE, mixN)))
+    }
+
+    /**
+     * Computes camera-relative `(turnRightDeg, tiltUpDeg)` angles toward [targetEnu] without Euler
+     * singularities, matching the on-screen Find-It arrow direction at all elevations including zenith.
+     */
+    fun relativeTargetAnglesDeg(targetEnu: EnuVec3): Pair<Double, Double> {
+        val xCam = targetEnu.dot(right)
+        val yCam = targetEnu.dot(up)
+        val zCam = targetEnu.dot(forward)
+        val turnRightDeg = Math.toDegrees(atan2(xCam, zCam))
+        val tiltUpDeg = Math.toDegrees(asin(yCam.coerceIn(-1.0, 1.0)))
+        return turnRightDeg to tiltUpDeg
+    }
+}
 
 /**
  * Unit quaternion representing a 3D rotation (device frame -> world ENU frame).
@@ -296,6 +360,55 @@ data class SkyQuaternion(
             val right = rightRaw.normalized(EnuVec3.EAST)
             val up = upRaw.normalized(EnuVec3.UP)
             return SkyCameraBasisEnu(right = right, up = up, forward = forward)
+        }
+
+        /**
+         * Computes the exact clockwise azimuth yaw offset (in degrees `[-180, 180]`) that rotates
+         * [gameRotationMatrix] around World Up (+Z) onto [magneticRotationMatrix]:
+         *   `R_mag ≈ R_z_cw(yawDeg) * R_game  ==>  M = R_mag * R_game^T ≈ R_z_cw(yawDeg)`.
+         *
+         * Completely independent of Euler angles, phone posture (flat vs upright), and display
+         * rotation, and remains well-conditioned even at 90° zenith.
+         *
+         * Returns `null` if either matrix is malformed or if their gravity (World Up in device
+         * space) rows disagree by more than ~16° (which catches stale/desynchronized sensor frames).
+         */
+        fun relativeYawClockwiseDeg(
+            gameRotationMatrix: DoubleArray,
+            magneticRotationMatrix: DoubleArray,
+            minGravityCosAgreement: Double = 0.96,
+        ): Double? {
+            if (gameRotationMatrix.size < 9 || magneticRotationMatrix.size < 9) return null
+            // Row 2 of each device-to-world matrix is World Up (+Z) expressed in device coordinates.
+            val gUpE = gameRotationMatrix[6]
+            val gUpN = gameRotationMatrix[7]
+            val gUpU = gameRotationMatrix[8]
+            val mUpE = magneticRotationMatrix[6]
+            val mUpN = magneticRotationMatrix[7]
+            val mUpU = magneticRotationMatrix[8]
+            val gravDot = gUpE * mUpE + gUpN * mUpN + gUpU * mUpU
+            if (!gravDot.isFinite() || gravDot < minGravityCosAgreement) return null
+
+            // Upper-left 2x2 block of M = R_mag * R_game^T
+            val m00 = magneticRotationMatrix[0] * gameRotationMatrix[0] +
+                magneticRotationMatrix[1] * gameRotationMatrix[1] +
+                magneticRotationMatrix[2] * gameRotationMatrix[2]
+            val m01 = magneticRotationMatrix[0] * gameRotationMatrix[3] +
+                magneticRotationMatrix[1] * gameRotationMatrix[4] +
+                magneticRotationMatrix[2] * gameRotationMatrix[5]
+            val m10 = magneticRotationMatrix[3] * gameRotationMatrix[0] +
+                magneticRotationMatrix[4] * gameRotationMatrix[1] +
+                magneticRotationMatrix[5] * gameRotationMatrix[2]
+            val m11 = magneticRotationMatrix[3] * gameRotationMatrix[3] +
+                magneticRotationMatrix[4] * gameRotationMatrix[4] +
+                magneticRotationMatrix[5] * gameRotationMatrix[5]
+
+            val sinTerm = m01 - m10
+            val cosTerm = m00 + m11
+            if (!sinTerm.isFinite() || !cosTerm.isFinite() || hypot(sinTerm, cosTerm) < 1e-4) {
+                return null
+            }
+            return SkyAstronomyMath.normalizeDeg180(Math.toDegrees(atan2(sinTerm, cosTerm)))
         }
 
         /**
@@ -485,6 +598,64 @@ class SkyYawAlignmentTracker(
         return yawOffsetDeg
     }
 
+    /**
+     * Posture-independent 3D yaw alignment using a Magnetic-North rotation matrix
+     * [magneticRotationMatrix] (`TYPE_ROTATION_VECTOR` or `getRotationMatrix(gravity, mag)`) plus
+     * optional [declinationDeg] (True North correction).
+     *
+     * Never depends on `PhonePosture` (flat vs upright), `displayRotation`, or Euler angles, so it
+     * cannot jump 180° when tilting past 55° elevation. Still tapers between 60° and 70° and
+     * strictly freezes once initialized at `>= 70°` elevation.
+     */
+    fun updateWithMagneticMatrix(
+        gameRotationMatrix: DoubleArray,
+        magneticRotationMatrix: DoubleArray?,
+        declinationDeg: Double = 0.0,
+    ): Double {
+        if (gameRotationMatrix.size < 9) return yawOffsetDeg
+        val fz = -gameRotationMatrix[8]
+        val absElevDeg = abs(Math.toDegrees(asin(fz.coerceIn(-1.0, 1.0))))
+        val safeDecl = if (declinationDeg.isFinite()) declinationDeg else 0.0
+
+        if (absElevDeg >= freezeMinAltDeg) {
+            isYawFrozen = true
+            // If opened/resumed while already pointing straight up, lock initial yaw ONCE from
+            // the full-rank 3D matrix difference, then remain strictly frozen above 70°.
+            if (!initialized && magneticRotationMatrix != null) {
+                val relYaw = SkyQuaternion.relativeYawClockwiseDeg(gameRotationMatrix, magneticRotationMatrix)
+                if (relYaw != null) {
+                    yawOffsetDeg = SkyAstronomyMath.normalizeDeg180(relYaw + safeDecl)
+                    initialized = true
+                }
+            }
+            return yawOffsetDeg
+        }
+
+        isYawFrozen = false
+        if (magneticRotationMatrix == null) return yawOffsetDeg
+
+        val relYaw = SkyQuaternion.relativeYawClockwiseDeg(gameRotationMatrix, magneticRotationMatrix)
+            ?: return yawOffsetDeg
+        val measuredOffset = SkyAstronomyMath.normalizeDeg180(relYaw + safeDecl)
+
+        val weight = when {
+            absElevDeg <= fullUpdateMaxAltDeg -> 1.0
+            else -> ((freezeMinAltDeg - absElevDeg) / (freezeMinAltDeg - fullUpdateMaxAltDeg)).coerceIn(0.0, 1.0)
+        }
+
+        if (!initialized) {
+            if (weight > 0.0) {
+                yawOffsetDeg = measuredOffset
+                initialized = true
+            }
+        } else {
+            val delta = SkyAstronomyMath.normalizeDeg180(measuredOffset - yawOffsetDeg)
+            val alpha = (baseAlpha * weight).coerceIn(0.0, 1.0)
+            yawOffsetDeg = SkyAstronomyMath.normalizeDeg180(yawOffsetDeg + delta * alpha)
+        }
+        return yawOffsetDeg
+    }
+
     companion object {
         const val DEFAULT_FULL_UPDATE_MAX_ALT_DEG = 60.0
         const val DEFAULT_FREEZE_MIN_ALT_DEG = 70.0
@@ -521,14 +692,61 @@ class SkyOrientationPipeline(
         compassAzimuthDeg: Double?,
         smoothing: HeadingSmoothing,
         displayRotation: Int = SkyDisplayRotation.ROTATION_0,
+    ): Output = update3D(
+        primaryRotationMatrix = rawRotationMatrix,
+        primaryIsMagneticAligned = false,
+        magneticReferenceMatrix = null,
+        fallbackCompassAzimuthDeg = compassAzimuthDeg,
+        declinationDeg = 0.0,
+        smoothing = smoothing,
+        displayRotation = displayRotation,
+    )
+
+    /**
+     * Full 3D posture-independent orientation update:
+     * - When [primaryIsMagneticAligned] is `false` (`TYPE_GAME_ROTATION_VECTOR`), prefers
+     *   [magneticReferenceMatrix] (`R_mag * R_game^T`) + [declinationDeg] so yaw alignment never
+     *   depends on posture-switching 2D compass headings; falls back to [fallbackCompassAzimuthDeg]
+     *   only when no 3D magnetic matrix is available.
+     * - When [primaryIsMagneticAligned] is `true` (`TYPE_ROTATION_VECTOR` or `getRotationMatrix`),
+     *   the matrix is already aligned to Magnetic North, so only constant [declinationDeg] is
+     *   applied (never double-corrected by a 2D heading).
+     */
+    fun update3D(
+        primaryRotationMatrix: DoubleArray,
+        primaryIsMagneticAligned: Boolean,
+        magneticReferenceMatrix: DoubleArray?,
+        fallbackCompassAzimuthDeg: Double?,
+        declinationDeg: Double,
+        smoothing: HeadingSmoothing,
+        displayRotation: Int = SkyDisplayRotation.ROTATION_0,
     ): Output {
-        val yawOffset = yawTracker.update(rawRotationMatrix, compassAzimuthDeg)
-        val rawQuat = SkyQuaternion.fromRotationMatrix(rawRotationMatrix)
+        val safeDecl = if (declinationDeg.isFinite()) declinationDeg else 0.0
+        val yawOffset: Double
+        val frozen: Boolean
+        if (primaryIsMagneticAligned) {
+            val fz = if (primaryRotationMatrix.size >= 9) -primaryRotationMatrix[8] else 0.0
+            val absElevDeg = abs(Math.toDegrees(asin(fz.coerceIn(-1.0, 1.0))))
+            yawOffset = safeDecl
+            frozen = absElevDeg >= SkyYawAlignmentTracker.DEFAULT_FREEZE_MIN_ALT_DEG
+        } else if (magneticReferenceMatrix != null) {
+            yawOffset = yawTracker.updateWithMagneticMatrix(
+                gameRotationMatrix = primaryRotationMatrix,
+                magneticRotationMatrix = magneticReferenceMatrix,
+                declinationDeg = safeDecl,
+            )
+            frozen = yawTracker.isYawFrozen
+        } else {
+            yawOffset = yawTracker.update(primaryRotationMatrix, fallbackCompassAzimuthDeg)
+            frozen = yawTracker.isYawFrozen
+        }
+
+        val rawQuat = SkyQuaternion.fromRotationMatrix(primaryRotationMatrix)
         val alignedQuat = SkyQuaternion.fromYawClockwiseDeg(yawOffset) * rawQuat
         val smoothedQuat = smoother.update(alignedQuat, smoothing)
 
         val basis = smoothedQuat.toCameraBasisEnu(displayRotation)
-        val displayAz = basis.forward.displayAzimuthDeg()
+        val displayAz = basis.displayAzimuthDeg()
         val displayAlt = basis.forward.elevationDeg()
         // Approximate screen roll relative to world up (purely informational for legacy callers)
         val displayRoll = Math.toDegrees(atan2(-basis.right.u, basis.up.u)).coerceIn(-180.0, 180.0)
@@ -539,7 +757,7 @@ class SkyOrientationPipeline(
             displayAltitudeDeg = displayAlt,
             displayRollDeg = displayRoll,
             yawOffsetDeg = yawOffset,
-            isYawFrozen = yawTracker.isYawFrozen,
+            isYawFrozen = frozen,
         )
     }
 }
@@ -577,13 +795,25 @@ data class ManualSkyCameraState(
 
     /**
      * Applies touch pan deltas (`deltaAzDeg` clockwise around world Up, `deltaAltDeg` pitch around
-     * camera right axis) while clamping elevation strictly to `[-90°, +90°]`.
+     * camera right axis) while clamping elevation strictly to `[-90°, +90°]` and preserving smooth
+     * handoffs even if entered from a slightly over-zenith sensor orientation.
      */
     fun pan(deltaAzDeg: Double, deltaAltDeg: Double): ManualSkyCameraState {
         val basis = toBasisEnu()
         val curAlt = basis.forward.elevationDeg()
-        val targetAlt = (curAlt + deltaAltDeg).coerceIn(-90.0, 90.0)
-        val appliedAltRad = (targetAlt - curAlt) * SkyAstronomyMath.DEG_TO_RAD
+        val appliedAltDeg = if (basis.up.u >= -1e-6) {
+            (curAlt + deltaAltDeg).coerceIn(-90.0, 90.0) - curAlt
+        } else {
+            // Entered from an over-zenith sensor pitch (screen slightly past vertical, up.u < 0):
+            // positive deltaAltDeg tilts along +up (decreasing elevation), negative moves back toward zenith.
+            if (deltaAltDeg > 0.0) {
+                val maxDown = (curAlt + 90.0).coerceAtLeast(0.0)
+                deltaAltDeg.coerceAtMost(maxDown)
+            } else {
+                deltaAltDeg
+            }
+        }
+        val appliedAltRad = appliedAltDeg * SkyAstronomyMath.DEG_TO_RAD
 
         // 1. Pitch around camera right axis (smooth right through +-90 deg)
         val pitchedForward = basis.forward.rotateAroundAxis(basis.right, appliedAltRad)
