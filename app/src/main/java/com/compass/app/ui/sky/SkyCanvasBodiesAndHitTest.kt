@@ -12,11 +12,15 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.compass.app.data.AppSettings
 import com.compass.app.data.SkyCatalog
 import com.compass.app.data.SkyIndianNames
+import com.compass.app.utils.EnuVec3
 import com.compass.app.utils.SkyAstronomyMath
+import com.compass.app.utils.SkyCameraBasisEnu
+import com.compass.app.utils.SkyNorthEdgeMath
 import com.compass.app.utils.SkyPlanetEngine
 import com.compass.app.utils.SkyProjectionAndEvents
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -28,8 +32,7 @@ internal fun DrawScope.drawSkySolarSystemAndGuidance(
     snap: SkyRenderSnapshot,
     cfg: AppSettings,
     mode: SkyViewMode,
-    centerAzDeg: Double,
-    centerAltDeg: Double,
+    camera: SkyProjectionAndEvents.StereographicCamera?,
     selectedTarget: SkyProjectionAndEvents.SkyTarget?,
     findTarget: SkyProjectionAndEvents.SkyTarget?,
     pathPoints: List<SkyProjectionAndEvents.SkyPathPoint>,
@@ -210,10 +213,13 @@ internal fun DrawScope.drawSkySolarSystemAndGuidance(
         val targetHor = SkyAstronomyMath.equatorialToHorizontal(
             target.raHoursDate, target.decDegDate, snap.latDeg, snap.lstDeg, true,
         )
-        val sepDeg = SkyAstronomyMath.angularSeparationHorizontalDeg(
-            centerAzDeg, centerAltDeg, targetHor.azimuthDeg, targetHor.altitudeDeg,
-        )
-        val isLocked = mode == SkyViewMode.LOOK_AROUND && sepDeg <= 2.0
+        val targetEnu = EnuVec3.fromAzAlt(targetHor.azimuthDeg, targetHor.altitudeDeg)
+        val sepDeg = if (camera != null) {
+            Math.toDegrees(acos(camera.basisEnu.forward.dot(targetEnu).coerceIn(-1.0, 1.0)))
+        } else {
+            90.0
+        }
+        val isLocked = mode == SkyViewMode.LOOK_AROUND && camera != null && sepDeg <= 2.0
         val ringColor = when {
             isRed -> Color(0xFFFF3B3B)
             isLocked -> Color(0xFF22C55E)
@@ -225,16 +231,16 @@ internal fun DrawScope.drawSkySolarSystemAndGuidance(
             drawCircle(ringColor.copy(alpha = 0.25f), 34f, Offset(res.xy[0], res.xy[1]), style = Stroke(1.8f))
         }
 
-        if (mode == SkyViewMode.LOOK_AROUND) {
+        if (mode == SkyViewMode.LOOK_AROUND && camera != null) {
             val cx = w * 0.5f
             val cy = h * 0.5f
             if (isLocked) {
                 drawCircle(ringColor, 46f, Offset(cx, cy), style = Stroke(5f))
             } else {
                 drawCircle(ringColor.copy(alpha = 0.55f), 28f, Offset(cx, cy), style = Stroke(2.2f))
-                val dAz = SkyAstronomyMath.normalizeDeg180(targetHor.azimuthDeg - centerAzDeg)
-                val dAlt = targetHor.altitudeDeg - centerAltDeg
-                val angle = atan2(-dAlt, dAz)
+                val xCam = targetEnu.dot(camera.basisEnu.right)
+                val yCam = targetEnu.dot(camera.basisEnu.up)
+                val angle = if (hypot(xCam, yCam) > 1e-6) atan2(-yCam, xCam) else -PI * 0.5
                 val arrowDist = min(w, h) * 0.28f
                 val tipX = cx + (cos(angle) * arrowDist).toFloat()
                 val tipY = cy + (sin(angle) * arrowDist).toFloat()
@@ -250,6 +256,76 @@ internal fun DrawScope.drawSkySolarSystemAndGuidance(
                 drawLine(ringColor, Offset(tipX, tipY), Offset(rightWingX, rightWingY), strokeWidth = 5f)
             }
         }
+    }
+
+    // Screen-edge "N" pointer so users can always orient toward True North (especially near zenith)
+    if (mode == SkyViewMode.LOOK_AROUND && camera != null) {
+        drawNorthEdgePointer(
+            camera = camera,
+            isRed = isRed,
+            res = res,
+        )
+    }
+}
+
+private fun DrawScope.drawNorthEdgePointer(
+    camera: SkyProjectionAndEvents.StereographicCamera,
+    isRed: Boolean,
+    res: SkyCanvasResources,
+) {
+    val w = size.width
+    val h = size.height
+    val topInset = (h * 0.14f).coerceIn(110f, 220f)
+    val bottomInset = (h * 0.14f).coerceIn(120f, 230f)
+    val sideInset = 34f
+    val indicator = SkyNorthEdgeMath.computeNorthEdgeIndicator(
+        basis = camera.basisEnu,
+        fovDeg = camera.fovDeg,
+        width = w,
+        height = h,
+        insetLeft = sideInset,
+        insetTop = topInset,
+        insetRight = sideInset,
+        insetBottom = bottomInset,
+    )
+    if (!indicator.visible) return
+
+    val badgeBg = if (isRed) Color(0xCC2A0404) else Color(0xCC0B1730)
+    val accent = if (isRed) Color(0xFFFF3838) else Color(0xFF38BDF8)
+    val radius = 19f
+    val center = Offset(indicator.x, indicator.y)
+
+    // Small outward chevron pointing directly toward True North along the edge
+    val a = indicator.angleRad.toDouble()
+    val tipDist = radius + 9f
+    val baseDist = radius + 1f
+    val tip = Offset(
+        center.x + (cos(a) * tipDist).toFloat(),
+        center.y + (sin(a) * tipDist).toFloat(),
+    )
+    val leftWing = Offset(
+        center.x + (cos(a - 0.36) * baseDist).toFloat(),
+        center.y + (sin(a - 0.36) * baseDist).toFloat(),
+    )
+    val rightWing = Offset(
+        center.x + (cos(a + 0.36) * baseDist).toFloat(),
+        center.y + (sin(a + 0.36) * baseDist).toFloat(),
+    )
+    res.scratchPath.reset()
+    res.scratchPath.moveTo(tip.x, tip.y)
+    res.scratchPath.lineTo(leftWing.x, leftWing.y)
+    res.scratchPath.lineTo(rightWing.x, rightWing.y)
+    res.scratchPath.close()
+    drawPath(res.scratchPath, color = accent)
+
+    drawCircle(color = badgeBg, radius = radius, center = center)
+    drawCircle(color = accent.copy(alpha = 0.85f), radius = radius, center = center, style = Stroke(2.2f))
+
+    // Upright "N" text relative to the screen
+    res.cardinalPaint.color = if (isRed) 0xFFFF4D4D.toInt() else 0xFFE0F2FE.toInt()
+    res.cardinalPaint.textSize = 24f
+    drawIntoCanvas { canvas ->
+        canvas.nativeCanvas.drawText("N", center.x, center.y + 8.5f, res.cardinalPaint)
     }
 }
 
@@ -305,21 +381,20 @@ internal fun hitTestSkyObject(
     snapshot: SkyRenderSnapshot,
     settings: AppSettings,
     viewMode: SkyViewMode,
-    centerAzDeg: Double,
-    centerAltDeg: Double,
-    rollDeg: Double,
+    cameraBasis: SkyCameraBasisEnu,
+    domeNorthAzDeg: Double,
     fovDeg: Double,
 ): SkyProjectionAndEvents.SkyTarget? {
     val xy = FloatArray(2)
     val azAlt = DoubleArray(2)
     val camera = if (viewMode == SkyViewMode.LOOK_AROUND) {
-        SkyProjectionAndEvents.StereographicCamera(centerAzDeg, centerAltDeg, fovDeg, rollDeg, width, height)
+        SkyProjectionAndEvents.StereographicCamera.fromBasisEnu(cameraBasis, fovDeg, width, height)
     } else null
 
     fun project(az: Double, alt: Double): Boolean = if (camera != null) {
         camera.projectAzAlt(az, alt, xy, 40f)
     } else {
-        SkyProjectionAndEvents.projectDome(az, alt, width, height, centerAzDeg, xy)
+        SkyProjectionAndEvents.projectDome(az, alt, width, height, domeNorthAzDeg, xy)
     }
 
     val maxDistPx = 56f

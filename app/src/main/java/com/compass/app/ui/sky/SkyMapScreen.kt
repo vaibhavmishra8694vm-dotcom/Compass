@@ -66,13 +66,17 @@ import com.compass.app.ui.birthday.ShareBirthdaySkyDialog
 import com.compass.app.ui.birthday.formatTimeAtOffset
 import com.compass.app.utils.BirthdaySkyEngine
 import com.compass.app.utils.DirectionUtils
+import com.compass.app.utils.EnuVec3
+import com.compass.app.utils.ManualSkyCameraState
 import com.compass.app.utils.PermissionManager
 import com.compass.app.utils.SkyAstronomyMath
 import com.compass.app.utils.SkyProjectionAndEvents
+import com.compass.app.utils.SkyQuaternion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.acos
 
 private const val SKY_FALLBACK_LAT_DEG = 28.6139
 private const val SKY_FALLBACK_LON_DEG = 77.2090
@@ -179,8 +183,8 @@ fun SkyMapScreen(
     var showCameraRationaleDialog by remember { mutableStateOf(false) }
     var arUnavailableMessage by remember { mutableStateOf<String?>(null) }
 
-    var manualAzDeg by remember { mutableDoubleStateOf(180.0) }
-    var manualAltDeg by remember { mutableDoubleStateOf(35.0) }
+    var manualCamera by remember { mutableStateOf(ManualSkyCameraState.fromAzAlt(180.0, 35.0)) }
+    var domeNorthAzDeg by remember { mutableDoubleStateOf(180.0) }
     var fovDeg by remember { mutableDoubleStateOf(settings.skyDefaultFovDeg.toDouble()) }
     var skyAlignOffsetDeg by remember { mutableDoubleStateOf(0.0) }
 
@@ -251,21 +255,25 @@ fun SkyMapScreen(
         smoothing = settings.skySensorSmoothing,
     )
 
-    val activeAzDeg = if (sensorsNeeded && skyOrientation.isActive) {
-        SkyAstronomyMath.normalizeDeg360(skyOrientation.azimuthDeg + skyAlignOffsetDeg)
-    } else {
-        manualAzDeg
+    // Apply Sky Align offset purely as a World-Up quaternion rotation on top of the sensor quaternion
+    val alignedSensorBasis = remember(
+        skyOrientation.worldQuaternion,
+        skyOrientation.displayRotation,
+        skyAlignOffsetDeg,
+    ) {
+        val alignedQuat = SkyQuaternion.fromYawClockwiseDeg(skyAlignOffsetDeg) * skyOrientation.worldQuaternion
+        alignedQuat.toCameraBasisEnu(skyOrientation.displayRotation)
     }
-    val activeAltDeg = if (sensorsNeeded && skyOrientation.isActive) {
-        skyOrientation.altitudeDeg
-    } else {
-        manualAltDeg
+    val activeBasis = remember(sensorsNeeded, skyOrientation.isActive, alignedSensorBasis, manualCamera) {
+        if (sensorsNeeded && skyOrientation.isActive) {
+            alignedSensorBasis
+        } else {
+            manualCamera.toBasisEnu()
+        }
     }
-    val activeRollDeg = if (sensorsNeeded && skyOrientation.isActive) {
-        skyOrientation.rollDeg
-    } else {
-        0.0
-    }
+    // Display-only HUD coordinates derived from forward vector (never fed back into projection)
+    val activeAzDeg = activeBasis.forward.displayAzimuthDeg()
+    val activeAltDeg = activeBasis.forward.elevationDeg()
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -348,10 +356,11 @@ fun SkyMapScreen(
     }
 
     var wasAlignedToFindTarget by remember { mutableStateOf(false) }
-    val findTargetInfo = remember(findTarget, snapshot, activeAzDeg, activeAltDeg) {
+    val findTargetInfo = remember(findTarget, snapshot, activeBasis) {
         val t = findTarget ?: return@remember null
         val hor = SkyAstronomyMath.equatorialToHorizontal(t.raHoursDate, t.decDegDate, snapshot.latDeg, snapshot.lstDeg, true)
-        val sep = SkyAstronomyMath.angularSeparationHorizontalDeg(activeAzDeg, activeAltDeg, hor.azimuthDeg, hor.altitudeDeg)
+        val targetEnu = EnuVec3.fromAzAlt(hor.azimuthDeg, hor.altitudeDeg)
+        val sep = Math.toDegrees(acos(activeBasis.forward.dot(targetEnu).coerceIn(-1.0, 1.0)))
         val dAz = SkyAstronomyMath.normalizeDeg180(hor.azimuthDeg - activeAzDeg)
         val dAlt = hor.altitudeDeg - activeAltDeg
         Triple(hor, sep, dAz to dAlt)
@@ -437,9 +446,8 @@ fun SkyMapScreen(
                 snapshot = snapshot,
                 settings = settings,
                 viewMode = effectiveViewMode,
-                centerAzDeg = activeAzDeg,
-                centerAltDeg = activeAltDeg,
-                rollDeg = activeRollDeg,
+                cameraBasis = activeBasis,
+                domeNorthAzDeg = domeNorthAzDeg,
                 fovDeg = fovDeg,
                 isArOverlay = isArEnabled && effectiveViewMode == SkyViewMode.LOOK_AROUND,
                 selectedTarget = selectedTarget,
@@ -447,13 +455,17 @@ fun SkyMapScreen(
                 pathPoints = pathPoints,
                 poleFinderMode = poleFinderMode,
                 onManualPanZoom = { dAz, dAlt, newFov ->
-                    if (sensorMode && effectiveViewMode == SkyViewMode.LOOK_AROUND && (abs(dAz) > 0.3 || abs(dAlt) > 0.3)) {
-                        manualAzDeg = activeAzDeg
-                        manualAltDeg = activeAltDeg
-                        sensorMode = false
+                    if (effectiveViewMode == SkyViewMode.DOME) {
+                        domeNorthAzDeg = SkyAstronomyMath.normalizeDeg360(domeNorthAzDeg + dAz)
+                    } else {
+                        val baseCam = if (sensorMode && (abs(dAz) > 0.3 || abs(dAlt) > 0.3)) {
+                            sensorMode = false
+                            ManualSkyCameraState.fromBasis(activeBasis)
+                        } else {
+                            manualCamera
+                        }
+                        manualCamera = baseCam.pan(deltaAzDeg = dAz, deltaAltDeg = dAlt)
                     }
-                    manualAzDeg = SkyAstronomyMath.normalizeDeg360(manualAzDeg + dAz)
-                    manualAltDeg = (manualAltDeg + dAlt).coerceIn(-85.0, 89.0)
                     fovDeg = newFov
                 },
                 onObjectTapped = { tapped -> selectedTarget = tapped },
@@ -519,8 +531,7 @@ fun SkyMapScreen(
             },
             onToggleSensorMode = {
                 if (sensorMode) {
-                    manualAzDeg = activeAzDeg
-                    manualAltDeg = activeAltDeg
+                    manualCamera = ManualSkyCameraState.fromBasis(activeBasis)
                     sensorMode = false
                 } else {
                     viewMode = SkyViewMode.LOOK_AROUND
@@ -582,8 +593,7 @@ fun SkyMapScreen(
             viewMode = SkyViewMode.LOOK_AROUND
             if (!sensorMode) {
                 val hor = SkyAstronomyMath.equatorialToHorizontal(target.raHoursDate, target.decDegDate, snapshot.latDeg, snapshot.lstDeg, true)
-                manualAzDeg = hor.azimuthDeg
-                manualAltDeg = hor.altitudeDeg.coerceIn(-80.0, 85.0)
+                manualCamera = ManualSkyCameraState.fromAzAlt(hor.azimuthDeg, hor.altitudeDeg.coerceIn(-90.0, 90.0))
             }
         },
         onTogglePath = { target ->
@@ -592,7 +602,11 @@ fun SkyMapScreen(
         },
         onAlignToTarget = { target ->
             val hor = SkyAstronomyMath.equatorialToHorizontal(target.raHoursDate, target.decDegDate, snapshot.latDeg, snapshot.lstDeg, true)
-            val baseAz = if (sensorsNeeded && skyOrientation.isActive) skyOrientation.azimuthDeg else manualAzDeg
+            val baseAz = if (sensorsNeeded && skyOrientation.isActive) {
+                skyOrientation.azimuthDeg
+            } else {
+                manualCamera.displayAzimuthDeg
+            }
             skyAlignOffsetDeg = SkyAstronomyMath.normalizeDeg180(hor.azimuthDeg - baseAz)
             selectedTarget = null
         },
@@ -604,8 +618,7 @@ fun SkyMapScreen(
                 viewMode = SkyViewMode.LOOK_AROUND
                 if (!sensorMode) {
                     val hor = SkyAstronomyMath.equatorialToHorizontal(target.raHoursDate, target.decDegDate, snapshot.latDeg, snapshot.lstDeg, true)
-                    manualAzDeg = hor.azimuthDeg
-                    manualAltDeg = hor.altitudeDeg.coerceIn(-80.0, 85.0)
+                    manualCamera = ManualSkyCameraState.fromAzAlt(hor.azimuthDeg, hor.altitudeDeg.coerceIn(-90.0, 90.0))
                 }
             } else {
                 selectedTarget = target
@@ -631,8 +644,7 @@ fun SkyMapScreen(
                     val snapEv = buildSkyRenderSnapshot(eventMs, baseEffectiveLat, baseEffectiveLon)
                     val hor = SkyAstronomyMath.equatorialToHorizontal(t.raHoursDate, t.decDegDate, snapEv.latDeg, snapEv.lstDeg, true)
                     sensorMode = false
-                    manualAzDeg = hor.azimuthDeg
-                    manualAltDeg = hor.altitudeDeg.coerceIn(-80.0, 85.0)
+                    manualCamera = ManualSkyCameraState.fromAzAlt(hor.azimuthDeg, hor.altitudeDeg.coerceIn(-90.0, 90.0))
                 }
             }
         },

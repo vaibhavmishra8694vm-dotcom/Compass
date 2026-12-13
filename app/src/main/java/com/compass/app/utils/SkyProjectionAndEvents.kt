@@ -97,14 +97,12 @@ object SkyProjectionAndEvents {
     // -------------------------------------------------------------------------
 
     /**
-     * Precomputed orthonormal camera basis on the horizontal unit sphere (N, E, U)
-     * for 60 fps allocation-free stereographic projection.
+     * Precomputed orthonormal camera basis in World ENU (East, North, Up) for 60 fps
+     * allocation-free stereographic projection with zero singularity at zenith or nadir.
      */
-    class StereographicCamera(
-        val centerAzDeg: Double,
-        val centerAltDeg: Double,
+    class StereographicCamera private constructor(
+        val basisEnu: SkyCameraBasisEnu,
         val fovDeg: Double,
-        val rollDeg: Double,
         val width: Float,
         val height: Float,
     ) {
@@ -112,9 +110,36 @@ object SkyProjectionAndEvents {
         val cy: Float = height * 0.5f
         val scale: Double
 
-        val fx: Double; val fy: Double; val fz: Double
-        val rx: Double; val ry: Double; val rz: Double
-        val ux: Double; val uy: Double; val uz: Double
+        // ENU basis components cached as primitives for zero-allocation hot-loop projection
+        private val fe: Double = basisEnu.forward.e
+        private val fn: Double = basisEnu.forward.n
+        private val fu: Double = basisEnu.forward.u
+
+        private val re: Double = basisEnu.right.e
+        private val rn: Double = basisEnu.right.n
+        private val ru: Double = basisEnu.right.u
+
+        private val ue: Double = basisEnu.up.e
+        private val un: Double = basisEnu.up.n
+        private val uu: Double = basisEnu.up.u
+
+        /**
+         * Legacy Euler-angle constructor retained for existing callers/tests.
+         * Live Sky Map & AR Sky mode use [fromQuaternionEnu], [fromRotationMatrixEnu], or [fromBasisEnu].
+         */
+        constructor(
+            centerAzDeg: Double,
+            centerAltDeg: Double,
+            fovDeg: Double,
+            rollDeg: Double,
+            width: Float,
+            height: Float,
+        ) : this(
+            basisEnu = buildEulerBasisEnu(centerAzDeg, centerAltDeg, rollDeg),
+            fovDeg = fovDeg,
+            width = width,
+            height = height,
+        )
 
         init {
             val clampedFov = fovDeg.coerceIn(10.0, 120.0)
@@ -122,47 +147,32 @@ object SkyProjectionAndEvents {
             val denom = 2.0 * tan(halfFovRad * 0.5)
             val halfSpan = min(width, height) * 0.5
             scale = if (denom > 1e-6) halfSpan / denom else halfSpan
+        }
 
-            val azRad = centerAzDeg * DEG_TO_RAD
-            val altRad = centerAltDeg.coerceIn(-89.9, 89.9) * DEG_TO_RAD
-            val cAlt = cos(altRad); val sAlt = sin(altRad)
-            val cAz = cos(azRad); val sAz = sin(azRad)
-
-            fx = cAlt * cAz
-            fy = cAlt * sAz
-            fz = sAlt
-
-            val r0x = -sAz
-            val r0y = cAz
-            val r0z = 0.0
-
-            val u0x = -sAlt * cAz
-            val u0y = -sAlt * sAz
-            val u0z = cAlt
-
-            val rollRad = rollDeg * DEG_TO_RAD
-            val cR = cos(rollRad); val sR = sin(rollRad)
-            rx = r0x * cR - u0x * sR
-            ry = r0y * cR - u0y * sR
-            rz = r0z * cR - u0z * sR
-
-            ux = r0x * sR + u0x * cR
-            uy = r0y * sR + u0y * cR
-            uz = r0z * sR + u0z * cR
+        /**
+         * Transforms a world ENU vector into camera space `(xCam = right, yCam = up, zCam = forward)`.
+         */
+        fun worldEnuToCamera(e: Double, n: Double, u: Double, outCam: DoubleArray) {
+            outCam[0] = e * re + n * rn + u * ru
+            outCam[1] = e * ue + n * un + u * uu
+            outCam[2] = e * fe + n * fn + u * fu
         }
 
         fun projectAzAlt(azDeg: Double, altDeg: Double, outXY: FloatArray, marginPx: Float = 80f): Boolean {
             val azRad = azDeg * DEG_TO_RAD
             val altRad = altDeg * DEG_TO_RAD
             val cAlt = cos(altRad)
-            return projectNeuVector(cAlt * cos(azRad), cAlt * sin(azRad), sin(altRad), outXY, marginPx)
+            val e = cAlt * sin(azRad)
+            val n = cAlt * cos(azRad)
+            val u = sin(altRad)
+            return projectEnuVector(e, n, u, outXY, marginPx)
         }
 
-        fun projectNeuVector(vx: Double, vy: Double, vz: Double, outXY: FloatArray, marginPx: Float = 80f): Boolean {
-            val zCam = vx * fx + vy * fy + vz * fz
+        fun projectEnuVector(e: Double, n: Double, u: Double, outXY: FloatArray, marginPx: Float = 80f): Boolean {
+            val zCam = e * fe + n * fn + u * fu
             if (zCam <= -0.85) return false
-            val xCam = vx * rx + vy * ry + vz * rz
-            val yCam = vx * ux + vy * uy + vz * uz
+            val xCam = e * re + n * rn + u * ru
+            val yCam = e * ue + n * un + u * uu
             val k = 2.0 / (1.0 + zCam)
             val sx = (cx + xCam * k * scale).toFloat()
             val sy = (cy - yCam * k * scale).toFloat()
@@ -170,6 +180,10 @@ object SkyProjectionAndEvents {
             outXY[1] = sy
             return sx >= -marginPx && sx <= width + marginPx && sy >= -marginPx && sy <= height + marginPx
         }
+
+        /** Legacy NEU vector helper delegating to [projectEnuVector]. */
+        fun projectNeuVector(vx: Double, vy: Double, vz: Double, outXY: FloatArray, marginPx: Float = 80f): Boolean =
+            projectEnuVector(e = vy, n = vx, u = vz, outXY = outXY, marginPx = marginPx)
 
         fun screenToSky(x: Float, y: Float): SkyAstronomyMath.HorizontalCoords {
             val px = (x - cx) / scale
@@ -180,13 +194,98 @@ object SkyProjectionAndEvents {
             val yCam = 4.0 * py / denom
             val zCam = (4.0 - rho2) / denom
 
-            val vx = xCam * rx + yCam * ux + zCam * fx
-            val vy = xCam * ry + yCam * uy + zCam * fy
-            val vz = (xCam * rz + yCam * uz + zCam * fz).coerceIn(-1.0, 1.0)
+            val ve = xCam * re + yCam * ue + zCam * fe
+            val vn = xCam * rn + yCam * un + zCam * fn
+            val vu = (xCam * ru + yCam * uu + zCam * fu).coerceIn(-1.0, 1.0)
 
-            val azDeg = SkyAstronomyMath.normalizeDeg360(atan2(vy, vx) * RAD_TO_DEG)
-            val altDeg = asin(vz) * RAD_TO_DEG
+            val azDeg = SkyAstronomyMath.normalizeDeg360(atan2(ve, vn) * RAD_TO_DEG)
+            val altDeg = asin(vu) * RAD_TO_DEG
             return SkyAstronomyMath.HorizontalCoords(azDeg, altDeg)
+        }
+
+        companion object {
+            /**
+             * Builds a singularity-free camera directly from a 3x3 row-major device-to-world ENU
+             * rotation matrix [rotationMatrixEnu] and [displayRotation] (swapping/negating device
+             * X and Y axes without Euler angles). Back camera looks along device -Z.
+             */
+            fun fromRotationMatrixEnu(
+                rotationMatrixEnu: DoubleArray,
+                displayRotation: Int = SkyDisplayRotation.ROTATION_0,
+                fovDeg: Double,
+                width: Float,
+                height: Float,
+            ): StereographicCamera = StereographicCamera(
+                basisEnu = SkyQuaternion.basisFromRotationMatrixEnu(rotationMatrixEnu, displayRotation),
+                fovDeg = fovDeg,
+                width = width,
+                height = height,
+            )
+
+            /**
+             * Builds a singularity-free camera directly from a world-ENU [SkyQuaternion] and
+             * [displayRotation].
+             */
+            fun fromQuaternionEnu(
+                worldQuaternion: SkyQuaternion,
+                displayRotation: Int = SkyDisplayRotation.ROTATION_0,
+                fovDeg: Double,
+                width: Float,
+                height: Float,
+            ): StereographicCamera = StereographicCamera(
+                basisEnu = worldQuaternion.toCameraBasisEnu(displayRotation),
+                fovDeg = fovDeg,
+                width = width,
+                height = height,
+            )
+
+            /**
+             * Builds a singularity-free camera directly from an orthonormal [SkyCameraBasisEnu]
+             * (used for both Sensor and Manual vector camera modes).
+             */
+            fun fromBasisEnu(
+                basisEnu: SkyCameraBasisEnu,
+                fovDeg: Double,
+                width: Float,
+                height: Float,
+            ): StereographicCamera = StereographicCamera(
+                basisEnu = basisEnu,
+                fovDeg = fovDeg,
+                width = width,
+                height = height,
+            )
+
+            private fun buildEulerBasisEnu(
+                centerAzDeg: Double,
+                centerAltDeg: Double,
+                rollDeg: Double,
+            ): SkyCameraBasisEnu {
+                val azRad = centerAzDeg * DEG_TO_RAD
+                val altRad = centerAltDeg.coerceIn(-89.9, 89.9) * DEG_TO_RAD
+                val cAlt = cos(altRad)
+                val sAlt = sin(altRad)
+                val cAz = cos(azRad)
+                val sAz = sin(azRad)
+
+                val forward = EnuVec3(cAlt * sAz, cAlt * cAz, sAlt)
+                val r0 = EnuVec3(cAz, -sAz, 0.0)
+                val u0 = EnuVec3(-sAlt * sAz, -sAlt * cAz, cAlt)
+
+                val rollRad = rollDeg * DEG_TO_RAD
+                val cR = cos(rollRad)
+                val sR = sin(rollRad)
+                val right = EnuVec3(
+                    e = r0.e * cR - u0.e * sR,
+                    n = r0.n * cR - u0.n * sR,
+                    u = r0.u * cR - u0.u * sR,
+                )
+                val up = EnuVec3(
+                    e = r0.e * sR + u0.e * cR,
+                    n = r0.n * sR + u0.n * cR,
+                    u = r0.u * sR + u0.u * cR,
+                )
+                return SkyCameraBasisEnu(right = right, up = up, forward = forward)
+            }
         }
     }
 

@@ -21,6 +21,7 @@ import com.compass.app.data.SkyCatalog
 import com.compass.app.utils.PlannerAstronomy
 import com.compass.app.utils.PlannerBody
 import com.compass.app.utils.SkyAstronomyMath
+import com.compass.app.utils.SkyCameraBasisEnu
 import com.compass.app.utils.SkyPlanetEngine
 import com.compass.app.utils.SkyProjectionAndEvents
 import java.util.Calendar
@@ -151,9 +152,8 @@ fun SkyCanvasView(
     snapshot: SkyRenderSnapshot,
     settings: AppSettings,
     viewMode: SkyViewMode,
-    centerAzDeg: Double,
-    centerAltDeg: Double,
-    rollDeg: Double,
+    cameraBasis: SkyCameraBasisEnu,
+    domeNorthAzDeg: Double,
     fovDeg: Double,
     isArOverlay: Boolean,
     selectedTarget: SkyProjectionAndEvents.SkyTarget?,
@@ -168,9 +168,8 @@ fun SkyCanvasView(
     val latestSnapshot by rememberUpdatedState(snapshot)
     val latestSettings by rememberUpdatedState(settings)
     val latestViewMode by rememberUpdatedState(viewMode)
-    val latestCenterAz by rememberUpdatedState(centerAzDeg)
-    val latestCenterAlt by rememberUpdatedState(centerAltDeg)
-    val latestRoll by rememberUpdatedState(rollDeg)
+    val latestCameraBasis by rememberUpdatedState(cameraBasis)
+    val latestDomeNorthAz by rememberUpdatedState(domeNorthAzDeg)
     val latestFov by rememberUpdatedState(fovDeg)
     val latestFindTarget by rememberUpdatedState(findTarget)
     val latestSelected by rememberUpdatedState(selectedTarget)
@@ -221,9 +220,8 @@ fun SkyCanvasView(
                         snapshot = latestSnapshot,
                         settings = latestSettings,
                         viewMode = latestViewMode,
-                        centerAzDeg = latestCenterAz,
-                        centerAltDeg = latestCenterAlt,
-                        rollDeg = latestRoll,
+                        cameraBasis = latestCameraBasis,
+                        domeNorthAzDeg = latestDomeNorthAz,
                         fovDeg = latestFov,
                     )
                     if (hit != null) {
@@ -240,14 +238,13 @@ fun SkyCanvasView(
         val cat = latestCatalog
         val cfg = latestSettings
         val mode = latestViewMode
+        val basis = latestCameraBasis
         val isRed = cfg.skyNightVisionRed
 
         val camera = if (mode == SkyViewMode.LOOK_AROUND) {
-            SkyProjectionAndEvents.StereographicCamera(
-                centerAzDeg = latestCenterAz,
-                centerAltDeg = latestCenterAlt,
+            SkyProjectionAndEvents.StereographicCamera.fromBasisEnu(
+                basisEnu = basis,
                 fovDeg = latestFov,
-                rollDeg = latestRoll,
                 width = w,
                 height = h,
             )
@@ -257,7 +254,7 @@ fun SkyCanvasView(
             return if (camera != null) {
                 camera.projectAzAlt(az, alt, out, margin)
             } else {
-                SkyProjectionAndEvents.projectDome(az, alt, w, h, latestCenterAz, out)
+                SkyProjectionAndEvents.projectDome(az, alt, w, h, latestDomeNorthAz, out)
             }
         }
 
@@ -293,7 +290,7 @@ fun SkyCanvasView(
             snap = snap,
             cfg = cfg,
             mode = mode,
-            centerAltDeg = latestCenterAlt,
+            centerAltDeg = basis.forward.elevationDeg(),
             fovDeg = latestFov,
             isArOverlay = isArOverlay,
             res = resources,
@@ -304,8 +301,7 @@ fun SkyCanvasView(
             snap = snap,
             cfg = cfg,
             mode = mode,
-            centerAzDeg = latestCenterAz,
-            centerAltDeg = latestCenterAlt,
+            camera = camera,
             selectedTarget = latestSelected,
             findTarget = latestFindTarget,
             pathPoints = latestPath,
