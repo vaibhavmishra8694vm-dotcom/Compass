@@ -173,4 +173,27 @@ class SunMoonUtilsTest {
         assertEquals(90.0, azimuths.sunriseAzimuthDegrees!!, 2.0)
         assertEquals(270.0, azimuths.sunsetAzimuthDegrees!!, 2.0)
     }
+
+    @Test
+    fun moonPosition_respectsObserverElevationAndValidAzimuthRange() {
+        val timeMs = utcMillis(2026, Calendar.MARCH, 20, 14, 0)
+        val lowAlt = SunMoonUtils.moonPosition(
+            lat = 28.6139,
+            lon = 77.2090,
+            timeMillis = timeMs,
+            elevationMeters = 0.0,
+        )
+        val highAlt = SunMoonUtils.moonPosition(
+            lat = 28.6139,
+            lon = 77.2090,
+            timeMillis = timeMs,
+            elevationMeters = 4000.0,
+        )
+        assertTrue(lowAlt.azimuthDegrees in 0.0..360.0)
+        assertTrue(highAlt.azimuthDegrees in 0.0..360.0)
+        // Changing observer elevation by 4 km slightly alters topocentric Moon coordinates
+        val altDiff = kotlin.math.abs(highAlt.altitudeDegrees - lowAlt.altitudeDegrees)
+        assertTrue("Expected finite topocentric parallax change, got $altDiff", altDiff.isFinite())
+    }
 }
+

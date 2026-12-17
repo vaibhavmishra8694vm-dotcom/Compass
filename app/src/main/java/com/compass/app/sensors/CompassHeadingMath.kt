@@ -6,6 +6,8 @@ import androidx.compose.runtime.Immutable
 import com.compass.app.data.InterferenceSensitivity
 import com.compass.app.data.VerticalMode
 import com.compass.app.utils.DirectionUtils
+import com.compass.app.utils.SkyDisplayRotation
+import com.compass.app.utils.SkyQuaternion
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -63,6 +65,12 @@ sealed interface CompassSensorStatus {
         val isMagneticInterference: Boolean = false,
         val cameraPitchDegrees: Float = 0f,
         val estimatedUncertaintyDeg: Int = 5,
+        val uprightHeadingDegrees: Float = headingDegrees,
+        val uprightPitchDegrees: Float = cameraPitchDegrees,
+        val flatHeadingDegrees: Float = headingDegrees,
+        val cameraRollDegrees: Float = 0f,
+        val uprightWorldQuaternion: SkyQuaternion? = null,
+        val displayRotation: Int = SkyDisplayRotation.ROTATION_0,
     ) : CompassSensorStatus
 
     data object NoSensor : CompassSensorStatus
@@ -377,6 +385,16 @@ internal fun remapCoordinateSystemPure(
         }
     }
     return true
+}
+
+/**
+ * Maps `android.view.Surface.ROTATION_*` constants to pure-Kotlin [SkyDisplayRotation].
+ */
+fun androidDisplayRotationToSky(displayRotation: Int): Int = when (displayRotation) {
+    Surface.ROTATION_90 -> SkyDisplayRotation.ROTATION_90
+    Surface.ROTATION_180 -> SkyDisplayRotation.ROTATION_180
+    Surface.ROTATION_270 -> SkyDisplayRotation.ROTATION_270
+    else -> SkyDisplayRotation.ROTATION_0
 }
 
 /**

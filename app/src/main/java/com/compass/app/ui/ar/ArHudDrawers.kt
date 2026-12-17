@@ -49,6 +49,7 @@ import com.compass.app.ui.theme.InterFontFamily
 import com.compass.app.utils.ArProjectionUtils
 import com.compass.app.utils.DirectionUtils
 import com.compass.app.utils.OffscreenDirection
+import com.compass.app.utils.SkyCameraBasisEnu
 import kotlin.math.abs
 
 /**
@@ -76,13 +77,28 @@ data class ArMarkerItem(
     val isAligned: Boolean = false,
 )
 
+/**
+ * Exact viewport pin coordinates for an in-view celestial body so the marker ring frames the
+ * actual Sun/Moon center without obscuring it behind a text pill.
+ */
+@Immutable
+internal data class ArProjectedPin(
+    val xPx: Float,
+    val yPx: Float,
+    val color: Color,
+    val isAligned: Boolean,
+)
+
 @Composable
 internal fun ArHudCanvasLayer(
     headingDegrees: Float?,
     cameraPitchDegrees: Float,
+    cameraRollDegrees: Float = 0f,
+    activeBasisEnu: SkyCameraBasisEnu? = null,
     horizontalFovDegrees: Float,
     verticalFovDegrees: Float,
     sunArcSamples: List<ArSunArcSample>,
+    targetPins: List<ArProjectedPin> = emptyList(),
     topSafePx: Float,
     bottomSafePx: Float,
     reticleColor: Color,
@@ -123,18 +139,32 @@ internal fun ArHudCanvasLayer(
             var previousX = 0f
 
             for (sample in sunArcSamples) {
-                val proj = ArProjectionUtils.projectSphericalPoint(
-                    targetBearingDegrees = sample.azimuthOnDialDegrees,
-                    targetAltitudeDegrees = sample.altitudeDegrees,
-                    headingDegrees = headingDegrees,
-                    cameraPitchDegrees = cameraPitchDegrees,
-                    horizontalFovDegrees = horizontalFovDegrees,
-                    verticalFovDegrees = verticalFovDegrees,
-                    viewportWidthPx = size.width,
-                    viewportHeightPx = size.height,
-                )
+                val proj = if (activeBasisEnu != null) {
+                    ArProjectionUtils.projectEnuRectilinear(
+                        targetBearingDegrees = sample.azimuthOnDialDegrees,
+                        targetAltitudeDegrees = sample.altitudeDegrees,
+                        basis = activeBasisEnu,
+                        horizontalFovDegrees = horizontalFovDegrees,
+                        verticalFovDegrees = verticalFovDegrees,
+                        viewportWidthPx = size.width,
+                        viewportHeightPx = size.height,
+                    )
+                } else {
+                    ArProjectionUtils.projectRectilinearSpherical(
+                        targetBearingDegrees = sample.azimuthOnDialDegrees,
+                        targetAltitudeDegrees = sample.altitudeDegrees,
+                        headingDegrees = headingDegrees,
+                        cameraPitchDegrees = cameraPitchDegrees,
+                        cameraRollDegrees = cameraRollDegrees,
+                        horizontalFovDegrees = horizontalFovDegrees,
+                        verticalFovDegrees = verticalFovDegrees,
+                        viewportWidthPx = size.width,
+                        viewportHeightPx = size.height,
+                    )
+                }
                 val jumpTooWide = hasOpenSegment && abs(proj.horizontal.xPx - previousX) > size.width * 0.7f
                 val inExtendedBounds = abs(proj.horizontal.signedDeltaDegrees) <= 85f &&
+                    proj.normalizedY in -0.5f..1.5f &&
                     sample.altitudeDegrees > -5f
 
                 if (inExtendedBounds) {
@@ -178,6 +208,33 @@ internal fun ArHudCanvasLayer(
                     cap = StrokeCap.Round,
                     pathEffect = reusableDashEffect,
                 ),
+            )
+        }
+
+        for (pin in targetPins) {
+            val center = Offset(pin.xPx, pin.yPx)
+            val pinRadius = if (pin.isAligned) 17.dp.toPx() else 14.dp.toPx()
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.55f),
+                radius = pinRadius,
+                center = center,
+                style = Stroke(width = 3.8.dp.toPx()),
+            )
+            drawCircle(
+                color = pin.color.copy(alpha = 0.95f),
+                radius = pinRadius,
+                center = center,
+                style = Stroke(width = if (pin.isAligned) 2.2.dp.toPx() else 1.8.dp.toPx()),
+            )
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.55f),
+                radius = 4.dp.toPx(),
+                center = center,
+            )
+            drawCircle(
+                color = pin.color,
+                radius = 2.4.dp.toPx(),
+                center = center,
             )
         }
 

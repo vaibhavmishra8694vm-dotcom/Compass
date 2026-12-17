@@ -15,6 +15,7 @@ import com.compass.app.utils.CelestialPosition
 import com.compass.app.utils.Formatters
 import com.compass.app.utils.SunMoonUtils
 import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 @Immutable
@@ -28,8 +29,10 @@ internal fun computeDailyHourlySunArc(
     latitude: Double,
     longitude: Double,
     nowMillis: Long,
+    elevationMeters: Double = 0.0,
+    timeZone: TimeZone = TimeZone.getDefault(),
 ): List<Pair<CelestialPosition, String>> {
-    val cal = Calendar.getInstance().apply {
+    val cal = Calendar.getInstance(timeZone).apply {
         timeInMillis = nowMillis
         set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0)
@@ -37,7 +40,12 @@ internal fun computeDailyHourlySunArc(
     }
     return (0..23).map { hour ->
         cal.set(Calendar.HOUR_OF_DAY, hour)
-        val pos = SunMoonUtils.sunPosition(latitude, longitude, cal.timeInMillis)
+        val pos = SunMoonUtils.sunPosition(
+            lat = latitude,
+            lon = longitude,
+            timeMillis = cal.timeInMillis,
+            elevationMeters = elevationMeters,
+        )
         val label = when {
             hour == 0 -> "12a"
             hour < 12 -> "${hour}a"

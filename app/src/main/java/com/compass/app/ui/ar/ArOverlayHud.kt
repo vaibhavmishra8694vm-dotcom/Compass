@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -41,13 +42,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.compass.app.R
+import com.compass.app.sensors.SensorAccuracy
 import com.compass.app.sensors.roundedDegrees
 import com.compass.app.ui.compass.CompassTape
 import com.compass.app.ui.theme.AccuracyGoodDark
 import com.compass.app.ui.theme.DarkPrimary
+import com.compass.app.utils.ArPointProjection
 import com.compass.app.utils.ArProjectionUtils
 import com.compass.app.utils.DirectionUtils
 import com.compass.app.utils.OffscreenDirection
+import com.compass.app.utils.SkyCameraBasisEnu
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -56,7 +60,7 @@ import kotlin.math.roundToInt
  * - Top horizontal compass tape + large degree/cardinal readout
  * - Center crosshair reticle (accented green when aligned with Target/Qibla)
  * - Optional hourly Sun path arc when Sun/Moon & location are active
- * - Horizontally positioned markers for Qibla, Sun, Moon, and Selected Waypoint
+ * - Rectilinearly projected markers and pinpoint target rings for Qibla, Sun, Moon, and Target
  * - Left/Right off-screen directional edge arrows when markers sit outside the camera FOV
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -64,6 +68,8 @@ import kotlin.math.roundToInt
 fun ArOverlayHud(
     headingDegrees: Float?,
     cameraPitchDegrees: Float,
+    cameraRollDegrees: Float = 0f,
+    activeBasisEnu: SkyCameraBasisEnu? = null,
     horizontalFovDegrees: Float,
     verticalFovDegrees: Float,
     isTrueNorthActive: Boolean,
@@ -86,9 +92,12 @@ fun ArOverlayHud(
     markers: List<ArMarkerItem>,
     sunArcSamples: List<ArSunArcSample>,
     needsLocationForOverlays: Boolean,
+    sensorAccuracy: SensorAccuracy? = null,
+    isMagneticInterference: Boolean = false,
     onToggleQibla: () -> Unit,
     onToggleSunMoon: () -> Unit,
     onRequestLocation: () -> Unit,
+    onOpenCalibration: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -101,16 +110,99 @@ fun ArOverlayHud(
         val topSafePx = with(density) { 210.dp.toPx() }
         val bottomSafePx = (heightPx - with(density) { 125.dp.toPx() }).coerceAtLeast(topSafePx + 40f)
         val centerBandY = ((topSafePx + bottomSafePx) * 0.5f).coerceIn(topSafePx, bottomSafePx)
+        val pinOffsetPx = with(density) { 20.dp.toPx() }
 
         val anyAligned = isFacingQibla || isFacingTarget || isFacingBacktrack
         val reticleColor = if (anyAligned) AccuracyGoodDark else Color.White
 
+        val projected: List<Pair<ArMarkerItem, ArPointProjection>> = remember(
+            headingDegrees,
+            markers,
+            activeBasisEnu,
+            cameraPitchDegrees,
+            cameraRollDegrees,
+            horizontalFovDegrees,
+            verticalFovDegrees,
+            widthPx,
+            heightPx,
+        ) {
+            if (headingDegrees == null || markers.isEmpty() || widthPx <= 0f || heightPx <= 0f) {
+                emptyList()
+            } else {
+                markers.map { item ->
+                    val proj = if (item.altitudeDegrees != null) {
+                        if (activeBasisEnu != null) {
+                            ArProjectionUtils.projectEnuRectilinear(
+                                targetBearingDegrees = item.bearingOnDialDegrees,
+                                targetAltitudeDegrees = item.altitudeDegrees,
+                                basis = activeBasisEnu,
+                                horizontalFovDegrees = horizontalFovDegrees,
+                                verticalFovDegrees = verticalFovDegrees,
+                                viewportWidthPx = widthPx,
+                                viewportHeightPx = heightPx,
+                            )
+                        } else {
+                            ArProjectionUtils.projectRectilinearSpherical(
+                                targetBearingDegrees = item.bearingOnDialDegrees,
+                                targetAltitudeDegrees = item.altitudeDegrees,
+                                headingDegrees = headingDegrees,
+                                cameraPitchDegrees = cameraPitchDegrees,
+                                cameraRollDegrees = cameraRollDegrees,
+                                horizontalFovDegrees = horizontalFovDegrees,
+                                verticalFovDegrees = verticalFovDegrees,
+                                viewportWidthPx = widthPx,
+                                viewportHeightPx = heightPx,
+                            )
+                        }
+                    } else {
+                        val horiz = ArProjectionUtils.projectHorizonBearingRectilinear(
+                            targetBearingDegrees = item.bearingOnDialDegrees,
+                            headingDegrees = headingDegrees,
+                            horizontalFovDegrees = horizontalFovDegrees,
+                            viewportWidthPx = widthPx,
+                        )
+                        ArPointProjection(
+                            horizontal = horiz,
+                            normalizedY = 0.5f,
+                            yPx = heightPx * 0.5f,
+                            isVerticallyInView = true,
+                        )
+                    }
+                    item to proj
+                }
+            }
+        }
+
+        val targetPins = remember(projected, heightPx) {
+            projected.mapNotNull { (item, proj) ->
+                if (item.altitudeDegrees != null &&
+                    proj.horizontal.isOnScreen &&
+                    proj.isVerticallyInView &&
+                    proj.yPx in 0f..heightPx
+                ) {
+                    val celestialAligned = abs(proj.horizontal.signedDeltaDegrees) <= 3.5f &&
+                        abs(proj.normalizedY - 0.5f) <= 0.05f
+                    ArProjectedPin(
+                        xPx = proj.horizontal.xPx,
+                        yPx = proj.yPx,
+                        color = item.color,
+                        isAligned = item.isAligned || celestialAligned,
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
         ArHudCanvasLayer(
             headingDegrees = headingDegrees,
             cameraPitchDegrees = cameraPitchDegrees,
+            cameraRollDegrees = cameraRollDegrees,
+            activeBasisEnu = activeBasisEnu,
             horizontalFovDegrees = horizontalFovDegrees,
             verticalFovDegrees = verticalFovDegrees,
             sunArcSamples = sunArcSamples,
+            targetPins = targetPins,
             topSafePx = topSafePx,
             bottomSafePx = bottomSafePx,
             reticleColor = reticleColor,
@@ -149,6 +241,7 @@ fun ArOverlayHud(
                 isFacingBacktrack = isFacingBacktrack,
                 backtrackMarkerColor = backtrackMarkerColor,
                 lockedBearingDegrees = lockedBearingDegrees,
+                animateMotion = false,
                 modifier = Modifier.testTag("ar_compass_tape"),
             )
 
@@ -159,49 +252,82 @@ fun ArOverlayHud(
                 isTrueNorthActive = isTrueNorthActive,
                 isAligned = anyAligned,
             )
-        }
 
-        if (headingDegrees != null && markers.isNotEmpty() && widthPx > 0f && heightPx > 0f) {
-            val projected = remember(
-                markers,
-                headingDegrees,
-                cameraPitchDegrees,
-                horizontalFovDegrees,
-                verticalFovDegrees,
-                widthPx,
-                heightPx,
-            ) {
-                markers.map { item ->
-                    val proj = ArProjectionUtils.projectSphericalPoint(
-                        targetBearingDegrees = item.bearingOnDialDegrees,
-                        targetAltitudeDegrees = item.altitudeDegrees ?: 0f,
-                        headingDegrees = headingDegrees,
-                        cameraPitchDegrees = cameraPitchDegrees,
-                        horizontalFovDegrees = horizontalFovDegrees,
-                        verticalFovDegrees = verticalFovDegrees,
-                        viewportWidthPx = widthPx,
-                        viewportHeightPx = heightPx,
-                    )
-                    item to proj
+            val needsCalibrationChip = isMagneticInterference ||
+                sensorAccuracy == SensorAccuracy.LOW ||
+                sensorAccuracy == SensorAccuracy.UNRELIABLE
+            if (needsCalibrationChip) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val chipAccent = if (isMagneticInterference) Color(0xFFFCA5A5) else Color(0xFFFDE68A)
+                val chipLabel = if (isMagneticInterference) {
+                    stringResource(R.string.ar_interference_calibrate_label)
+                } else {
+                    stringResource(R.string.ar_needs_calibration_label)
+                }
+                Surface(
+                    onClick = onOpenCalibration,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("ar_calibration_status_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = chipAccent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = chipLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chipAccent,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+        }
 
+        if (projected.isNotEmpty()) {
             val onScreen = projected.filter { it.second.horizontal.isOnScreen }
             onScreen.forEachIndexed { index, (item, proj) ->
                 var badgeWidthPx by remember(item.id) { mutableIntStateOf(0) }
+                var badgeHeightPx by remember(item.id) { mutableIntStateOf(0) }
+                val maxY = (bottomSafePx - badgeHeightPx).coerceAtLeast(topSafePx)
                 val rawX = proj.horizontal.xPx - badgeWidthPx / 2f
                 val clampedX = rawX.roundToInt().coerceIn(8, (widthPx.roundToInt() - badgeWidthPx - 8).coerceAtLeast(8))
                 val targetY = if (item.altitudeDegrees != null) {
-                    proj.yPx.coerceIn(topSafePx, bottomSafePx)
+                    val belowPinY = proj.yPx + pinOffsetPx
+                    val preferredY = if (belowPinY + badgeHeightPx <= bottomSafePx || proj.yPx - badgeHeightPx - pinOffsetPx < topSafePx) {
+                        belowPinY
+                    } else {
+                        proj.yPx - badgeHeightPx - pinOffsetPx
+                    }
+                    preferredY.coerceIn(topSafePx, maxY)
                 } else {
                     val stagger = ((index % 3) - 1) * with(density) { 46.dp.toPx() }
-                    (centerBandY + stagger).coerceIn(topSafePx, bottomSafePx)
+                    (centerBandY + stagger - badgeHeightPx / 2f).coerceIn(topSafePx, maxY)
                 }
+                val celestialAligned = item.altitudeDegrees != null &&
+                    proj.isVerticallyInView &&
+                    abs(proj.horizontal.signedDeltaDegrees) <= 3.5f &&
+                    abs(proj.normalizedY - 0.5f) <= 0.05f
+                val displayItem = if (celestialAligned && !item.isAligned) item.copy(isAligned = true) else item
 
                 ArOnScreenMarkerBadge(
-                    item = item,
+                    item = displayItem,
                     modifier = Modifier
-                        .onSizeChanged { badgeWidthPx = it.width }
+                        .onSizeChanged {
+                            badgeWidthPx = it.width
+                            badgeHeightPx = it.height
+                        }
                         .offset {
                             IntOffset(
                                 x = clampedX,

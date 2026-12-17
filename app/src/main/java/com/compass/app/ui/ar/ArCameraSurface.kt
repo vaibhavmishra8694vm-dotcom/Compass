@@ -1,6 +1,10 @@
 package com.compass.app.ui.ar
 
+import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
@@ -185,15 +189,36 @@ internal fun extractCameraFovDegrees(
     camera: Camera,
     viewWidthPx: Float,
     viewHeightPx: Float,
+    context: Context? = null,
 ): Pair<Float, Float> {
     return try {
         val camera2Info = Camera2CameraInfo.from(camera.cameraInfo)
         val focalLengths = camera2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
         val physicalSize = camera2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val pixelArray = camera2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+        val activeArray = camera2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
         val sensorOrientation = camera2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val focalMm = focalLengths?.firstOrNull() ?: 0f
-        val widthMm = physicalSize?.width ?: 0f
-        val heightMm = physicalSize?.height ?: 0f
+        var widthMm = physicalSize?.width ?: 0f
+        var heightMm = physicalSize?.height ?: 0f
+        if (pixelArray != null && activeArray != null && pixelArray.width > 0 && pixelArray.height > 0) {
+            val activeWRatio = (activeArray.width().toFloat() / pixelArray.width.toFloat()).coerceIn(0.5f, 1.0f)
+            val activeHRatio = (activeArray.height().toFloat() / pixelArray.height.toFloat()).coerceIn(0.5f, 1.0f)
+            widthMm *= activeWRatio
+            heightMm *= activeHRatio
+        }
+        val displayRot = runCatching {
+            val dm = context?.applicationContext?.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            when (dm?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation) {
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+        }.getOrDefault(0)
+        val zoomRatio = runCatching {
+            camera.cameraInfo.zoomState.value?.zoomRatio
+        }.getOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 1f
         ArProjectionUtils.computeEffectiveFovDegrees(
             sensorWidthMm = widthMm,
             sensorHeightMm = heightMm,
@@ -201,6 +226,8 @@ internal fun extractCameraFovDegrees(
             viewWidthPx = viewWidthPx,
             viewHeightPx = viewHeightPx,
             sensorOrientationDeg = sensorOrientation,
+            displayRotationDeg = displayRot,
+            zoomRatio = zoomRatio,
         )
     } catch (err: Exception) {
         AppErrorReporter.recordError("ArCameraFov", err)

@@ -273,6 +273,42 @@ class PostureClassifierTest {
         )
     }
 
+    @Test
+    fun compassSensorStatusActive_preservesPostureSpecificHeadingsAndDisplayRotation() {
+        val quat = com.compass.app.utils.SkyQuaternion.fromUprightLookAzAlt(125.0, 22.0)
+        val status = com.compass.app.sensors.CompassSensorStatus.Active(
+            headingDegrees = 125f,
+            accuracy = com.compass.app.sensors.SensorAccuracy.HIGH,
+            cameraPitchDegrees = 22f,
+            uprightHeadingDegrees = 125f,
+            uprightPitchDegrees = 22f,
+            flatHeadingDegrees = 12f,
+            cameraRollDegrees = -8f,
+            uprightWorldQuaternion = quat,
+            displayRotation = com.compass.app.utils.SkyDisplayRotation.ROTATION_90,
+        )
+        assertEquals(125f, status.uprightHeadingDegrees, 0.001f)
+        assertEquals(12f, status.flatHeadingDegrees, 0.001f)
+        assertEquals(-8f, status.cameraRollDegrees, 0.001f)
+        assertEquals(quat, status.uprightWorldQuaternion)
+        assertEquals(
+            com.compass.app.utils.SkyDisplayRotation.ROTATION_0,
+            com.compass.app.sensors.androidDisplayRotationToSky(Surface.ROTATION_0),
+        )
+        assertEquals(
+            com.compass.app.utils.SkyDisplayRotation.ROTATION_90,
+            com.compass.app.sensors.androidDisplayRotationToSky(Surface.ROTATION_90),
+        )
+        assertEquals(
+            com.compass.app.utils.SkyDisplayRotation.ROTATION_180,
+            com.compass.app.sensors.androidDisplayRotationToSky(Surface.ROTATION_180),
+        )
+        assertEquals(
+            com.compass.app.utils.SkyDisplayRotation.ROTATION_270,
+            com.compass.app.sensors.androidDisplayRotationToSky(Surface.ROTATION_270),
+        )
+    }
+
     /**
      * Constructs a valid 3x3 world-from-device rotation matrix in Android's (East, North, Up) frame
      * for a phone held upright in portrait (`ROTATION_0`) with the back camera (`-Z_device`)

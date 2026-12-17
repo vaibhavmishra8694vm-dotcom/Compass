@@ -66,6 +66,7 @@ class AppContainer private constructor(
             context = appContext,
             settingsRepository = settingsRepository,
             locationRepository = locationRepository,
+            timeProvider = timeProvider,
         )
     }
 

@@ -260,6 +260,8 @@
     <string name="ar_marker_with_subtitle_description">%1$s, %2$s</string>
     <string name="ar_edge_arrow_left_description">Turn left %1$d degrees to %2$s</string>
     <string name="ar_edge_arrow_right_description">Turn right %1$d degrees to %2$s</string>
+    <string name="ar_interference_calibrate_label">Interference · Calibrate</string>
+    <string name="ar_needs_calibration_label">Needs calibration · Tap</string>
 
     <!-- Quick Grid & Pill FAB -->
     <string name="quick_action_true_north">True North</string>

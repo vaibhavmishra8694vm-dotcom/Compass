@@ -60,18 +60,23 @@ fun CompassTape(
     lockedBearingDegrees: Float? = null,
     dishashoolCenterDegrees: Float? = null,
     dishashoolHalfSpanDegrees: Float = 45f,
+    animateMotion: Boolean = true,
 ) {
-    val animatedHeading = rememberUnwrappedAnimatedAngle(
-        angleDegrees = headingDegrees,
-        label = "compass_tape_heading",
-        stiffness = TAPE_HEADING_STIFFNESS,
-    )
-    val animatedQiblaAngle = rememberUnwrappedAnimatedAngle(qiblaBearingDegrees, "tape_qibla_angle")
-    val animatedSunAngle = rememberUnwrappedAnimatedAngle(sunAzimuthDegrees, "tape_sun_angle")
-    val animatedMoonAngle = rememberUnwrappedAnimatedAngle(moonAzimuthDegrees, "tape_moon_angle")
-    val animatedTargetAngle = rememberUnwrappedAnimatedAngle(targetBearingDegrees, "tape_target_angle")
-    val animatedBacktrackAngle = rememberUnwrappedAnimatedAngle(backtrackBearingDegrees, "tape_backtrack_angle")
-    val animatedLockedAngle = rememberUnwrappedAnimatedAngle(lockedBearingDegrees, "tape_locked_angle")
+    val animatedHeading = if (animateMotion) {
+        rememberUnwrappedAnimatedAngle(
+            angleDegrees = headingDegrees,
+            label = "compass_tape_heading",
+            stiffness = TAPE_HEADING_STIFFNESS,
+        )
+    } else {
+        headingDegrees
+    }
+    val animatedQiblaAngle = if (animateMotion) rememberUnwrappedAnimatedAngle(qiblaBearingDegrees, "tape_qibla_angle") else (qiblaBearingDegrees ?: 0f)
+    val animatedSunAngle = if (animateMotion) rememberUnwrappedAnimatedAngle(sunAzimuthDegrees, "tape_sun_angle") else (sunAzimuthDegrees ?: 0f)
+    val animatedMoonAngle = if (animateMotion) rememberUnwrappedAnimatedAngle(moonAzimuthDegrees, "tape_moon_angle") else (moonAzimuthDegrees ?: 0f)
+    val animatedTargetAngle = if (animateMotion) rememberUnwrappedAnimatedAngle(targetBearingDegrees, "tape_target_angle") else (targetBearingDegrees ?: 0f)
+    val animatedBacktrackAngle = if (animateMotion) rememberUnwrappedAnimatedAngle(backtrackBearingDegrees, "tape_backtrack_angle") else (backtrackBearingDegrees ?: 0f)
+    val animatedLockedAngle = if (animateMotion) rememberUnwrappedAnimatedAngle(lockedBearingDegrees, "tape_locked_angle") else (lockedBearingDegrees ?: 0f)
 
     val textMeasurer = rememberTextMeasurer()
     val reusablePath = remember { Path() }

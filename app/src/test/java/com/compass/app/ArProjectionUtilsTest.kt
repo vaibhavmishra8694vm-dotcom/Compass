@@ -138,4 +138,110 @@ class ArProjectionUtilsTest {
         assertTrue(hFov in 35f..65f)
         assertTrue(vFov > hFov)
     }
+
+    @Test
+    fun projectEnuRectilinear_centersHighAltitudeMoonAndAppliesCosAltConvergence() {
+        val basis = ArProjectionUtils.basisFromHeadingPitchRoll(
+            headingDegrees = 150f,
+            cameraPitchDegrees = 60f,
+            cameraRollDegrees = 0f,
+        )
+        val exactCenter = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = 150f,
+            targetAltitudeDegrees = 60f,
+            basis = basis,
+            horizontalFovDegrees = 60f,
+            verticalFovDegrees = 75f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertTrue(exactCenter.horizontal.isOnScreen)
+        assertTrue(exactCenter.isVerticallyInView)
+        assertEquals(0.5f, exactCenter.horizontal.normalizedX, 0.002f)
+        assertEquals(0.5f, exactCenter.normalizedY, 0.002f)
+        assertEquals(0f, exactCenter.horizontal.signedDeltaDegrees, 0.05f)
+
+        // At 60° elevation, +20° azimuth difference corresponds to ~10° true sky separation (cos 60° = 0.5)
+        val offsetMoon = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = 170f,
+            targetAltitudeDegrees = 60f,
+            basis = basis,
+            horizontalFovDegrees = 60f,
+            verticalFovDegrees = 75f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertTrue(offsetMoon.horizontal.isOnScreen)
+        assertTrue("Expected true sky turn ~10° due to cos(60°), got ${offsetMoon.horizontal.signedDeltaDegrees}",
+            offsetMoon.horizontal.signedDeltaDegrees in 8.5f..11.5f)
+    }
+
+    @Test
+    fun projectEnuRectilinear_remainsCenteredUnderDeviceRollAndTiltsOffAxisPoints() {
+        val rolledBasis = ArProjectionUtils.basisFromHeadingPitchRoll(
+            headingDegrees = 90f,
+            cameraPitchDegrees = 30f,
+            cameraRollDegrees = 30f,
+        )
+        val centerUnderRoll = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = 90f,
+            targetAltitudeDegrees = 30f,
+            basis = rolledBasis,
+            horizontalFovDegrees = 60f,
+            verticalFovDegrees = 75f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertEquals(0.5f, centerUnderRoll.horizontal.normalizedX, 0.002f)
+        assertEquals(0.5f, centerUnderRoll.normalizedY, 0.002f)
+
+        // Point directly higher in altitude (40° vs 30°) shifts left in a clockwise-rolled frame
+        val higherPoint = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = 90f,
+            targetAltitudeDegrees = 40f,
+            basis = rolledBasis,
+            horizontalFovDegrees = 60f,
+            verticalFovDegrees = 75f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertTrue(higherPoint.horizontal.normalizedX < 0.5f)
+        assertTrue(higherPoint.normalizedY < 0.5f)
+    }
+
+    @Test
+    fun projectHorizonBearingRectilinear_andZoomRotationFov_behaveAccurately() {
+        val acrossNorth = ArProjectionUtils.projectHorizonBearingRectilinear(
+            targetBearingDegrees = 2f,
+            headingDegrees = 359f,
+            horizontalFovDegrees = 60f,
+            viewportWidthPx = 1000f,
+        )
+        assertTrue(acrossNorth.isOnScreen)
+        assertEquals(3f, acrossNorth.signedDeltaDegrees, 0.001f)
+        assertTrue(acrossNorth.normalizedX > 0.5f && acrossNorth.normalizedX < 0.6f)
+
+        val (fov1x, _) = ArProjectionUtils.computeEffectiveFovDegrees(
+            sensorWidthMm = 6.4f,
+            sensorHeightMm = 4.8f,
+            focalLengthMm = 4.5f,
+            viewWidthPx = 1920f,
+            viewHeightPx = 1080f,
+            sensorOrientationDeg = 90,
+            displayRotationDeg = 90,
+            zoomRatio = 1f,
+        )
+        val (fov2x, _) = ArProjectionUtils.computeEffectiveFovDegrees(
+            sensorWidthMm = 6.4f,
+            sensorHeightMm = 4.8f,
+            focalLengthMm = 4.5f,
+            viewWidthPx = 1920f,
+            viewHeightPx = 1080f,
+            sensorOrientationDeg = 90,
+            displayRotationDeg = 90,
+            zoomRatio = 2f,
+        )
+        assertTrue("2x zoom FOV ($fov2x) must be narrower than 1x FOV ($fov1x)", fov2x < fov1x)
+    }
 }
+

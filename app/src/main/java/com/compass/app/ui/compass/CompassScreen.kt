@@ -766,6 +766,7 @@ fun CompassScreen(
                             latestObservedHeading = heading
                             onHeadingObserved(heading)
                         },
+                        onOpenCalibration = { onOpenCalibrationManually(latestAccuracy) },
                     )
                 }
             }

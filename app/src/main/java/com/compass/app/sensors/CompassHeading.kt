@@ -23,6 +23,9 @@ import com.compass.app.utils.DirectionUtils
 import com.compass.app.utils.PermissionManager
 import com.compass.app.utils.PermissionState
 import com.compass.app.utils.SensorBias
+import com.compass.app.utils.SkyDisplayRotation
+import com.compass.app.utils.SkyQuaternion
+import com.compass.app.utils.SkyQuaternionSmoother
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlin.math.abs
+import kotlin.math.atan2
 
 /**
  * Observes Android orientation sensors and emits adaptive time-smoothed magnetic headings in `[0, 360)`
@@ -96,9 +100,19 @@ class CompassHeadingMonitor(context: Context) {
         trySend(CompassSensorStatus.WaitingForSensor)
 
         var smoothedHeading: Float? = null
+        var smoothedUprightHeading: Float? = null
+        var smoothedFlatHeading: Float? = null
         var smoothedCameraPitchDeg = 0f
+        var smoothedUprightPitchDeg = 0f
+        var smoothedCameraRollDeg = 0f
+        var smoothedUprightQuat: SkyQuaternion? = null
+        val uprightQuatSmoother = SkyQuaternionSmoother()
+        var currentSkyDisplayRotation = SkyDisplayRotation.ROTATION_0
         var lastHeadingTimestampNs: Long? = null
         var lastEmittedHeading: Float? = null
+        var lastEmittedUprightHeading: Float? = null
+        var lastEmittedUprightPitchDeg: Float? = null
+        var lastEmittedRollDeg: Float? = null
         var lastEmittedAccuracy: SensorAccuracy? = null
         var lastEmittedInterference: Boolean? = null
         var lastEmittedFieldUt: Float? = null
@@ -162,7 +176,12 @@ class CompassHeadingMonitor(context: Context) {
         fun emitCurrentState(headingOverride: Float? = null) {
             val heading = headingOverride ?: lastEmittedHeading ?: smoothedHeading ?: return
             if (!heading.isFinite()) return
+            val uprightHeading = smoothedUprightHeading ?: heading
+            val flatHeading = smoothedFlatHeading ?: heading
             lastEmittedHeading = heading
+            lastEmittedUprightHeading = uprightHeading
+            lastEmittedUprightPitchDeg = smoothedUprightPitchDeg
+            lastEmittedRollDeg = smoothedCameraRollDeg
             lastEmittedAccuracy = currentAccuracy
             lastEmittedInterference = isInterferenceActive
             lastEmittedFieldUt = smoothedFieldUt
@@ -181,6 +200,12 @@ class CompassHeadingMonitor(context: Context) {
                     isMagneticInterference = isInterferenceActive,
                     cameraPitchDegrees = smoothedCameraPitchDeg,
                     estimatedUncertaintyDeg = uncertaintyDeg,
+                    uprightHeadingDegrees = uprightHeading,
+                    uprightPitchDegrees = smoothedUprightPitchDeg,
+                    flatHeadingDegrees = flatHeading,
+                    cameraRollDegrees = smoothedCameraRollDeg,
+                    uprightWorldQuaternion = smoothedUprightQuat,
+                    displayRotation = currentSkyDisplayRotation,
                 ),
             )
         }
@@ -190,7 +215,13 @@ class CompassHeadingMonitor(context: Context) {
             verticalMode = verticalModeFlow?.value ?: VerticalMode.AUTO,
         )
 
-        fun emitHeadingDegrees(rawDegrees: Float, eventTimestampNs: Long, postureChanged: Boolean) {
+        fun emitHeadingDegrees(
+            rawDegrees: Float,
+            rawUprightDegrees: Float,
+            rawFlatDegrees: Float,
+            eventTimestampNs: Long,
+            postureChanged: Boolean,
+        ) {
             if (!rawDegrees.isFinite()) return
             val deltaTimeMs = lastHeadingTimestampNs?.let { prevNs ->
                 ((eventTimestampNs - prevNs) / NS_PER_MS).coerceAtLeast(1L)
@@ -211,11 +242,43 @@ class CompassHeadingMonitor(context: Context) {
             )
             smoothedHeading = updatedHeading
 
-            // Skip tiny (< 0.3°) heading changes and throttle to ~60 fps to avoid needless recompositions
+            if (rawUprightDegrees.isFinite()) {
+                smoothedUprightHeading = DirectionUtils.applyAdaptiveCircularFilter(
+                    previous = smoothedUprightHeading,
+                    target = rawUprightDegrees,
+                    stillAlpha = stillAlpha,
+                    deltaTimeMs = deltaTimeMs,
+                )
+            }
+            if (rawFlatDegrees.isFinite()) {
+                smoothedFlatHeading = DirectionUtils.applyAdaptiveCircularFilter(
+                    previous = smoothedFlatHeading,
+                    target = rawFlatDegrees,
+                    stillAlpha = stillAlpha,
+                    deltaTimeMs = deltaTimeMs,
+                )
+            }
+
+            // Skip tiny (< 0.3°) heading, pitch, and roll changes and throttle to ~60 fps
             val prevEmitted = lastEmittedHeading
             val deltaFromEmitted = prevEmitted?.let {
                 abs(DirectionUtils.shortestAngleDelta(it, updatedHeading))
             }
+            val currentUpright = smoothedUprightHeading ?: updatedHeading
+            val uprightDeltaFromEmitted = lastEmittedUprightHeading?.let {
+                abs(DirectionUtils.shortestAngleDelta(it, currentUpright))
+            }
+            val pitchDeltaFromEmitted = lastEmittedUprightPitchDeg?.let {
+                abs(smoothedUprightPitchDeg - it)
+            }
+            val rollDeltaFromEmitted = lastEmittedRollDeg?.let {
+                abs(DirectionUtils.shortestAngleDelta(it, smoothedCameraRollDeg))
+            }
+            val significantMotion = (deltaFromEmitted != null && deltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG) ||
+                (uprightDeltaFromEmitted != null && uprightDeltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG) ||
+                (pitchDeltaFromEmitted != null && pitchDeltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG) ||
+                (rollDeltaFromEmitted != null && rollDeltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG)
+
             val metadataChanged = isInterferenceActive != lastEmittedInterference ||
                 currentAccuracy != lastEmittedAccuracy
             val nowElapsedMs = SystemClock.elapsedRealtime()
@@ -223,10 +286,16 @@ class CompassHeadingMonitor(context: Context) {
             if (postureChanged ||
                 prevEmitted == null ||
                 metadataChanged ||
-                (frameReady && deltaFromEmitted != null && deltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG)
+                (frameReady && significantMotion)
             ) {
                 emitCurrentState(headingOverride = updatedHeading)
             }
+        }
+
+        fun resolveHeadingSmoothing(stillAlpha: Float): HeadingSmoothing = when {
+            stillAlpha >= HeadingSmoothing.LOW.stillAlpha - 0.01f -> HeadingSmoothing.LOW
+            stillAlpha <= HeadingSmoothing.HIGH.stillAlpha + 0.01f -> HeadingSmoothing.HIGH
+            else -> HeadingSmoothing.MEDIUM
         }
 
         fun remapAndComputeAzimuth(eventTimestampNs: Long) {
@@ -241,6 +310,9 @@ class CompassHeadingMonitor(context: Context) {
             val displayRotation = runCatching {
                 displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
             }.getOrNull() ?: Surface.ROTATION_0
+            val skyRot = androidDisplayRotationToSky(displayRotation)
+            currentSkyDisplayRotation = skyRot
+
             val (rawHeadingDegrees, rawCameraPitchDeg) = computeHeadingAndPitchFromRotationMatrix(
                 rotationMatrix = rotationMatrix,
                 posture = effectivePosture,
@@ -248,10 +320,56 @@ class CompassHeadingMonitor(context: Context) {
                 remappedBuffer = remappedMatrix,
                 orientationBuffer = orientationAngles,
             )
+            val (rawUprightHeading, rawUprightPitchFallback) = if (effectivePosture == PhonePosture.UPRIGHT) {
+                rawHeadingDegrees to rawCameraPitchDeg
+            } else {
+                computeHeadingAndPitchFromRotationMatrix(
+                    rotationMatrix = rotationMatrix,
+                    posture = PhonePosture.UPRIGHT,
+                    displayRotation = displayRotation,
+                    remappedBuffer = remappedMatrix,
+                    orientationBuffer = orientationAngles,
+                )
+            }
+            val rawFlatHeading = if (effectivePosture == PhonePosture.FLAT) {
+                rawHeadingDegrees
+            } else {
+                computeHeadingFromRotationMatrix(
+                    rotationMatrix = rotationMatrix,
+                    posture = PhonePosture.FLAT,
+                    displayRotation = displayRotation,
+                )
+            }
+
+            val stillAlpha = stillAlphaFlow?.value ?: DEFAULT_STILL_ALPHA
+            val smoothedQuat = uprightQuatSmoother.update(
+                target = SkyQuaternion.fromRotationMatrix(rotationMatrix),
+                smoothing = resolveHeadingSmoothing(stillAlpha),
+            )
+            smoothedUprightQuat = smoothedQuat
+            val uprightBasis = smoothedQuat.toCameraBasisEnu(skyRot)
+            val exactPitchDeg = uprightBasis.forward.elevationDeg().toFloat()
+            val exactRollDeg = Math.toDegrees(atan2(-uprightBasis.right.u, uprightBasis.up.u)).toFloat()
+
             if (rawCameraPitchDeg.isFinite()) {
                 smoothedCameraPitchDeg += PITCH_LOW_PASS_ALPHA * (rawCameraPitchDeg - smoothedCameraPitchDeg)
             }
-            emitHeadingDegrees(rawHeadingDegrees, eventTimestampNs, postureChanged)
+            if (exactPitchDeg.isFinite()) {
+                smoothedUprightPitchDeg = exactPitchDeg.coerceIn(-89.9f, 89.9f)
+            } else if (rawUprightPitchFallback.isFinite()) {
+                smoothedUprightPitchDeg += PITCH_LOW_PASS_ALPHA * (rawUprightPitchFallback - smoothedUprightPitchDeg)
+            }
+            if (exactRollDeg.isFinite()) {
+                smoothedCameraRollDeg = exactRollDeg.coerceIn(-180f, 180f)
+            }
+
+            emitHeadingDegrees(
+                rawDegrees = rawHeadingDegrees,
+                rawUprightDegrees = rawUprightHeading,
+                rawFlatDegrees = rawFlatHeading,
+                eventTimestampNs = eventTimestampNs,
+                postureChanged = postureChanged,
+            )
         }
 
         fun updatePostureFromGravity(gx: Float, gy: Float, gz: Float, eventTimestampNs: Long) {
@@ -510,8 +628,22 @@ fun rememberCompassHeading(
         minActiveState = Lifecycle.State.STARTED,
     ).value
     val rawStatus = sharedState.sensorStatus
-    val sensorStatus = if (rawStatus is CompassSensorStatus.Active && !interferenceWarningEnabled) {
-        rawStatus.copy(isMagneticInterference = false)
+    val sensorStatus = if (rawStatus is CompassSensorStatus.Active) {
+        val postureHeading = when (verticalMode) {
+            VerticalMode.ALWAYS_VERTICAL -> rawStatus.uprightHeadingDegrees
+            VerticalMode.ALWAYS_FLAT -> rawStatus.flatHeadingDegrees
+            VerticalMode.AUTO -> rawStatus.headingDegrees
+        }
+        val posturePitch = when (verticalMode) {
+            VerticalMode.ALWAYS_VERTICAL -> rawStatus.uprightPitchDegrees
+            VerticalMode.ALWAYS_FLAT,
+            VerticalMode.AUTO -> rawStatus.cameraPitchDegrees
+        }
+        rawStatus.copy(
+            headingDegrees = postureHeading,
+            cameraPitchDegrees = posturePitch,
+            isMagneticInterference = if (interferenceWarningEnabled) rawStatus.isMagneticInterference else false,
+        )
     } else {
         rawStatus
     }

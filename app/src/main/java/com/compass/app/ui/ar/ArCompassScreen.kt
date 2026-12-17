@@ -65,6 +65,8 @@ import com.compass.app.utils.LocalPermissionRevision
 import com.compass.app.utils.PermissionManager
 import com.compass.app.utils.PermissionState
 import com.compass.app.utils.QiblaUtils
+import com.compass.app.utils.SkyCameraBasisEnu
+import com.compass.app.utils.SkyQuaternion
 import com.compass.app.utils.SunMoonUtils
 import com.compass.app.utils.findActivity
 import kotlinx.coroutines.delay
@@ -76,7 +78,7 @@ private const val AR_CELESTIAL_REFRESH_MS = 30_000L
  * - Requests CAMERA permission at runtime only when this tab opens, with clear privacy rationale.
  * - Binds only CameraX Preview (no frame analysis, image capture, or video recording).
  * - Unbinds camera immediately when paused, stopped, or when switching away from the tab.
- * - Uses the upright (back-camera) heading and respects True/Magnetic North settings.
+ * - Uses the upright (back-camera) 3D ENU basis and respects True/Magnetic North settings.
  */
 @Composable
 fun ArCompassScreen(
@@ -94,14 +96,17 @@ fun ArCompassScreen(
     onToggleSunMoon: () -> Unit,
     onAccuracyUpdated: (SensorAccuracy) -> Unit,
     onHeadingObserved: (Float) -> Unit,
+    onOpenCalibration: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
+    val appContainer = remember(appContext) { com.compass.app.AppContainer.getInstance(appContext) }
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val permissionManager = remember(appContext) { PermissionManager(appContext) }
+    val timeTravelOffsetMs by appContainer.timeProvider.timeTravelOffsetMillis.collectAsStateWithLifecycle()
 
     val localRevision = LocalPermissionRevision.current
     val globalRevision by PermissionManager.permissionRevision.collectAsStateWithLifecycle()
@@ -232,6 +237,8 @@ fun ArCompassScreen(
         verticalMode = VerticalMode.ALWAYS_VERTICAL,
         interferenceWarningEnabled = settings.magneticInterferenceWarningEnabled,
         interferenceSensitivity = settings.interferenceSensitivity,
+        sensorBias = settings.metalDetectorSensorBias,
+        useCompassBias = settings.useCompassMagnetometerBias,
     )
     val activeSensor = headingState.sensorStatus as? CompassSensorStatus.Active
 
@@ -241,20 +248,51 @@ fun ArCompassScreen(
 
     val decl = declinationDegrees
     val isTrueNorthActive = settings.northMode == NorthMode.TRUE_NORTH && decl != null
-    val activeHeading = activeSensor?.let { active ->
-        if (settings.northMode == NorthMode.TRUE_NORTH && decl != null) {
+    val activeBasisEnu: SkyCameraBasisEnu? = remember(
+        activeSensor?.uprightWorldQuaternion,
+        activeSensor?.displayRotation,
+        activeSensor?.headingDegrees,
+        activeSensor?.cameraPitchDegrees,
+        activeSensor?.cameraRollDegrees,
+        isTrueNorthActive,
+        decl,
+    ) {
+        val active = activeSensor ?: return@remember null
+        val quat = active.uprightWorldQuaternion
+        if (quat != null) {
+            val declOffsetDeg = if (isTrueNorthActive && decl != null) decl.toDouble() else 0.0
+            (SkyQuaternion.fromYawClockwiseDeg(declOffsetDeg) * quat).toCameraBasisEnu(active.displayRotation)
+        } else {
+            val fallbackMagHeading = active.headingDegrees
+            val fallbackHeading = if (isTrueNorthActive && decl != null) {
+                DirectionUtils.normalizeAngle(fallbackMagHeading + decl)
+            } else {
+                fallbackMagHeading
+            }
+            ArProjectionUtils.basisFromHeadingPitchRoll(
+                headingDegrees = fallbackHeading,
+                cameraPitchDegrees = active.cameraPitchDegrees,
+                cameraRollDegrees = active.cameraRollDegrees,
+            )
+        }
+    }
+    val activeHeading = activeBasisEnu?.displayAzimuthDeg()?.toFloat() ?: activeSensor?.let { active ->
+        if (isTrueNorthActive && decl != null) {
             DirectionUtils.normalizeAngle(active.headingDegrees + decl)
         } else {
             active.headingDegrees
         }
     }
-    val trueNorthHeading = activeSensor?.let { active ->
-        if (decl != null) {
-            DirectionUtils.normalizeAngle(active.headingDegrees + decl)
+    val trueNorthHeading = activeHeading?.let { heading ->
+        if (isTrueNorthActive || decl == null) {
+            heading
         } else {
-            active.headingDegrees
+            DirectionUtils.normalizeAngle(heading + decl)
         }
     }
+    val activePitchDegrees = activeBasisEnu?.forward?.elevationDeg()?.toFloat()
+        ?: activeSensor?.cameraPitchDegrees ?: 0f
+    val activeRollDegrees = activeSensor?.cameraRollDegrees ?: 0f
 
     LaunchedEffect(activeHeading) {
         if (activeHeading != null) {
@@ -270,12 +308,15 @@ fun ArCompassScreen(
         }
 
     val locationGranted = locationStatus as? LocationStatus.Granted
+    val observerElevationMeters = locationGranted?.let { it.mslAltitudeMeters ?: it.altitudeMeters } ?: 0.0
     var celestialSnapshot by remember { mutableStateOf<ArCelestialSnapshot?>(null) }
     LaunchedEffect(
         isSunMoonEnabled,
         settings.showSunMoonMarkers,
         locationGranted?.latitude,
         locationGranted?.longitude,
+        observerElevationMeters,
+        timeTravelOffsetMs,
         lifecycleOwner,
     ) {
         if (!isSunMoonEnabled || !settings.showSunMoonMarkers || locationGranted == null) {
@@ -284,13 +325,26 @@ fun ArCompassScreen(
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     runCatching {
-                        val now = System.currentTimeMillis()
-                        val sunPos = SunMoonUtils.sunPosition(locationGranted.latitude, locationGranted.longitude, now)
-                        val moonPos = SunMoonUtils.moonPosition(locationGranted.latitude, locationGranted.longitude, now)
+                        val now = appContainer.timeProvider.nowMillis()
+                        val tz = appContainer.timeProvider.timeZone()
+                        val sunPos = SunMoonUtils.sunPosition(
+                            lat = locationGranted.latitude,
+                            lon = locationGranted.longitude,
+                            timeMillis = now,
+                            elevationMeters = observerElevationMeters,
+                        )
+                        val moonPos = SunMoonUtils.moonPosition(
+                            lat = locationGranted.latitude,
+                            lon = locationGranted.longitude,
+                            timeMillis = now,
+                            elevationMeters = observerElevationMeters,
+                        )
                         val arc = computeDailyHourlySunArc(
                             latitude = locationGranted.latitude,
                             longitude = locationGranted.longitude,
                             nowMillis = now,
+                            elevationMeters = observerElevationMeters,
+                            timeZone = tz,
                         )
                         celestialSnapshot = ArCelestialSnapshot(
                             sunPosition = sunPos,
@@ -492,13 +546,14 @@ fun ArCompassScreen(
     var previewHeightPx by remember { mutableIntStateOf(0) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
 
-    LaunchedEffect(activeCamera, previewWidthPx, previewHeightPx) {
+    LaunchedEffect(activeCamera, previewWidthPx, previewHeightPx, activeSensor?.displayRotation) {
         val cam = activeCamera
         if (cam != null && previewWidthPx > 0 && previewHeightPx > 0) {
             val (hFov, vFov) = extractCameraFovDegrees(
                 camera = cam,
                 viewWidthPx = previewWidthPx.toFloat(),
                 viewHeightPx = previewHeightPx.toFloat(),
+                context = appContext,
             )
             horizontalFovDeg = hFov
             verticalFovDeg = vFov
@@ -552,7 +607,9 @@ fun ArCompassScreen(
 
         ArOverlayHud(
             headingDegrees = activeHeading,
-            cameraPitchDegrees = activeSensor?.cameraPitchDegrees ?: 0f,
+            cameraPitchDegrees = activePitchDegrees,
+            cameraRollDegrees = activeRollDegrees,
+            activeBasisEnu = activeBasisEnu,
             horizontalFovDegrees = horizontalFovDeg,
             verticalFovDegrees = verticalFovDeg,
             isTrueNorthActive = isTrueNorthActive,
@@ -575,9 +632,12 @@ fun ArCompassScreen(
             markers = markers,
             sunArcSamples = sunArcSamples,
             needsLocationForOverlays = needsLocation,
+            sensorAccuracy = activeSensor?.accuracy,
+            isMagneticInterference = activeSensor?.isMagneticInterference == true && settings.magneticInterferenceWarningEnabled,
             onToggleQibla = onToggleQibla,
             onToggleSunMoon = onToggleSunMoon,
             onRequestLocation = onRequestLocation,
+            onOpenCalibration = onOpenCalibration,
         )
     }
 }

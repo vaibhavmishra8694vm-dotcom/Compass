@@ -2,6 +2,9 @@ package com.compass.app.utils
 
 import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.tan
 
 /**
@@ -34,7 +37,7 @@ data class ArPointProjection(
 )
 
 /**
- * Pure Kotlin, offline projection and camera Field-of-View math for the AR compass overlay.
+ * Pure Kotlin projection and camera Field-of-View math for the AR compass overlay.
  * Zero Android dependencies so all calculations are cleanly testable on the JVM.
  */
 object ArProjectionUtils {
@@ -45,14 +48,10 @@ object ArProjectionUtils {
     private const val MAX_FOV_DEG = 140f
 
     /**
-     * Projects a [targetBearingDegrees] onto horizontal viewport coordinates [0f, viewportWidthPx]
+     * Projects a [targetBearingDegrees] onto horizontal viewport coordinates `[0f, viewportWidthPx]`
      * given the current camera [headingDegrees] and [horizontalFovDegrees].
      *
-     * Handles 359° <-> 0° wraparound via [DirectionUtils.shortestAngleDelta]:
-     * - delta == 0° -> center (0.5 * viewportWidthPx)
-     * - delta within [-hFov/2, +hFov/2] -> on screen
-     * - delta < -hFov/2 -> off screen to the LEFT
-     * - delta > +hFov/2 -> off screen to the RIGHT
+     * Handles `359° <-> 0°` wraparound via [DirectionUtils.shortestAngleDelta].
      */
     fun projectBearingToScreenX(
         targetBearingDegrees: Float,
@@ -86,8 +85,7 @@ object ArProjectionUtils {
 
     /**
      * Projects both azimuth ([targetBearingDegrees]) and elevation ([targetAltitudeDegrees])
-     * into viewport coordinates relative to the camera's [headingDegrees] and [cameraPitchDegrees]
-     * (positive pitch = camera tilted upward toward the sky).
+     * into viewport coordinates relative to the camera's [headingDegrees] and [cameraPitchDegrees].
      */
     fun projectSphericalPoint(
         targetBearingDegrees: Float,
@@ -107,7 +105,6 @@ object ArProjectionUtils {
         )
         val safeVFov = verticalFovDegrees.coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
         val deltaAltDeg = targetAltitudeDegrees - cameraPitchDegrees
-        // Higher altitude sits higher on screen (smaller Y coordinate)
         val normalizedY = 0.5f - (deltaAltDeg / safeVFov)
         val yPx = normalizedY * viewportHeightPx
         val isVerticallyInView = abs(deltaAltDeg) <= (safeVFov / 2f)
@@ -121,8 +118,163 @@ object ArProjectionUtils {
     }
 
     /**
-     * Computes effective horizontal and vertical FOV in degrees for a CameraX PreviewView
-     * configured with FILL_CENTER, accounting for sensor orientation and center-cropping.
+     * Builds an orthonormal ENU camera basis `(right, up, forward)` from upright camera
+     * [headingDegrees], [cameraPitchDegrees] (positive upward), and clockwise screen [cameraRollDegrees].
+     */
+    fun basisFromHeadingPitchRoll(
+        headingDegrees: Float,
+        cameraPitchDegrees: Float,
+        cameraRollDegrees: Float = 0f,
+    ): SkyCameraBasisEnu {
+        val azRad = Math.toRadians(headingDegrees.toDouble())
+        val altRad = Math.toRadians(cameraPitchDegrees.toDouble().coerceIn(-89.9, 89.9))
+        val cAz = cos(azRad)
+        val sAz = sin(azRad)
+        val cAlt = cos(altRad)
+        val sAlt = sin(altRad)
+
+        val forward = EnuVec3(cAlt * sAz, cAlt * cAz, sAlt).normalized(EnuVec3.NORTH)
+        val zeroRollRight = EnuVec3(cAz, -sAz, 0.0).normalized(EnuVec3.EAST)
+        val zeroRollUp = EnuVec3(-sAlt * sAz, -sAlt * cAz, cAlt).normalized(EnuVec3.UP)
+
+        val rollRad = Math.toRadians(cameraRollDegrees.toDouble())
+        val cR = cos(rollRad)
+        val sR = sin(rollRad)
+        val right = (zeroRollRight * cR - zeroRollUp * sR).normalized(zeroRollRight)
+        val up = (zeroRollUp * cR + zeroRollRight * sR).normalized(zeroRollUp)
+        return SkyCameraBasisEnu(right = right, up = up, forward = forward)
+    }
+
+    /**
+     * Projects a celestial or sky direction `(targetBearingDegrees, targetAltitudeDegrees)` through a
+     * true 3D rectilinear pinhole camera oriented by [basis], matching CameraX `PreviewView(FILL_CENTER)`
+     * perspective geometry, `cos(alt)` azimuthal convergence near zenith, and device roll.
+     */
+    fun projectEnuRectilinear(
+        targetBearingDegrees: Float,
+        targetAltitudeDegrees: Float,
+        basis: SkyCameraBasisEnu,
+        horizontalFovDegrees: Float,
+        verticalFovDegrees: Float,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+    ): ArPointProjection {
+        val safeHFov = horizontalFovDegrees.coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
+        val safeVFov = verticalFovDegrees.coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
+
+        val targetVec = EnuVec3.fromAzAlt(
+            azDeg = targetBearingDegrees.toDouble(),
+            altDeg = targetAltitudeDegrees.toDouble(),
+        )
+        val xCam = targetVec.dot(basis.right)
+        val yCam = targetVec.dot(basis.up)
+        val zCam = targetVec.dot(basis.forward)
+
+        // Signed camera-plane horizontal turn angle in [-180, 180]
+        val turnDeg = Math.toDegrees(atan2(xCam, zCam)).toFloat()
+        val tanHalfH = tan(Math.toRadians(safeHFov * 0.5)).coerceAtLeast(1e-4)
+        val tanHalfV = tan(Math.toRadians(safeVFov * 0.5)).coerceAtLeast(1e-4)
+
+        val isInFront = zCam > 1e-3
+        val uNorm = if (isInFront) (xCam / zCam) / tanHalfH else if (xCam >= 0.0) 10.0 else -10.0
+        val vNorm = if (isInFront) (yCam / zCam) / tanHalfV else if (yCam >= 0.0) 10.0 else -10.0
+
+        val normalizedX = (0.5 + 0.5 * uNorm).toFloat()
+        val normalizedY = (0.5 - 0.5 * vNorm).toFloat()
+        val xPx = normalizedX * viewportWidthPx
+        val yPx = normalizedY * viewportHeightPx
+
+        val isHorizontallyInView = isInFront && abs(uNorm) <= 1.0
+        val isVerticallyInView = isInFront && abs(vNorm) <= 1.0
+        val offscreenDirection = when {
+            isHorizontallyInView -> null
+            turnDeg < 0f -> OffscreenDirection.LEFT
+            else -> OffscreenDirection.RIGHT
+        }
+
+        return ArPointProjection(
+            horizontal = ArHorizontalProjection(
+                normalizedX = normalizedX,
+                xPx = xPx,
+                isOnScreen = isHorizontallyInView,
+                offscreenDirection = offscreenDirection,
+                signedDeltaDegrees = turnDeg,
+            ),
+            normalizedY = normalizedY,
+            yPx = yPx,
+            isVerticallyInView = isVerticallyInView,
+        )
+    }
+
+    /**
+     * Convenience rectilinear 3D projection when orientation is supplied as `(heading, pitch, roll)`.
+     */
+    fun projectRectilinearSpherical(
+        targetBearingDegrees: Float,
+        targetAltitudeDegrees: Float,
+        headingDegrees: Float,
+        cameraPitchDegrees: Float,
+        cameraRollDegrees: Float = 0f,
+        horizontalFovDegrees: Float,
+        verticalFovDegrees: Float,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+    ): ArPointProjection = projectEnuRectilinear(
+        targetBearingDegrees = targetBearingDegrees,
+        targetAltitudeDegrees = targetAltitudeDegrees,
+        basis = basisFromHeadingPitchRoll(
+            headingDegrees = headingDegrees,
+            cameraPitchDegrees = cameraPitchDegrees,
+            cameraRollDegrees = cameraRollDegrees,
+        ),
+        horizontalFovDegrees = horizontalFovDegrees,
+        verticalFovDegrees = verticalFovDegrees,
+        viewportWidthPx = viewportWidthPx,
+        viewportHeightPx = viewportHeightPx,
+    )
+
+    /**
+     * Projects a ground/horizon bearing (`Qibla`, `Waypoint`, `Trail`) onto horizontal rectilinear
+     * viewport coordinates `[0f, viewportWidthPx]` so it aligns with both the camera center and
+     * the horizon lens perspective without distorting when the camera pitches skyward.
+     */
+    fun projectHorizonBearingRectilinear(
+        targetBearingDegrees: Float,
+        headingDegrees: Float,
+        horizontalFovDegrees: Float,
+        viewportWidthPx: Float,
+    ): ArHorizontalProjection {
+        val safeFov = horizontalFovDegrees.coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
+        val deltaDeg = DirectionUtils.shortestAngleDelta(
+            from = headingDegrees,
+            to = targetBearingDegrees,
+        )
+        val halfFov = safeFov / 2f
+        val isOnScreen = abs(deltaDeg) <= halfFov
+        val tanHalfH = tan(Math.toRadians(safeFov * 0.5)).coerceAtLeast(1e-4)
+        val normalizedX = if (abs(deltaDeg) < 89.5f) {
+            (0.5 + 0.5 * (tan(Math.toRadians(deltaDeg.toDouble())) / tanHalfH)).toFloat()
+        } else {
+            if (deltaDeg < 0f) -10f else 11f
+        }
+        val offscreenDirection = when {
+            isOnScreen -> null
+            deltaDeg < 0f -> OffscreenDirection.LEFT
+            else -> OffscreenDirection.RIGHT
+        }
+        return ArHorizontalProjection(
+            normalizedX = normalizedX,
+            xPx = normalizedX * viewportWidthPx,
+            isOnScreen = isOnScreen,
+            offscreenDirection = offscreenDirection,
+            signedDeltaDegrees = deltaDeg,
+        )
+    }
+
+    /**
+     * Computes effective horizontal and vertical FOV in degrees for a CameraX `PreviewView`
+     * configured with `FILL_CENTER`, accounting for sensor orientation relative to display
+     * rotation, active zoom ratio, and center-cropping.
      */
     fun computeEffectiveFovDegrees(
         sensorWidthMm: Float,
@@ -131,6 +283,8 @@ object ArProjectionUtils {
         viewWidthPx: Float,
         viewHeightPx: Float,
         sensorOrientationDeg: Int,
+        displayRotationDeg: Int = 0,
+        zoomRatio: Float = 1f,
     ): Pair<Float, Float> {
         if (sensorWidthMm <= 0f || sensorHeightMm <= 0f || focalLengthMm <= 0f ||
             viewWidthPx <= 0f || viewHeightPx <= 0f
@@ -138,7 +292,8 @@ object ArProjectionUtils {
             return DEFAULT_HORIZONTAL_FOV_DEG to DEFAULT_VERTICAL_FOV_DEG
         }
 
-        val isQuarterTurn = ((sensorOrientationDeg % 180) + 180) % 180 == 90
+        val relativeOrient = ((sensorOrientationDeg - displayRotationDeg) % 360 + 360) % 360
+        val isQuarterTurn = relativeOrient == 90 || relativeOrient == 270
         val orientedSensorW = if (isQuarterTurn) sensorHeightMm else sensorWidthMm
         val orientedSensorH = if (isQuarterTurn) sensorWidthMm else sensorHeightMm
 
@@ -156,10 +311,11 @@ object ArProjectionUtils {
             effectiveSensorH = orientedSensorW / viewAspect
         }
 
-        val hFov = Math.toDegrees(2.0 * atan((effectiveSensorW / (2.0 * focalLengthMm))))
+        val effectiveFocalMm = focalLengthMm * zoomRatio.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.5f, 20f).let { it ?: 1f }
+        val hFov = Math.toDegrees(2.0 * atan((effectiveSensorW / (2.0 * effectiveFocalMm))))
             .toFloat()
             .coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
-        val vFov = Math.toDegrees(2.0 * atan((effectiveSensorH / (2.0 * focalLengthMm))))
+        val vFov = Math.toDegrees(2.0 * atan((effectiveSensorH / (2.0 * effectiveFocalMm))))
             .toFloat()
             .coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
 
@@ -167,7 +323,7 @@ object ArProjectionUtils {
     }
 
     /**
-     * Converts a focal length / sensor dimension FOV check helper for rectilinear validation.
+     * Converts an angle in degrees to its tangent for rectilinear validation.
      */
     internal fun tanDeg(degrees: Float): Float = tan(Math.toRadians(degrees.toDouble())).toFloat()
 }

@@ -3,6 +3,8 @@ package com.compass.app.core.heading
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.compass.app.core.location.LocationRepository
+import com.compass.app.core.time.SystemTimeProvider
+import com.compass.app.core.time.TimeProvider
 import com.compass.app.data.HeadingSmoothing
 import com.compass.app.data.InterferenceSensitivity
 import com.compass.app.data.NorthMode
@@ -160,6 +162,7 @@ class AndroidHeadingRepository(
     context: Context,
     private val settingsRepository: SettingsRepository,
     private val locationRepository: LocationRepository,
+    private val timeProvider: TimeProvider = SystemTimeProvider(),
 ) : HeadingRepository {
 
     private val appContext = context.applicationContext
@@ -202,7 +205,7 @@ class AndroidHeadingRepository(
                             latitude = loc.latitude,
                             longitude = loc.longitude,
                             altitudeMeters = loc.altitudeMeters ?: 0.0,
-                            nowMillis = System.currentTimeMillis(),
+                            nowMillis = timeProvider.nowMillis(),
                         )
                     }.getOrNull()
                     coordinator.updateDeclination(dec)

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.compass.app.R
 import com.compass.app.data.AppSettings
@@ -181,23 +182,61 @@ internal fun CompassTabContent(
 
     val isTrueNorthActive = settings.northMode == NorthMode.TRUE_NORTH && declinationDegrees != null
     val locationGranted = locationController.status as? LocationStatus.Granted
+    val observerElevationMeters = locationGranted?.let { it.mslAltitudeMeters ?: it.altitudeMeters } ?: 0.0
+    val timeTravelOffsetMs by appContainer.timeProvider.timeTravelOffsetMillis.collectAsStateWithLifecycle()
 
     var sunMoonSnapshot by remember { mutableStateOf<SunMoonSnapshot?>(null) }
-    LaunchedEffect(isSunMoonEnabled, locationGranted?.latitude, locationGranted?.longitude, lifecycleOwner) {
+    LaunchedEffect(
+        isSunMoonEnabled,
+        locationGranted?.latitude,
+        locationGranted?.longitude,
+        observerElevationMeters,
+        timeTravelOffsetMs,
+        lifecycleOwner,
+    ) {
         if (!isSunMoonEnabled || locationGranted == null) {
             sunMoonSnapshot = null
         } else {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     runCatching {
-                        val now = System.currentTimeMillis()
+                        val now = appContainer.timeProvider.nowMillis()
+                        val tz = appContainer.timeProvider.timeZone()
                         sunMoonSnapshot = SunMoonSnapshot(
-                            sunPosition = SunMoonUtils.sunPosition(locationGranted.latitude, locationGranted.longitude, now),
-                            moonPosition = SunMoonUtils.moonPosition(locationGranted.latitude, locationGranted.longitude, now),
-                            sunTimes = SunMoonUtils.sunTimes(locationGranted.latitude, locationGranted.longitude, now),
+                            sunPosition = SunMoonUtils.sunPosition(
+                                lat = locationGranted.latitude,
+                                lon = locationGranted.longitude,
+                                timeMillis = now,
+                                elevationMeters = observerElevationMeters,
+                            ),
+                            moonPosition = SunMoonUtils.moonPosition(
+                                lat = locationGranted.latitude,
+                                lon = locationGranted.longitude,
+                                timeMillis = now,
+                                elevationMeters = observerElevationMeters,
+                            ),
+                            sunTimes = SunMoonUtils.sunTimes(
+                                lat = locationGranted.latitude,
+                                lon = locationGranted.longitude,
+                                dateMillis = now,
+                                timeZone = tz,
+                                elevationMeters = observerElevationMeters,
+                            ),
                             moonPhase = SunMoonUtils.moonPhase(now),
-                            goldenBlueHours = SunMoonUtils.goldenAndBlueHours(locationGranted.latitude, locationGranted.longitude, now),
-                            riseSetAzimuths = SunMoonUtils.sunRiseSetAzimuths(locationGranted.latitude, locationGranted.longitude, now),
+                            goldenBlueHours = SunMoonUtils.goldenAndBlueHours(
+                                lat = locationGranted.latitude,
+                                lon = locationGranted.longitude,
+                                dateMillis = now,
+                                timeZone = tz,
+                                elevationMeters = observerElevationMeters,
+                            ),
+                            riseSetAzimuths = SunMoonUtils.sunRiseSetAzimuths(
+                                lat = locationGranted.latitude,
+                                lon = locationGranted.longitude,
+                                dateMillis = now,
+                                timeZone = tz,
+                                elevationMeters = observerElevationMeters,
+                            ),
                         )
                     }.onFailure { err ->
                         AppErrorReporter.recordError("SunMoon", err)
