@@ -82,7 +82,7 @@ fun PanchangScreen(
         },
     )
     val uiState by panchangViewModel.uiState.collectAsStateWithLifecycle()
-    val locationStatus = rememberLocationState()
+    val locationController = rememberLocationState()
     val savedPlaces: List<Waypoint> = (waypointsState as? WaypointsLoadState.Ready)?.waypoints.orEmpty()
 
     var showLocationSheet by remember { mutableStateOf(false) }
@@ -99,7 +99,7 @@ fun PanchangScreen(
         }
     }
 
-    val gpsGranted = locationStatus as? LocationStatus.Granted
+    val gpsGranted = locationController.status as? LocationStatus.Granted
     LaunchedEffect(settings, gpsGranted?.latitude, gpsGranted?.longitude, gpsGranted?.altitudeMeters) {
         panchangViewModel.onInputsChanged(
             settings = settings,

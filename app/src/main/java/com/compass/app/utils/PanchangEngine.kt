@@ -274,7 +274,7 @@ object PanchangEngine {
         timeZone: TimeZone = TimeZone.getDefault(),
     ): SolarDayEvents {
         val dayStart = localMidnightMillis(year, month1Based, day, timeZone)
-        val dayEnd = dayStart + DAY_MS
+        val dayEnd = nextLocalMidnightMillis(year, month1Based, day, timeZone)
         val dipDeg = if (applyElevationCorrection) PlannerAstronomy.horizonDipDeg(elevationMeters) else 0.0
         val thresholdDeg = PlannerAstronomy.SUNRISE_SUNSET_ALT_DEG + dipDeg
 
@@ -467,10 +467,10 @@ object PanchangEngine {
         )
 
         val dayStart = solar.localMidnightMillis
-        val dayEnd = dayStart + DAY_MS
+        val dayEnd = nextLocalMidnightMillis(year, month1Based, day, timeZone)
         val referenceMillis = solar.sunriseMillis ?: solar.solarNoonMillis
         val hinduWindowStart = solar.sunriseMillis?.coerceAtMost(dayStart) ?: dayStart
-        val hinduWindowEnd = nextSolar.sunriseMillis?.coerceAtLeast(dayEnd) ?: (referenceMillis + DAY_MS)
+        val hinduWindowEnd = nextSolar.sunriseMillis?.coerceAtLeast(dayEnd) ?: dayEnd
 
         val refCal = Calendar.getInstance(timeZone).apply { timeInMillis = referenceMillis }
         val weekday = refCal.get(Calendar.DAY_OF_WEEK)
@@ -794,13 +794,14 @@ object PanchangEngine {
 
         for (d in 1..daysInMonth) {
             val dayStart = localMidnightMillis(year, month1Based, d, timeZone)
+            val dayEnd = nextLocalMidnightMillis(year, month1Based, d, timeZone)
             // Fast sunrise/sunset approximation (~6am & ~6pm refined only via solar elevation)
             val approxRise = dayStart + 6L * 3_600_000L
             val approxSet = dayStart + 18L * 3_600_000L
             val rise = findAltitudeCrossing(
                 PlannerBody.SUN,
                 dayStart,
-                dayStart + DAY_MS,
+                dayEnd,
                 PlannerAstronomy.SUNRISE_SUNSET_ALT_DEG,
                 rising = true,
                 latDeg = latDeg,
@@ -811,7 +812,7 @@ object PanchangEngine {
             val set = findAltitudeCrossing(
                 PlannerBody.SUN,
                 dayStart,
-                dayStart + DAY_MS,
+                dayEnd,
                 PlannerAstronomy.SUNRISE_SUNSET_ALT_DEG,
                 rising = false,
                 latDeg = latDeg,
@@ -827,7 +828,7 @@ object PanchangEngine {
 
             val moonSid = moonSiderealLongitudeDeg(rise, ayanamsa)
             val nakIdx = (floor(moonSid / NAKSHATRA_SPAN_DEG).toInt() + 1).coerceIn(1, 27)
-            val sunSidEnd = sunSiderealLongitudeDeg(dayStart + DAY_MS - 60_000L, ayanamsa)
+            val sunSidEnd = sunSiderealLongitudeDeg(dayEnd - 60_000L, ayanamsa)
             val sunSidStart = sunSiderealLongitudeDeg(dayStart, ayanamsa)
             val rashiStart = floor(sunSidStart / 30.0).toInt().coerceIn(0, 11)
             val rashiEnd = floor(sunSidEnd / 30.0).toInt().coerceIn(0, 11)
@@ -979,6 +980,14 @@ object PanchangEngine {
             clear()
             set(year, month1Based - 1, day, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    internal fun nextLocalMidnightMillis(year: Int, month1Based: Int, day: Int, timeZone: TimeZone): Long =
+        Calendar.getInstance(timeZone).apply {
+            clear()
+            set(year, month1Based - 1, day, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_MONTH, 1)
         }.timeInMillis
 
     internal fun findAltitudeCrossing(

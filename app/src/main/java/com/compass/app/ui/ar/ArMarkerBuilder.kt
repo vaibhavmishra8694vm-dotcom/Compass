@@ -10,6 +10,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.compass.app.data.DistanceUnit
 import com.compass.app.data.Waypoint
+import com.compass.app.sensors.formatCelestialTurnDirectionLabel
 import com.compass.app.utils.BacktrackGuidance
 import com.compass.app.utils.CelestialPosition
 import com.compass.app.utils.Formatters
@@ -78,6 +79,7 @@ internal fun buildArMarkers(
     sunLabel: String,
     moonLabel: String,
     distanceUnit: DistanceUnit,
+    activeHeadingDegrees: Float? = null,
 ): List<ArMarkerItem> = buildList {
     if (backtrackGuidance != null && !backtrackGuidance.hasArrived && backtrackBearingOnDial != null) {
         add(
@@ -131,28 +133,42 @@ internal fun buildArMarkers(
         )
     }
     if (sunAzimuthOnDial != null && currentCelestial != null) {
+        val sunAltFloat = currentCelestial.sunPosition.altitudeDegrees.toFloat()
         add(
             ArMarkerItem(
                 id = "sun",
                 label = sunLabel,
                 subtitle = "${currentCelestial.sunPosition.altitudeDegrees.roundToInt()}°",
                 bearingOnDialDegrees = sunAzimuthOnDial,
-                altitudeDegrees = currentCelestial.sunPosition.altitudeDegrees.toFloat(),
+                altitudeDegrees = sunAltFloat,
                 color = Color(0xFFFBBF24),
                 icon = Icons.Outlined.WbSunny,
+                accessibilityLabel = formatCelestialTurnDirectionLabel(
+                    bodyName = sunLabel,
+                    azimuthDeg = sunAzimuthOnDial,
+                    altitudeDeg = sunAltFloat,
+                    currentHeadingDeg = activeHeadingDegrees,
+                ),
             )
         )
     }
     if (moonAzimuthOnDial != null && currentCelestial != null) {
+        val moonAltFloat = currentCelestial.moonPosition.altitudeDegrees.toFloat()
         add(
             ArMarkerItem(
                 id = "moon",
                 label = moonLabel,
                 subtitle = "${currentCelestial.moonPosition.altitudeDegrees.roundToInt()}°",
                 bearingOnDialDegrees = moonAzimuthOnDial,
-                altitudeDegrees = currentCelestial.moonPosition.altitudeDegrees.toFloat(),
+                altitudeDegrees = moonAltFloat,
                 color = Color(0xFF93C5FD),
                 icon = Icons.Outlined.NightsStay,
+                accessibilityLabel = formatCelestialTurnDirectionLabel(
+                    bodyName = moonLabel,
+                    azimuthDeg = moonAzimuthOnDial,
+                    altitudeDeg = moonAltFloat,
+                    currentHeadingDeg = activeHeadingDegrees,
+                ),
             )
         )
     }

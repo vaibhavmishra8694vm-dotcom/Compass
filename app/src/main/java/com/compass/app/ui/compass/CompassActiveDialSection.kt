@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.compass.app.R
 import com.compass.app.sensors.SensorAccuracy
+import com.compass.app.sensors.formatCelestialTurnDirectionLabel
 import com.compass.app.sensors.roundedDegrees
 import com.compass.app.utils.DirectionUtils
 import com.compass.app.utils.VastuZone
@@ -75,8 +76,31 @@ internal fun ActiveCompassSection(
     val displayDegrees = headingDegrees.roundedDegrees()
     val cardinalAbbr = DirectionUtils.getCardinalDirection(headingDegrees)
     val cardinalFull = DirectionUtils.getCardinalFullName(headingDegrees)
-    val dialDesc = stringResource(R.string.compass_dial_description, displayDegrees, cardinalFull)
-    val tapeDesc = stringResource(R.string.compass_tape_description, displayDegrees, cardinalFull)
+    val baseDialDesc = stringResource(R.string.compass_dial_description, displayDegrees, cardinalFull)
+    val baseTapeDesc = stringResource(R.string.compass_tape_description, displayDegrees, cardinalFull)
+    val sunHint = if (isSunAboveHorizon && sunAzimuthOnDialDegrees != null) {
+        formatCelestialTurnDirectionLabel(
+            bodyName = stringResource(R.string.sun_label),
+            azimuthDeg = sunAzimuthOnDialDegrees,
+            altitudeDeg = null,
+            currentHeadingDeg = headingDegrees,
+        )
+    } else {
+        null
+    }
+    val moonHint = if (isMoonAboveHorizon && moonAzimuthOnDialDegrees != null) {
+        formatCelestialTurnDirectionLabel(
+            bodyName = stringResource(R.string.moon_label),
+            azimuthDeg = moonAzimuthOnDialDegrees,
+            altitudeDeg = null,
+            currentHeadingDeg = headingDegrees,
+        )
+    } else {
+        null
+    }
+    val celestialSuffix = listOfNotNull(sunHint, moonHint).joinToString("; ")
+    val dialDesc = if (celestialSuffix.isNotEmpty()) "$baseDialDesc ($celestialSuffix)" else baseDialDesc
+    val tapeDesc = if (celestialSuffix.isNotEmpty()) "$baseTapeDesc ($celestialSuffix)" else baseTapeDesc
     val needsCalibration = accuracy == SensorAccuracy.LOW || accuracy == SensorAccuracy.UNRELIABLE
 
     Column(

@@ -274,7 +274,8 @@ object ArProjectionUtils {
     /**
      * Computes effective horizontal and vertical FOV in degrees for a CameraX `PreviewView`
      * configured with `FILL_CENTER`, accounting for sensor orientation relative to display
-     * rotation, active zoom ratio, and center-cropping.
+     * rotation, optional CameraX Preview stream aspect ratio ([streamAspect]), active zoom ratio,
+     * and center-cropping.
      */
     fun computeEffectiveFovDegrees(
         sensorWidthMm: Float,
@@ -285,6 +286,7 @@ object ArProjectionUtils {
         sensorOrientationDeg: Int,
         displayRotationDeg: Int = 0,
         zoomRatio: Float = 1f,
+        streamAspect: Float? = null,
     ): Pair<Float, Float> {
         if (sensorWidthMm <= 0f || sensorHeightMm <= 0f || focalLengthMm <= 0f ||
             viewWidthPx <= 0f || viewHeightPx <= 0f
@@ -300,15 +302,27 @@ object ArProjectionUtils {
         val sensorAspect = orientedSensorW / orientedSensorH
         val viewAspect = viewWidthPx / viewHeightPx
 
-        // With FILL_CENTER, the wider dimension gets cropped while the narrower one keeps full span
+        // Stage 1: Camera2 crops the active sensor array to the selected Preview stream aspect ratio (if known).
+        val targetStreamAspect = streamAspect?.takeIf { it.isFinite() && it > 0f } ?: sensorAspect
+        val streamSensorW: Float
+        val streamSensorH: Float
+        if (targetStreamAspect < sensorAspect) {
+            streamSensorH = orientedSensorH
+            streamSensorW = orientedSensorH * targetStreamAspect
+        } else {
+            streamSensorW = orientedSensorW
+            streamSensorH = orientedSensorW / targetStreamAspect
+        }
+
+        // Stage 2: PreviewView(FILL_CENTER) center-crops the Preview stream to the viewport aspect ratio.
         val effectiveSensorW: Float
         val effectiveSensorH: Float
-        if (viewAspect < sensorAspect) {
-            effectiveSensorH = orientedSensorH
-            effectiveSensorW = orientedSensorH * viewAspect
+        if (viewAspect < targetStreamAspect) {
+            effectiveSensorH = streamSensorH
+            effectiveSensorW = streamSensorH * viewAspect
         } else {
-            effectiveSensorW = orientedSensorW
-            effectiveSensorH = orientedSensorW / viewAspect
+            effectiveSensorW = streamSensorW
+            effectiveSensorH = streamSensorW / viewAspect
         }
 
         val effectiveFocalMm = focalLengthMm * zoomRatio.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.5f, 20f).let { it ?: 1f }

@@ -522,6 +522,7 @@ class AndroidLocationRepository(
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun unregisterAllListeners() {
         val lm = locationManagerRef ?: return
         registeredListeners.forEach { listener ->

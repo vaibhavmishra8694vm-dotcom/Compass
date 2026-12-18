@@ -34,6 +34,7 @@ internal const val ROUTE_PLANNER = "planner"
 internal const val ROUTE_PANCHANG = "panchang"
 internal const val ROUTE_NAMAZ = "namaz"
 internal const val ROUTE_ABOUT = "about"
+internal const val ROUTE_HEADING_DIAGNOSTICS = "heading_diagnostics"
 internal const val ROUTE_VERIFY_ONLINE = "verify_online"
 internal const val ROUTE_VERIFY_ONLINE_SUN = "verify_online_sun"
 internal const val ROUTE_VERIFY_ONLINE_PRAYER = "verify_online_prayer"
@@ -388,11 +389,24 @@ internal fun CompassAppNavHost(
                         .clearResults()
                 },
                 onOpenAboutScreen = { navigateSingleTop(ROUTE_ABOUT) },
+                onClearCompassCalibration = viewModel::clearCompassCalibration,
+                onClearArAlignment = viewModel::clearArAlignment,
+                onClearLevelCalibration = viewModel::clearLevelCalibration,
+                onResetAllCalibrations = viewModel::clearAllCalibrations,
+                onOpenDiagnostics = { navigateSingleTop(ROUTE_HEADING_DIAGNOSTICS) },
             )
         }
 
         composable(ROUTE_ABOUT) {
             com.compass.app.ui.settings.AboutScreen(
+                isDarkTheme = isDarkTheme,
+                onNavigateBack = ::popBackSafely,
+                onOpenDiagnostics = { navigateSingleTop(ROUTE_HEADING_DIAGNOSTICS) },
+            )
+        }
+
+        composable(ROUTE_HEADING_DIAGNOSTICS) {
+            com.compass.app.ui.settings.HeadingDiagnosticsScreen(
                 isDarkTheme = isDarkTheme,
                 onNavigateBack = ::popBackSafely,
             )

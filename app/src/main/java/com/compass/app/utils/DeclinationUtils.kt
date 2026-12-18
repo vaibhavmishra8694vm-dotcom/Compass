@@ -12,6 +12,41 @@ import kotlin.math.abs
 object DeclinationUtils {
 
     /**
+     * Full World Magnetic Model (WMM) geomagnetic field vector components at a location/time.
+     * Field strengths are converted from nanoteslas (Android API) to microteslas (µT).
+     */
+    data class ExpectedGeomagneticField(
+        val totalIntensityUt: Float,
+        val horizontalStrengthUt: Float,
+        val inclinationDipDeg: Float,
+        val declinationDeg: Float,
+    )
+
+    /**
+     * Computes expected Earth geomagnetic field components (total µT, horizontal µT, dip °,
+     * and declination °) from Android's offline WMM [GeomagneticField].
+     */
+    fun getExpectedField(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double = 0.0,
+        timeMillis: Long = System.currentTimeMillis(),
+    ): ExpectedGeomagneticField {
+        val field = GeomagneticField(
+            latitude.toFloat(),
+            longitude.toFloat(),
+            altitudeMeters.toFloat(),
+            timeMillis,
+        )
+        return ExpectedGeomagneticField(
+            totalIntensityUt = field.fieldStrength / 1000f,
+            horizontalStrengthUt = field.horizontalStrength / 1000f,
+            inclinationDipDeg = field.inclination,
+            declinationDeg = field.declination,
+        )
+    }
+
+    /**
      * Computes magnetic declination in degrees (East positive, West negative) for the given
      * WGS84 coordinates, altitude in meters, and epoch timestamp.
      */
@@ -20,15 +55,12 @@ object DeclinationUtils {
         longitude: Double,
         altitudeMeters: Double = 0.0,
         timeMillis: Long = System.currentTimeMillis(),
-    ): Float {
-        val field = GeomagneticField(
-            latitude.toFloat(),
-            longitude.toFloat(),
-            altitudeMeters.toFloat(),
-            timeMillis,
-        )
-        return field.declination
-    }
+    ): Float = getExpectedField(
+        latitude = latitude,
+        longitude = longitude,
+        altitudeMeters = altitudeMeters,
+        timeMillis = timeMillis,
+    ).declinationDeg
 
     /**
      * Formats declination degrees concisely, e.g. "+3.2° E" or "-11.4° W".

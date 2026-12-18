@@ -432,4 +432,31 @@ class PanchangAndPrayerEngineTest {
         )
         assertTrue(feb19.isRamadan)
     }
+
+    @Test
+    fun dstTransitionDays_preserveExactLocalCivilBoundariesAndSolarEvents() {
+        val nyTz = TimeZone.getTimeZone("America/New_York")
+        val nyLat = 40.7128
+        val nyLon = -74.0060
+
+        // 2024-03-10: Spring forward (23-hour day)
+        val springStart = PanchangEngine.localMidnightMillis(2024, 3, 10, nyTz)
+        val springEnd = PanchangEngine.nextLocalMidnightMillis(2024, 3, 10, nyTz)
+        assertEquals(23L * 3_600_000L, springEnd - springStart)
+        val springSolar = PanchangEngine.computeSolarDayEvents(2024, 3, 10, nyLat, nyLon, timeZone = nyTz)
+        assertNotNull(springSolar.sunriseMillis)
+        assertNotNull(springSolar.sunsetMillis)
+        assertTrue((springSolar.sunriseMillis ?: 0L) in springStart..springEnd)
+        assertTrue((springSolar.sunsetMillis ?: 0L) in springStart..springEnd)
+
+        // 2024-11-03: Fall back (25-hour day)
+        val fallStart = PanchangEngine.localMidnightMillis(2024, 11, 3, nyTz)
+        val fallEnd = PanchangEngine.nextLocalMidnightMillis(2024, 11, 3, nyTz)
+        assertEquals(25L * 3_600_000L, fallEnd - fallStart)
+        val fallSolar = PanchangEngine.computeSolarDayEvents(2024, 11, 3, nyLat, nyLon, timeZone = nyTz)
+        assertNotNull(fallSolar.sunriseMillis)
+        assertNotNull(fallSolar.sunsetMillis)
+        assertTrue((fallSolar.sunriseMillis ?: 0L) in fallStart..fallEnd)
+        assertTrue((fallSolar.sunsetMillis ?: 0L) in fallStart..fallEnd)
+    }
 }

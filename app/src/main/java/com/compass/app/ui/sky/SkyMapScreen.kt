@@ -47,6 +47,7 @@ import com.compass.app.data.WaypointsLoadState
 import com.compass.app.location.LocationStatus
 import com.compass.app.location.rememberLocationState
 import com.compass.app.sensors.CompassSensorStatus
+import com.compass.app.sensors.effectiveArAlignmentDeg
 import com.compass.app.sensors.rememberCompassHeading
 import com.compass.app.sensors.rememberSkyOrientation
 import com.compass.app.ui.CompassViewModel
@@ -259,13 +260,24 @@ fun SkyMapScreen(
         declinationDeg = effectiveDeclinationDeg,
     )
 
-    // Apply Sky Align offset purely as a World-Up quaternion rotation on top of the sensor quaternion
+    val appContainer = remember(context) { AppContainer.getInstance(context.applicationContext) }
+    val localArOffsetDeg = remember(settings.arAlignment, realTimeTickMs / 60_000L) {
+        if (settings.arAlignment.applyToWholeCompass) {
+            0.0
+        } else {
+            effectiveArAlignmentDeg(settings.arAlignment, appContainer.timeProvider.nowMillis()).toDouble()
+        }
+    }
+
+    // Apply Sky Align + isolated AR alignment offset purely as a World-Up quaternion rotation on top of the sensor quaternion
     val alignedSensorBasis = remember(
         skyOrientation.worldQuaternion,
         skyOrientation.displayRotation,
         skyAlignOffsetDeg,
+        localArOffsetDeg,
     ) {
-        val alignedQuat = SkyQuaternion.fromYawClockwiseDeg(skyAlignOffsetDeg) * skyOrientation.worldQuaternion
+        val alignedQuat = SkyQuaternion.fromYawClockwiseDeg(skyAlignOffsetDeg + localArOffsetDeg) *
+            skyOrientation.worldQuaternion
         alignedQuat.toCameraBasisEnu(skyOrientation.displayRotation)
     }
     val activeBasis = remember(sensorsNeeded, skyOrientation.isActive, alignedSensorBasis, manualCamera) {

@@ -1486,12 +1486,12 @@
     <string name="level_calibration_offset_summary_format">Offset: pitch %1$+.1f°, roll %2$+.1f°</string>
 
     <string name="trip_distance_uncertainty_format">±%1$d m GPS</string>
-    <string name="gps_accuracy_dominance_note">WGS-84 math (&lt;0.01% error). Real-world accuracy is dominated by GPS (~5–15 m outdoors, more indoors).</string>
+    <string name="gps_accuracy_dominance_note" formatted="false">WGS-84 math (&lt;0.01% error). Real-world accuracy is dominated by GPS (~5–15 m outdoors, more indoors).</string>
     <string name="gps_accuracy_short_note_format">GPS ±%1$d m · real error ~5–15 m outdoors, more indoors</string>
 
     <string name="settings_compass_mag_bias_title">Use calibrated magnetometer bias</string>
-    <string name="settings_compass_mag_bias_active_subtitle">Applies Metal Detector sphere-fit hard-iron offset (%1$.1f µT) to compass heading.</string>
-    <string name="settings_compass_mag_bias_unavailable_subtitle">Run the 3D sphere-fit calibration in Metal Detector first to enable this option.</string>
+    <string name="settings_compass_mag_bias_active_subtitle">Applies dedicated Compass sphere-fit hard-iron offset (%1$.1f µT) to heading.</string>
+    <string name="settings_compass_mag_bias_unavailable_subtitle">Run Compass 3D calibration first to enable dedicated hard-iron compensation.</string>
 
     <string name="settings_about_accuracy_title">About accuracy</string>
     <string name="settings_about_accuracy_subtitle">Expected precision and hardware limits for every feature</string>
@@ -1672,6 +1672,51 @@
     <string name="sky_birthday_action_back_to_now">Back to now</string>
     <string name="sky_birthday_action_details">Details</string>
     <string name="sky_birthday_details_title">Birthday Sky Details</string>
+
+    <!-- Phase 2: Disturbance Detector, Heading Diagnostics, Calibration Hygiene & AR Sun/Moon Check -->
+    <string name="heading_disturbance_warning">Heading unreliable here, move away from metal</string>
+    <string name="diagnostics_screen_title">Heading Diagnostics</string>
+    <string name="diagnostics_unlocked_notice">Heading Diagnostics unlocked</string>
+    <string name="diagnostics_version_tap_hint_format">%1$d more taps to open Heading Diagnostics</string>
+    <string name="diagnostics_section_disturbance">Disturbance Detector</string>
+    <string name="diagnostics_section_magnetometer">Magnetometer (µT)</string>
+    <string name="diagnostics_section_expected_field">Earth WMM Expected vs Measured</string>
+    <string name="diagnostics_section_pipeline">Heading Pipeline Stages</string>
+    <string name="diagnostics_section_sensors">Sensors, Posture &amp; AR Error Budget</string>
+    <string name="diagnostics_status_clear">Clear — magnetic field and dip match Earth model</string>
+
+    <string name="settings_section_calibration">Calibration</string>
+    <string name="settings_cal_compass_title">Compass 3D Bias Calibration</string>
+    <string name="settings_cal_ar_title">AR / Sky Visual Alignment</string>
+    <string name="settings_cal_level_title">Bubble Level Calibration</string>
+    <string name="settings_cal_metal_title">Metal Detector Baseline</string>
+    <string name="settings_cal_clear_compass">Clear compass calibration</string>
+    <string name="settings_cal_clear_ar">Clear AR alignment</string>
+    <string name="settings_cal_clear_level">Clear level offset</string>
+    <string name="settings_cal_reset_all">Reset all calibrations</string>
+    <string name="settings_cal_reset_all_subtitle">Clears Compass bias, AR alignment, Level offset, and Metal Detector baseline</string>
+    <string name="settings_cal_status_expired">Expired (recalibrate recommended)</string>
+
+    <string name="compass_3d_cal_title">Compass 3D Bias Calibration</string>
+    <string name="compass_3d_cal_start">Start 3D figure-8 fit</string>
+    <string name="compass_3d_cal_cancel">Stop</string>
+    <string name="compass_3d_cal_collecting_format">Rotate phone in slow 3D figure-8 (%1$d/8 octants, %2$d samples)</string>
+    <string name="compass_3d_cal_success_format">Saved Compass bias (RMS %1$.2f µT, field %2$.1f µT)</string>
+    <string name="compass_3d_cal_rejected_expected" formatted="false">Rejected: fitted field deviates over 15% from expected Earth field here.</string>
+    <string name="compass_3d_cal_rejected_rms">Fit error too high (RMS ≥ 1.5 µT). Move away from metal and retry smoothly.</string>
+
+    <string name="ar_align_chip_label">Align Sun/Moon</string>
+    <string name="ar_align_sheet_title">AR Sun &amp; Moon Alignment Check</string>
+    <string name="ar_align_eye_safety_warning">Eye safety warning: NEVER look directly at the Sun through the camera lens or with naked eyes. Align using shadows, the Moon, or keep the Sun dimmer/indirect on screen.</string>
+    <string name="ar_align_pick_body_label">Reference celestial body on crosshair</string>
+    <string name="ar_align_offset_label_format">AR visual offset: %1$+.1f° (clamped ±15°, expires in 24 h)</string>
+    <string name="ar_align_snap_to_crosshair">Center crosshair on selected body azimuth</string>
+    <string name="ar_align_apply_global_title">Apply to the whole compass</string>
+    <string name="ar_align_apply_global_warning">Off by default. Turn this on only if the phone compass has a steady error everywhere. Do NOT apply a local steel/building distortion near you to Qibla, Backtrack, or the main Compass.</string>
+    <string name="ar_align_save_button">Save alignment</string>
+    <string name="ar_align_clear_button">Clear</string>
+    <string name="ar_align_remaining_error_format">Remaining error: %1$+.1f° (crosshair %2$d° vs %3$s %4$d°)</string>
+    <string name="ar_align_clamped_note">Clamped to ±15° limit — move away from metal if error is larger.</string>
 </resources>
 
 

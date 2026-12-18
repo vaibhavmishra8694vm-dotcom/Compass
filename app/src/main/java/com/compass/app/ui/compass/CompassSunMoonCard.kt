@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.compass.app.R
 import com.compass.app.data.TimeFormat
 import com.compass.app.location.LocationStatus
+import com.compass.app.sensors.formatCelestialTurnDirectionLabel
 import com.compass.app.utils.CelestialPosition
 import com.compass.app.utils.Formatters
 import com.compass.app.utils.GoldenBlueHourTimes
@@ -69,6 +70,9 @@ fun SunMoonInfoCard(
     goldenBlueHours: GoldenBlueHourTimes? = null,
     timeFormat: TimeFormat = TimeFormat.HOUR_12,
     onVerifySunTimesOnline: (() -> Unit)? = null,
+    currentHeadingDegrees: Float? = null,
+    sunAzimuthOnDialDeg: Float? = null,
+    moonAzimuthOnDialDeg: Float? = null,
 ) {
     Surface(
         modifier = modifier
@@ -153,6 +157,19 @@ fun SunMoonInfoCard(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.testTag("sun_position_text"),
                         )
+                        if (currentHeadingDegrees != null) {
+                            Text(
+                                text = formatCelestialTurnDirectionLabel(
+                                    bodyName = stringResource(R.string.sun_label),
+                                    azimuthDeg = sunAzimuthOnDialDeg ?: sunPosition.azimuthDegrees.toFloat(),
+                                    altitudeDeg = sunPosition.altitudeDegrees.toFloat(),
+                                    currentHeadingDeg = currentHeadingDegrees,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("sun_turn_direction_text"),
+                            )
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -223,6 +240,19 @@ fun SunMoonInfoCard(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.testTag("moon_position_text"),
                             )
+                            if (currentHeadingDegrees != null) {
+                                Text(
+                                    text = formatCelestialTurnDirectionLabel(
+                                        bodyName = stringResource(R.string.moon_label),
+                                        azimuthDeg = moonAzimuthOnDialDeg ?: moonPosition.azimuthDegrees.toFloat(),
+                                        altitudeDeg = moonPosition.altitudeDegrees.toFloat(),
+                                        currentHeadingDeg = currentHeadingDegrees,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("moon_turn_direction_text"),
+                                )
+                            }
                         }
                     }
 

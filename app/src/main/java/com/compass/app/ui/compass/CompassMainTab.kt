@@ -157,7 +157,7 @@ internal fun CompassTabContent(
         verticalMode = settings.verticalMode,
         interferenceWarningEnabled = settings.magneticInterferenceWarningEnabled,
         interferenceSensitivity = settings.interferenceSensitivity,
-        sensorBias = settings.metalDetectorSensorBias,
+        sensorBias = settings.compassCalibration.bias,
         useCompassBias = settings.useCompassMagnetometerBias,
     )
     val sensorStatus = headingState.sensorStatus
@@ -419,12 +419,18 @@ internal fun CompassTabContent(
             modifier = Modifier.padding(bottom = 10.dp),
         )
 
+        val showDisturbanceBanner = activeSensor?.isDisturbed == true ||
+            (settings.magneticInterferenceWarningEnabled && activeSensor?.isMagneticInterference == true)
         AnimatedVisibility(
-            visible = settings.magneticInterferenceWarningEnabled && activeSensor?.isMagneticInterference == true,
+            visible = showDisturbanceBanner,
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            MagneticInterferenceBanner(isDarkTheme = isDarkTheme, modifier = Modifier.padding(bottom = 14.dp))
+            MagneticInterferenceBanner(
+                isDarkTheme = isDarkTheme,
+                message = activeSensor?.disturbanceMessage,
+                modifier = Modifier.padding(bottom = 14.dp),
+            )
         }
 
         when (sensorStatus) {
@@ -579,6 +585,8 @@ internal fun CompassTabContent(
             onOpenPanchang = onOpenPanchang,
             onOpenNamaz = onOpenNamaz,
             onVerifySunTimesOnline = onVerifySunTimesOnline,
+            sunAzimuthOnDial = sunAzimuthOnDial,
+            moonAzimuthOnDial = moonAzimuthOnDial,
         )
     }
 

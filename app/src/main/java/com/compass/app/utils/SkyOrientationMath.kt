@@ -9,6 +9,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -500,7 +501,11 @@ class SkyQuaternionSmoother {
         current = null
     }
 
-    fun update(target: SkyQuaternion, smoothing: HeadingSmoothing): SkyQuaternion {
+    fun update(
+        target: SkyQuaternion,
+        smoothing: HeadingSmoothing,
+        deltaTimeMs: Long = 20L,
+    ): SkyQuaternion {
         val normTarget = target.normalized()
         val prev = current
         if (prev == null) {
@@ -510,12 +515,14 @@ class SkyQuaternionSmoother {
 
         val angleDeg = SkyQuaternion.angularDistanceDeg(prev, normTarget)
         val baseAlpha = smoothing.stillAlpha.toDouble().coerceIn(0.04, 0.35)
-        val alpha = when {
+        val rawAlpha = when {
             angleDeg >= 15.0 -> 0.65
             angleDeg >= 5.0 -> baseAlpha + (0.65 - baseAlpha) * ((angleDeg - 5.0) / 10.0)
             else -> baseAlpha
         }
-        val next = SkyQuaternion.slerpShortestPath(prev, normTarget, alpha)
+        val dtRatio = deltaTimeMs.coerceIn(1L, 250L) / 20.0
+        val effectiveAlpha = (1.0 - (1.0 - rawAlpha).pow(dtRatio)).coerceIn(0.01, 0.98)
+        val next = SkyQuaternion.slerpShortestPath(prev, normTarget, effectiveAlpha)
         current = next
         return next
     }

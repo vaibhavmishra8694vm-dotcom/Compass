@@ -68,6 +68,7 @@ internal fun CameraXPreviewSurface(
     onCameraBound: (Camera) -> Unit,
     onCameraUnavailable: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    onPreviewAttached: ((Preview) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -117,6 +118,7 @@ internal fun CameraXPreviewSurface(
                     provider.unbindAll()
                     val camera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
                     isBound = true
+                    onPreviewAttached?.invoke(preview)
                     onCameraBound(camera)
                 } catch (err: Throwable) {
                     isBound = false
@@ -190,6 +192,7 @@ internal fun extractCameraFovDegrees(
     viewWidthPx: Float,
     viewHeightPx: Float,
     context: Context? = null,
+    preview: Preview? = null,
 ): Pair<Float, Float> {
     return try {
         val camera2Info = Camera2CameraInfo.from(camera.cameraInfo)
@@ -219,6 +222,19 @@ internal fun extractCameraFovDegrees(
         val zoomRatio = runCatching {
             camera.cameraInfo.zoomState.value?.zoomRatio
         }.getOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val streamAspect = runCatching {
+            preview?.resolutionInfo?.let { info ->
+                val rect = info.cropRect
+                val rawW = if (rect.width() > 0) rect.width().toFloat() else info.resolution.width.toFloat()
+                val rawH = if (rect.height() > 0) rect.height().toFloat() else info.resolution.height.toFloat()
+                if (rawW > 0f && rawH > 0f) {
+                    val rot = ((info.rotationDegrees % 360) + 360) % 360
+                    if (rot == 90 || rot == 270) rawH / rawW else rawW / rawH
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
         ArProjectionUtils.computeEffectiveFovDegrees(
             sensorWidthMm = widthMm,
             sensorHeightMm = heightMm,
@@ -228,6 +244,7 @@ internal fun extractCameraFovDegrees(
             sensorOrientationDeg = sensorOrientation,
             displayRotationDeg = displayRot,
             zoomRatio = zoomRatio,
+            streamAspect = streamAspect,
         )
     } catch (err: Exception) {
         AppErrorReporter.recordError("ArCameraFov", err)

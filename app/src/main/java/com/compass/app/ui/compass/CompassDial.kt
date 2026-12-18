@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,9 +49,15 @@ internal fun rememberUnwrappedAnimatedAngle(
     stiffness: Float = Spring.StiffnessHigh,
     invertTarget: Boolean = false,
 ): Float {
-    var unwrapped by remember { mutableFloatStateOf(angleDegrees ?: 0f) }
-    unwrapped = remember(angleDegrees) {
-        if (angleDegrees != null) DirectionUtils.unwrapAngle(unwrapped, angleDegrees) else unwrapped
+    var hasInitialized by remember { mutableStateOf(false) }
+    var unwrapped by remember { mutableFloatStateOf(0f) }
+    if (angleDegrees != null && angleDegrees.isFinite()) {
+        unwrapped = if (!hasInitialized) {
+            hasInitialized = true
+            DirectionUtils.normalizeAngle(angleDegrees)
+        } else {
+            DirectionUtils.unwrapAngle(unwrapped, angleDegrees)
+        }
     }
     val animated by animateFloatAsState(
         targetValue = if (invertTarget) -unwrapped else unwrapped,

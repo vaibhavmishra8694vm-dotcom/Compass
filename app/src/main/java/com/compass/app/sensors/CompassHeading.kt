@@ -19,6 +19,7 @@ import com.compass.app.data.HeadingSmoothing
 import com.compass.app.data.InterferenceSensitivity
 import com.compass.app.data.VerticalMode
 import com.compass.app.utils.AppErrorReporter
+import com.compass.app.utils.DeclinationUtils.ExpectedGeomagneticField
 import com.compass.app.utils.DirectionUtils
 import com.compass.app.utils.PermissionManager
 import com.compass.app.utils.PermissionState
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
 
@@ -67,6 +69,10 @@ class CompassHeadingMonitor(context: Context) {
         interferenceSensitivityFlow: StateFlow<InterferenceSensitivity>? = null,
         sensorBiasFlow: StateFlow<SensorBias>? = null,
         useCompassBiasFlow: StateFlow<Boolean>? = null,
+        compassCalibrationFlow: StateFlow<CompassCalibrationRecord>? = null,
+        expectedFieldFlow: StateFlow<ExpectedGeomagneticField?>? = null,
+        nowMsProvider: () -> Long = System::currentTimeMillis,
+        onDiagnosticsUpdated: ((HeadingDiagnosticsSnapshot) -> Unit)? = null,
     ): Flow<CompassSensorStatus> = callbackFlow {
         if (PermissionManager.getSensorPermissionState(appContext) != PermissionState.Granted ||
             !PermissionManager.canAccessCompassSensors(appContext)
@@ -99,6 +105,7 @@ class CompassHeadingMonitor(context: Context) {
 
         trySend(CompassSensorStatus.WaitingForSensor)
 
+        val stateLock = Any()
         var smoothedHeading: Float? = null
         var smoothedUprightHeading: Float? = null
         var smoothedFlatHeading: Float? = null
@@ -116,10 +123,14 @@ class CompassHeadingMonitor(context: Context) {
         var lastEmittedAccuracy: SensorAccuracy? = null
         var lastEmittedInterference: Boolean? = null
         var lastEmittedFieldUt: Float? = null
-        var lastEmitElapsedMs = 0L
+        var lastHeadingEmitElapsedMs = 0L
 
         var smoothedFieldUt: Float? = null
         var isInterferenceActive = false
+        var rvAccuracy: SensorAccuracy? = null
+        var magAccuracy: SensorAccuracy? = null
+        var gravityAccuracy: SensorAccuracy? = null
+        var accelAccuracy: SensorAccuracy? = null
         var currentAccuracy = SensorAccuracy.MEDIUM
         val interferenceDebouncer = InterferenceDebouncer()
         val jitterWindow = FloatArray(JITTER_WINDOW_SIZE)
@@ -129,8 +140,16 @@ class CompassHeadingMonitor(context: Context) {
 
         val rotationVectorClamped = FloatArray(4)
         val rotationMatrix = FloatArray(9)
-        val remappedMatrix = FloatArray(9)
-        val orientationAngles = FloatArray(3)
+        val rvMatrixCompare = FloatArray(9)
+        val accelMagMatrixCompare = FloatArray(9)
+        val compareRemappedMatrix = FloatArray(9)
+        val compareOrientationAngles = FloatArray(3)
+        val primaryRemappedMatrix = FloatArray(9)
+        val primaryOrientationAngles = FloatArray(3)
+        val uprightRemappedMatrix = FloatArray(9)
+        val uprightOrientationAngles = FloatArray(3)
+        val flatRemappedMatrix = FloatArray(9)
+        val flatOrientationAngles = FloatArray(3)
         val gravityReading = FloatArray(3)
         val geomagneticReading = FloatArray(3)
         val correctedGeomagnetic = FloatArray(3)
@@ -139,30 +158,73 @@ class CompassHeadingMonitor(context: Context) {
         var hasGravity = false
         var hasGeomagnetic = false
         var hasRotationMatrix = false
+        var hasRvSample = false
+        var latestUnremappedYawDeg: Float? = null
+        var latestRemappedHeadingDeg: Float? = null
+        var latestRvHeadingDeg: Float? = null
+        var latestAccelMagHeadingDeg: Float? = null
+        var latestRvVsAccelMagDeltaDeg: Float? = null
+        var latestMeasuredDipDeg: Float? = null
+        var latestMeasuredHorizUt: Float? = null
+        var latestDisturbance = DisturbanceAssessment()
 
         var lastEffectivePosture = resolveEffectivePosture(
             detectedPosture = _posture.value,
             verticalMode = verticalModeFlow?.value ?: VerticalMode.AUTO,
         )
 
-        fun isCustomBiasHeadingActive(): Boolean {
-            if (useCompassBiasFlow?.value != true) return false
-            val bias = sensorBiasFlow?.value ?: return false
-            return bias.isCalibrated &&
-                bias.magnitudeUt.isFinite() &&
-                bias.magnitudeUt < MAX_PLAUSIBLE_BIAS_UT &&
+        fun resolveValidatedCustomBias(): SensorBias? {
+            if (useCompassBiasFlow?.value != true) return null
+            val expectedUt = expectedFieldFlow?.value?.totalIntensityUt
+            val calRecord = compassCalibrationFlow?.value
+            if (calRecord != null) {
+                return if (isCompassBiasValidForUse(calRecord, nowMsProvider(), expectedUt)) {
+                    calRecord.bias
+                } else {
+                    null
+                }
+            }
+            val legacyBias = sensorBiasFlow?.value ?: return null
+            return if (legacyBias.isCalibrated &&
+                legacyBias.magnitudeUt.isFinite() &&
+                legacyBias.magnitudeUt < CalibrationHygieneConstants.MAX_PLAUSIBLE_BIAS_UT
+            ) {
+                legacyBias
+            } else {
+                null
+            }
+        }
+
+        fun isCustomBiasHeadingActive(): Boolean =
+            resolveValidatedCustomBias() != null &&
                 magnetometerSensor != null &&
                 (gravitySensor != null || accelerometerSensor != null)
+
+        fun recomputeAccuracy(): SensorAccuracy {
+            val activeGravityAcc = if (gravitySensor != null && hasGravity) gravityAccuracy else accelAccuracy
+            return if (useRotationVector && !isCustomBiasHeadingActive()) {
+                combineSensorAccuracies(rvAccuracy, magAccuracy, activeGravityAcc)
+            } else {
+                combineSensorAccuracies(magAccuracy, activeGravityAcc)
+            }
+        }
+
+        fun resetHeadingFilters() {
+            smoothedHeading = null
+            smoothedUprightHeading = null
+            smoothedFlatHeading = null
+            smoothedCameraPitchDeg = 0f
+            smoothedUprightPitchDeg = 0f
+            lastHeadingTimestampNs = null
+            uprightQuatSmoother.reset()
+            jitterCount = 0
+            jitterIndex = 0
+            latestJitterDeg = 0f
         }
 
         fun applyMagnetometerBias(rawX: Float, rawY: Float, rawZ: Float) {
-            val bias = sensorBiasFlow?.value
-            if (useCompassBiasFlow?.value == true &&
-                bias != null &&
-                bias.isCalibrated &&
-                bias.magnitudeUt.isFinite() &&
-                bias.magnitudeUt < MAX_PLAUSIBLE_BIAS_UT
-            ) {
+            val bias = resolveValidatedCustomBias()
+            if (bias != null) {
                 correctedGeomagnetic[0] = rawX - bias.xUt
                 correctedGeomagnetic[1] = rawY - bias.yUt
                 correctedGeomagnetic[2] = rawZ - bias.zUt
@@ -173,7 +235,74 @@ class CompassHeadingMonitor(context: Context) {
             }
         }
 
-        fun emitCurrentState(headingOverride: Float? = null) {
+        fun buildAccSummary(): String {
+            val parts = buildList {
+                rvAccuracy?.let { add("RV:$it") }
+                magAccuracy?.let { add("Mag:$it") }
+                (if (gravitySensor != null && hasGravity) gravityAccuracy else accelAccuracy)
+                    ?.let { add("Grav/Acc:$it") }
+            }
+            return if (parts.isEmpty()) "Waiting" else parts.joinToString(" · ")
+        }
+
+        fun refreshDisturbanceAssessment(effectivePosture: PhonePosture, displayRotation: Int) {
+            val expected = expectedFieldFlow?.value
+            val dipAndHoriz = if (hasGravity && hasGeomagnetic) {
+                computeMeasuredDipAndHorizontalUt(
+                    correctedGeomagnetic[0],
+                    correctedGeomagnetic[1],
+                    correctedGeomagnetic[2],
+                    gravityReading[0],
+                    gravityReading[1],
+                    gravityReading[2],
+                )
+            } else {
+                null
+            }
+            latestMeasuredDipDeg = dipAndHoriz?.first
+            latestMeasuredHorizUt = dipAndHoriz?.second
+
+            if (hasGravity && hasGeomagnetic &&
+                SensorManager.getRotationMatrix(accelMagMatrixCompare, null, gravityReading, correctedGeomagnetic) &&
+                accelMagMatrixCompare.all { it.isFinite() }
+            ) {
+                latestAccelMagHeadingDeg = computeHeadingAndPitchFromRotationMatrix(
+                    rotationMatrix = accelMagMatrixCompare,
+                    posture = effectivePosture,
+                    displayRotation = displayRotation,
+                    remappedBuffer = compareRemappedMatrix,
+                    orientationBuffer = compareOrientationAngles,
+                ).first
+            }
+
+            if (useRotationVector && hasRvSample) {
+                latestRvHeadingDeg = computeHeadingAndPitchFromRotationMatrix(
+                    rotationMatrix = rvMatrixCompare,
+                    posture = effectivePosture,
+                    displayRotation = displayRotation,
+                    remappedBuffer = compareRemappedMatrix,
+                    orientationBuffer = compareOrientationAngles,
+                ).first
+            }
+
+            latestRvVsAccelMagDeltaDeg = if (latestRvHeadingDeg != null && latestAccelMagHeadingDeg != null) {
+                abs(DirectionUtils.shortestAngleDelta(latestRvHeadingDeg ?: 0f, latestAccelMagHeadingDeg ?: 0f))
+            } else {
+                null
+            }
+
+            latestDisturbance = evaluateMagneticDisturbance(
+                measuredTotalUt = smoothedFieldUt,
+                measuredDipDeg = latestMeasuredDipDeg,
+                expectedField = expected,
+                rvVsAccelMagDeltaDeg = latestRvVsAccelMagDeltaDeg,
+            )
+        }
+
+        fun emitCurrentState(
+            headingOverride: Float? = null,
+            updateHeadingThrottle: Boolean = false,
+        ) {
             val heading = headingOverride ?: lastEmittedHeading ?: smoothedHeading ?: return
             if (!heading.isFinite()) return
             val uprightHeading = smoothedUprightHeading ?: heading
@@ -185,13 +314,72 @@ class CompassHeadingMonitor(context: Context) {
             lastEmittedAccuracy = currentAccuracy
             lastEmittedInterference = isInterferenceActive
             lastEmittedFieldUt = smoothedFieldUt
-            lastEmitElapsedMs = SystemClock.elapsedRealtime()
+            if (updateHeadingThrottle) {
+                lastHeadingEmitElapsedMs = SystemClock.elapsedRealtime()
+            }
             val uncertaintyDeg = estimateHeadingUncertaintyDeg(
                 accuracy = currentAccuracy,
                 isMagneticInterference = isInterferenceActive,
                 fieldMagnitudeUt = smoothedFieldUt,
                 headingJitterDeg = latestJitterDeg,
+                sensitivity = interferenceSensitivityFlow?.value ?: InterferenceSensitivity.NORMAL,
+                isDisturbed = latestDisturbance.isDisturbed,
             )
+            onDiagnosticsUpdated?.let { publishDiag ->
+                val expected = expectedFieldFlow?.value
+                val rawMagTotal = if (hasGeomagnetic) {
+                    computeFieldMagnitudeUt(geomagneticReading[0], geomagneticReading[1], geomagneticReading[2])
+                } else {
+                    null
+                }
+                val corrMagTotal = if (hasGeomagnetic) {
+                    computeFieldMagnitudeUt(correctedGeomagnetic[0], correctedGeomagnetic[1], correctedGeomagnetic[2])
+                } else {
+                    null
+                }
+                val fieldDeltaPct = latestDisturbance.fieldDeltaRatio?.times(100f)
+                val sourceLabel = when {
+                    isCustomBiasHeadingActive() -> "Custom Bias Accel+Mag"
+                    useRotationVector -> rotationVectorSensor?.name ?: "Rotation Vector"
+                    else -> "Accel + Magnetometer"
+                }
+                publishDiag(
+                    HeadingDiagnosticsSnapshot(
+                        rawMagXUt = if (hasGeomagnetic) geomagneticReading[0] else null,
+                        rawMagYUt = if (hasGeomagnetic) geomagneticReading[1] else null,
+                        rawMagZUt = if (hasGeomagnetic) geomagneticReading[2] else null,
+                        rawMagTotalUt = rawMagTotal,
+                        correctedMagXUt = if (hasGeomagnetic) correctedGeomagnetic[0] else null,
+                        correctedMagYUt = if (hasGeomagnetic) correctedGeomagnetic[1] else null,
+                        correctedMagZUt = if (hasGeomagnetic) correctedGeomagnetic[2] else null,
+                        correctedMagTotalUt = corrMagTotal,
+                        measuredHorizontalUt = latestMeasuredHorizUt,
+                        measuredDipDeg = latestMeasuredDipDeg,
+                        expectedTotalUt = expected?.totalIntensityUt,
+                        expectedHorizontalUt = expected?.horizontalStrengthUt,
+                        expectedDipDeg = expected?.inclinationDipDeg,
+                        expectedDeclinationDeg = expected?.declinationDeg,
+                        fieldDeltaPercent = fieldDeltaPct,
+                        dipDeltaDeg = latestDisturbance.dipDeltaDeg,
+                        rawUnremappedYawDeg = latestUnremappedYawDeg,
+                        remappedHeadingDeg = latestRemappedHeadingDeg,
+                        tiltCompensatedAccelMagDeg = latestAccelMagHeadingDeg,
+                        rotationVectorHeadingDeg = latestRvHeadingDeg,
+                        rvVsAccelMagDeltaDeg = latestRvVsAccelMagDeltaDeg,
+                        smoothedMagneticHeadingDeg = heading,
+                        displayedHeadingDeg = heading,
+                        activeOrientationSource = sourceLabel,
+                        sensorAccuraciesSummary = buildAccSummary(),
+                        displayRotation = currentSkyDisplayRotation,
+                        detectedPosture = _posture.value,
+                        effectivePosture = lastEffectivePosture,
+                        customBiasActive = isCustomBiasHeadingActive(),
+                        disturbance = latestDisturbance,
+                        headingUncertaintyDeg = uncertaintyDeg,
+                        updatedAtMillis = nowMsProvider(),
+                    ),
+                )
+            }
             trySend(
                 CompassSensorStatus.Active(
                     headingDegrees = heading,
@@ -206,6 +394,9 @@ class CompassHeadingMonitor(context: Context) {
                     cameraRollDegrees = smoothedCameraRollDeg,
                     uprightWorldQuaternion = smoothedUprightQuat,
                     displayRotation = currentSkyDisplayRotation,
+                    isDisturbed = latestDisturbance.isDisturbed,
+                    disturbanceMessage = latestDisturbance.message,
+                    rvVsAccelMagDeltaDeg = latestRvVsAccelMagDeltaDeg,
                 ),
             )
         }
@@ -216,17 +407,14 @@ class CompassHeadingMonitor(context: Context) {
         )
 
         fun emitHeadingDegrees(
+            effectivePosture: PhonePosture,
             rawDegrees: Float,
             rawUprightDegrees: Float,
             rawFlatDegrees: Float,
-            eventTimestampNs: Long,
-            postureChanged: Boolean,
+            deltaTimeMs: Long,
+            forceEmit: Boolean,
         ) {
             if (!rawDegrees.isFinite()) return
-            val deltaTimeMs = lastHeadingTimestampNs?.let { prevNs ->
-                ((eventTimestampNs - prevNs) / NS_PER_MS).coerceAtLeast(1L)
-            } ?: DEFAULT_SAMPLE_INTERVAL_MS
-            lastHeadingTimestampNs = eventTimestampNs
 
             jitterWindow[jitterIndex] = rawDegrees
             jitterIndex = (jitterIndex + 1) % JITTER_WINDOW_SIZE
@@ -234,30 +422,40 @@ class CompassHeadingMonitor(context: Context) {
             latestJitterDeg = computeCircularJitterDeg(jitterWindow, jitterCount)
 
             val stillAlpha = stillAlphaFlow?.value ?: DEFAULT_STILL_ALPHA
-            val updatedHeading = DirectionUtils.applyAdaptiveCircularFilter(
+            val nextFlatHeading = if (rawFlatDegrees.isFinite()) {
+                DirectionUtils.applyAdaptiveCircularFilter(
+                    previous = smoothedFlatHeading,
+                    target = rawFlatDegrees,
+                    stillAlpha = stillAlpha,
+                    deltaTimeMs = deltaTimeMs,
+                )
+            } else {
+                smoothedFlatHeading
+            }
+            smoothedFlatHeading = nextFlatHeading
+
+            val nextUprightHeading = if (rawUprightDegrees.isFinite()) {
+                DirectionUtils.applyAdaptiveCircularFilter(
+                    previous = smoothedUprightHeading,
+                    target = rawUprightDegrees,
+                    stillAlpha = stillAlpha,
+                    deltaTimeMs = deltaTimeMs,
+                )
+            } else {
+                smoothedUprightHeading
+            }
+            smoothedUprightHeading = nextUprightHeading
+
+            val updatedHeading = when (effectivePosture) {
+                PhonePosture.UPRIGHT -> nextUprightHeading
+                PhonePosture.FLAT -> nextFlatHeading
+            } ?: DirectionUtils.applyAdaptiveCircularFilter(
                 previous = smoothedHeading,
                 target = rawDegrees,
                 stillAlpha = stillAlpha,
                 deltaTimeMs = deltaTimeMs,
             )
             smoothedHeading = updatedHeading
-
-            if (rawUprightDegrees.isFinite()) {
-                smoothedUprightHeading = DirectionUtils.applyAdaptiveCircularFilter(
-                    previous = smoothedUprightHeading,
-                    target = rawUprightDegrees,
-                    stillAlpha = stillAlpha,
-                    deltaTimeMs = deltaTimeMs,
-                )
-            }
-            if (rawFlatDegrees.isFinite()) {
-                smoothedFlatHeading = DirectionUtils.applyAdaptiveCircularFilter(
-                    previous = smoothedFlatHeading,
-                    target = rawFlatDegrees,
-                    stillAlpha = stillAlpha,
-                    deltaTimeMs = deltaTimeMs,
-                )
-            }
 
             // Skip tiny (< 0.3°) heading, pitch, and roll changes and throttle to ~60 fps
             val prevEmitted = lastEmittedHeading
@@ -282,13 +480,16 @@ class CompassHeadingMonitor(context: Context) {
             val metadataChanged = isInterferenceActive != lastEmittedInterference ||
                 currentAccuracy != lastEmittedAccuracy
             val nowElapsedMs = SystemClock.elapsedRealtime()
-            val frameReady = (nowElapsedMs - lastEmitElapsedMs) >= MIN_UI_EMIT_INTERVAL_MS
-            if (postureChanged ||
+            val frameReady = (nowElapsedMs - lastHeadingEmitElapsedMs) >= MIN_UI_EMIT_INTERVAL_MS
+            if (forceEmit ||
                 prevEmitted == null ||
                 metadataChanged ||
                 (frameReady && significantMotion)
             ) {
-                emitCurrentState(headingOverride = updatedHeading)
+                emitCurrentState(
+                    headingOverride = updatedHeading,
+                    updateHeadingThrottle = true,
+                )
             }
         }
 
@@ -298,14 +499,19 @@ class CompassHeadingMonitor(context: Context) {
             else -> HeadingSmoothing.MEDIUM
         }
 
-        fun remapAndComputeAzimuth(eventTimestampNs: Long) {
+        fun remapAndComputeAzimuth(eventTimestampNs: Long, forceEmit: Boolean = false) {
             val effectivePosture = currentEffectivePosture()
             val postureChanged = effectivePosture != lastEffectivePosture
+            val wasFirstSample = lastHeadingTimestampNs == null
             if (postureChanged) {
                 lastEffectivePosture = effectivePosture
-                smoothedHeading = null
-                lastHeadingTimestampNs = null
+                resetHeadingFilters()
             }
+
+            val deltaTimeMs = lastHeadingTimestampNs?.let { prevNs ->
+                ((eventTimestampNs - prevNs) / NS_PER_MS).coerceAtLeast(1L)
+            } ?: DEFAULT_SAMPLE_INTERVAL_MS
+            lastHeadingTimestampNs = eventTimestampNs
 
             val displayRotation = runCatching {
                 displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
@@ -317,9 +523,13 @@ class CompassHeadingMonitor(context: Context) {
                 rotationMatrix = rotationMatrix,
                 posture = effectivePosture,
                 displayRotation = displayRotation,
-                remappedBuffer = remappedMatrix,
-                orientationBuffer = orientationAngles,
+                remappedBuffer = primaryRemappedMatrix,
+                orientationBuffer = primaryOrientationAngles,
             )
+            latestUnremappedYawDeg = computeUnremappedYawDeg(rotationMatrix)
+            latestRemappedHeadingDeg = rawHeadingDegrees
+            refreshDisturbanceAssessment(effectivePosture = effectivePosture, displayRotation = displayRotation)
+
             val (rawUprightHeading, rawUprightPitchFallback) = if (effectivePosture == PhonePosture.UPRIGHT) {
                 rawHeadingDegrees to rawCameraPitchDeg
             } else {
@@ -327,24 +537,27 @@ class CompassHeadingMonitor(context: Context) {
                     rotationMatrix = rotationMatrix,
                     posture = PhonePosture.UPRIGHT,
                     displayRotation = displayRotation,
-                    remappedBuffer = remappedMatrix,
-                    orientationBuffer = orientationAngles,
+                    remappedBuffer = uprightRemappedMatrix,
+                    orientationBuffer = uprightOrientationAngles,
                 )
             }
             val rawFlatHeading = if (effectivePosture == PhonePosture.FLAT) {
                 rawHeadingDegrees
             } else {
-                computeHeadingFromRotationMatrix(
+                computeHeadingAndPitchFromRotationMatrix(
                     rotationMatrix = rotationMatrix,
                     posture = PhonePosture.FLAT,
                     displayRotation = displayRotation,
-                )
+                    remappedBuffer = flatRemappedMatrix,
+                    orientationBuffer = flatOrientationAngles,
+                ).first
             }
 
             val stillAlpha = stillAlphaFlow?.value ?: DEFAULT_STILL_ALPHA
             val smoothedQuat = uprightQuatSmoother.update(
                 target = SkyQuaternion.fromRotationMatrix(rotationMatrix),
                 smoothing = resolveHeadingSmoothing(stillAlpha),
+                deltaTimeMs = deltaTimeMs,
             )
             smoothedUprightQuat = smoothedQuat
             val uprightBasis = smoothedQuat.toCameraBasisEnu(skyRot)
@@ -352,23 +565,34 @@ class CompassHeadingMonitor(context: Context) {
             val exactRollDeg = Math.toDegrees(atan2(-uprightBasis.right.u, uprightBasis.up.u)).toFloat()
 
             if (rawCameraPitchDeg.isFinite()) {
-                smoothedCameraPitchDeg += PITCH_LOW_PASS_ALPHA * (rawCameraPitchDeg - smoothedCameraPitchDeg)
+                smoothedCameraPitchDeg = if (wasFirstSample || postureChanged) {
+                    rawCameraPitchDeg.coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
+                } else {
+                    (smoothedCameraPitchDeg + PITCH_LOW_PASS_ALPHA * (rawCameraPitchDeg - smoothedCameraPitchDeg))
+                        .coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
+                }
             }
             if (exactPitchDeg.isFinite()) {
-                smoothedUprightPitchDeg = exactPitchDeg.coerceIn(-89.9f, 89.9f)
+                smoothedUprightPitchDeg = exactPitchDeg.coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
             } else if (rawUprightPitchFallback.isFinite()) {
-                smoothedUprightPitchDeg += PITCH_LOW_PASS_ALPHA * (rawUprightPitchFallback - smoothedUprightPitchDeg)
+                smoothedUprightPitchDeg = if (wasFirstSample || postureChanged) {
+                    rawUprightPitchFallback.coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
+                } else {
+                    (smoothedUprightPitchDeg + PITCH_LOW_PASS_ALPHA * (rawUprightPitchFallback - smoothedUprightPitchDeg))
+                        .coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
+                }
             }
             if (exactRollDeg.isFinite()) {
                 smoothedCameraRollDeg = exactRollDeg.coerceIn(-180f, 180f)
             }
 
             emitHeadingDegrees(
+                effectivePosture = effectivePosture,
                 rawDegrees = rawHeadingDegrees,
                 rawUprightDegrees = rawUprightHeading,
                 rawFlatDegrees = rawFlatHeading,
-                eventTimestampNs = eventTimestampNs,
-                postureChanged = postureChanged,
+                deltaTimeMs = deltaTimeMs,
+                forceEmit = forceEmit || postureChanged,
             )
         }
 
@@ -383,7 +607,133 @@ class CompassHeadingMonitor(context: Context) {
             if (nextPosture != _posture.value) {
                 _posture.value = nextPosture
                 if (hasRotationMatrix) {
-                    remapAndComputeAzimuth(eventTimestampNs)
+                    remapAndComputeAzimuth(eventTimestampNs, forceEmit = true)
+                }
+            }
+        }
+
+        fun updateMagneticDiagnosticsFromGeomagnetic(nowMs: Long): Float? {
+            val rawUt = computeFieldMagnitudeUt(
+                correctedGeomagnetic[0],
+                correctedGeomagnetic[1],
+                correctedGeomagnetic[2],
+            )
+            if (!rawUt.isFinite()) return null
+            val filteredUt = smoothedFieldUt?.let {
+                it + FIELD_LOW_PASS_ALPHA * (rawUt - it)
+            } ?: rawUt
+            if (!filteredUt.isFinite()) return null
+            smoothedFieldUt = filteredUt
+            isInterferenceActive = interferenceDebouncer.update(
+                magnitudeUt = filteredUt,
+                nowMs = nowMs,
+                sensitivity = interferenceSensitivityFlow?.value ?: InterferenceSensitivity.NORMAL,
+                enabled = interferenceWarningEnabledFlow?.value ?: true,
+            )
+            return filteredUt
+        }
+
+        verticalModeFlow?.let { modeFlow ->
+            launch {
+                var lastSeenMode = modeFlow.value
+                modeFlow.collect { mode ->
+                    if (mode != lastSeenMode) {
+                        lastSeenMode = mode
+                        synchronized(stateLock) {
+                            lastEffectivePosture = resolveEffectivePosture(_posture.value, mode)
+                            resetHeadingFilters()
+                            if (hasRotationMatrix) {
+                                remapAndComputeAzimuth(SystemClock.elapsedRealtimeNanos(), forceEmit = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        fun onBiasConfigChanged() {
+            synchronized(stateLock) {
+                smoothedFieldUt = null
+                interferenceDebouncer.reset()
+                resetHeadingFilters()
+                currentAccuracy = recomputeAccuracy()
+                if (hasGeomagnetic) {
+                    applyMagnetometerBias(geomagneticReading[0], geomagneticReading[1], geomagneticReading[2])
+                    updateMagneticDiagnosticsFromGeomagnetic(SystemClock.elapsedRealtime())
+                    if (hasGravity && (!useRotationVector || isCustomBiasHeadingActive()) &&
+                        SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic) &&
+                        rotationMatrix.all { it.isFinite() }
+                    ) {
+                        hasRotationMatrix = true
+                        remapAndComputeAzimuth(SystemClock.elapsedRealtimeNanos(), forceEmit = true)
+                    } else if (hasRotationMatrix) {
+                        remapAndComputeAzimuth(SystemClock.elapsedRealtimeNanos(), forceEmit = true)
+                    } else {
+                        emitCurrentState()
+                    }
+                } else if (hasRotationMatrix) {
+                    remapAndComputeAzimuth(SystemClock.elapsedRealtimeNanos(), forceEmit = true)
+                }
+            }
+        }
+
+        useCompassBiasFlow?.let { flow ->
+            launch {
+                var lastSeen = flow.value
+                flow.collect { enabled ->
+                    if (enabled != lastSeen) {
+                        lastSeen = enabled
+                        onBiasConfigChanged()
+                    }
+                }
+            }
+        }
+
+        sensorBiasFlow?.let { flow ->
+            launch {
+                var lastSeen = flow.value
+                flow.collect { bias ->
+                    if (bias != lastSeen) {
+                        lastSeen = bias
+                        if (useCompassBiasFlow?.value == true) {
+                            onBiasConfigChanged()
+                        }
+                    }
+                }
+            }
+        }
+
+        compassCalibrationFlow?.let { flow ->
+            launch {
+                var lastSeen = flow.value
+                flow.collect { record ->
+                    if (record != lastSeen) {
+                        lastSeen = record
+                        if (useCompassBiasFlow?.value == true) {
+                            onBiasConfigChanged()
+                        }
+                    }
+                }
+            }
+        }
+
+        expectedFieldFlow?.let { flow ->
+            launch {
+                var lastSeen = flow.value
+                flow.collect { nextExpected ->
+                    if (nextExpected != lastSeen) {
+                        lastSeen = nextExpected
+                        synchronized(stateLock) {
+                            if (hasGeomagnetic) {
+                                val displayRot = runCatching {
+                                    displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+                                }.getOrNull() ?: Surface.ROTATION_0
+                                val effPosture = currentEffectivePosture()
+                                refreshDisturbanceAssessment(effPosture, displayRot)
+                                emitCurrentState(updateHeadingThrottle = false)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -393,97 +743,106 @@ class CompassHeadingMonitor(context: Context) {
                 try {
                     val values = event.values
                     if (values == null || values.size < 3) return
-                    when (event.sensor.type) {
-                        Sensor.TYPE_ROTATION_VECTOR -> {
-                            if (isCustomBiasHeadingActive()) return
-                            // Some devices emit 5+ elements for TYPE_ROTATION_VECTOR; clamp to 4.
-                            if (values.size > 4) {
-                                System.arraycopy(values, 0, rotationVectorClamped, 0, 4)
-                                SensorManager.getRotationMatrixFromVector(rotationMatrix, rotationVectorClamped)
-                            } else {
-                                SensorManager.getRotationMatrixFromVector(rotationMatrix, values)
-                            }
-                            hasRotationMatrix = true
-                            remapAndComputeAzimuth(event.timestamp)
-                        }
-                        Sensor.TYPE_GRAVITY -> {
-                            System.arraycopy(values, 0, gravityReading, 0, 3)
-                            hasGravity = true
-                            updatePostureFromGravity(
-                                gx = values[0],
-                                gy = values[1],
-                                gz = values[2],
-                                eventTimestampNs = event.timestamp,
-                            )
-                            if (isCustomBiasHeadingActive() && hasGeomagnetic &&
-                                SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic)
-                            ) {
+                    synchronized(stateLock) {
+                        when (event.sensor.type) {
+                            Sensor.TYPE_ROTATION_VECTOR -> {
+                                val checkCount = minOf(values.size, 4)
+                                for (i in 0 until checkCount) {
+                                    if (!values[i].isFinite()) return
+                                }
+                                if (values.size > 4) {
+                                    System.arraycopy(values, 0, rotationVectorClamped, 0, 4)
+                                    SensorManager.getRotationMatrixFromVector(rvMatrixCompare, rotationVectorClamped)
+                                } else {
+                                    SensorManager.getRotationMatrixFromVector(rvMatrixCompare, values)
+                                }
+                                if (!rvMatrixCompare.all { it.isFinite() }) return
+                                hasRvSample = true
+                                if (isCustomBiasHeadingActive()) return
+                                System.arraycopy(rvMatrixCompare, 0, rotationMatrix, 0, 9)
                                 hasRotationMatrix = true
                                 remapAndComputeAzimuth(event.timestamp)
                             }
-                        }
-                        Sensor.TYPE_ACCELEROMETER -> {
-                            if (gravitySensor == null) {
+                            Sensor.TYPE_GRAVITY -> {
+                                if (!values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
                                 System.arraycopy(values, 0, gravityReading, 0, 3)
                                 hasGravity = true
-                                if (!hasPostureGravity) {
-                                    System.arraycopy(values, 0, postureGravity, 0, 3)
-                                    hasPostureGravity = true
-                                } else {
-                                    postureGravity[0] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[0] - postureGravity[0])
-                                    postureGravity[1] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[1] - postureGravity[1])
-                                    postureGravity[2] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[2] - postureGravity[2])
-                                }
+                                currentAccuracy = recomputeAccuracy()
                                 updatePostureFromGravity(
-                                    gx = postureGravity[0],
-                                    gy = postureGravity[1],
-                                    gz = postureGravity[2],
+                                    gx = values[0],
+                                    gy = values[1],
+                                    gz = values[2],
                                     eventTimestampNs = event.timestamp,
                                 )
-                            } else if (!hasGravity) {
-                                System.arraycopy(values, 0, gravityReading, 0, 3)
-                                hasGravity = true
+                                if (isCustomBiasHeadingActive() && hasGeomagnetic &&
+                                    SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic) &&
+                                    rotationMatrix.all { it.isFinite() }
+                                ) {
+                                    hasRotationMatrix = true
+                                    remapAndComputeAzimuth(event.timestamp)
+                                }
                             }
+                            Sensor.TYPE_ACCELEROMETER -> {
+                                if (!values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
+                                if (gravitySensor == null) {
+                                    System.arraycopy(values, 0, gravityReading, 0, 3)
+                                    hasGravity = true
+                                    if (!hasPostureGravity) {
+                                        System.arraycopy(values, 0, postureGravity, 0, 3)
+                                        hasPostureGravity = true
+                                    } else {
+                                        postureGravity[0] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[0] - postureGravity[0])
+                                        postureGravity[1] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[1] - postureGravity[1])
+                                        postureGravity[2] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[2] - postureGravity[2])
+                                    }
+                                    updatePostureFromGravity(
+                                        gx = postureGravity[0],
+                                        gy = postureGravity[1],
+                                        gz = postureGravity[2],
+                                        eventTimestampNs = event.timestamp,
+                                    )
+                                } else if (!hasGravity) {
+                                    System.arraycopy(values, 0, gravityReading, 0, 3)
+                                    hasGravity = true
+                                }
+                                currentAccuracy = recomputeAccuracy()
 
-                            if ((!useRotationVector || isCustomBiasHeadingActive()) && hasGeomagnetic &&
-                                SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic)
-                            ) {
-                                hasRotationMatrix = true
-                                remapAndComputeAzimuth(event.timestamp)
+                                if ((!useRotationVector || isCustomBiasHeadingActive()) && hasGeomagnetic &&
+                                    SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic) &&
+                                    rotationMatrix.all { it.isFinite() }
+                                ) {
+                                    hasRotationMatrix = true
+                                    remapAndComputeAzimuth(event.timestamp)
+                                }
                             }
-                        }
-                        Sensor.TYPE_MAGNETIC_FIELD -> {
-                            System.arraycopy(values, 0, geomagneticReading, 0, 3)
-                            applyMagnetometerBias(values[0], values[1], values[2])
-                            hasGeomagnetic = true
+                            Sensor.TYPE_MAGNETIC_FIELD -> {
+                                if (!values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
+                                System.arraycopy(values, 0, geomagneticReading, 0, 3)
+                                applyMagnetometerBias(values[0], values[1], values[2])
+                                hasGeomagnetic = true
 
-                            val rawUt = computeFieldMagnitudeUt(
-                                correctedGeomagnetic[0],
-                                correctedGeomagnetic[1],
-                                correctedGeomagnetic[2],
-                            )
-                            val filteredUt = smoothedFieldUt?.let {
-                                it + FIELD_LOW_PASS_ALPHA * (rawUt - it)
-                            } ?: rawUt
-                            smoothedFieldUt = filteredUt
-                            isInterferenceActive = interferenceDebouncer.update(
-                                magnitudeUt = filteredUt,
-                                nowMs = SystemClock.elapsedRealtime(),
-                                sensitivity = interferenceSensitivityFlow?.value ?: InterferenceSensitivity.NORMAL,
-                                enabled = interferenceWarningEnabledFlow?.value ?: true,
-                            )
+                                val filteredUt = updateMagneticDiagnosticsFromGeomagnetic(SystemClock.elapsedRealtime())
+                                    ?: return
 
-                            if ((!useRotationVector || isCustomBiasHeadingActive()) && hasGravity &&
-                                SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic)
-                            ) {
-                                hasRotationMatrix = true
-                                remapAndComputeAzimuth(event.timestamp)
-                            } else {
-                                val interferenceChanged = isInterferenceActive != lastEmittedInterference
-                                val fieldChanged = lastEmittedFieldUt == null ||
-                                    abs(filteredUt - (lastEmittedFieldUt ?: filteredUt)) >= MIN_FIELD_EMIT_DELTA_UT
-                                if (interferenceChanged || fieldChanged) {
-                                    emitCurrentState()
+                                if ((!useRotationVector || isCustomBiasHeadingActive()) && hasGravity &&
+                                    SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, correctedGeomagnetic) &&
+                                    rotationMatrix.all { it.isFinite() }
+                                ) {
+                                    hasRotationMatrix = true
+                                    remapAndComputeAzimuth(event.timestamp)
+                                } else {
+                                    val prevDisturbed = latestDisturbance.isDisturbed
+                                    val displayRot = runCatching {
+                                        displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+                                    }.getOrNull() ?: Surface.ROTATION_0
+                                    refreshDisturbanceAssessment(currentEffectivePosture(), displayRot)
+                                    val interferenceChanged = isInterferenceActive != lastEmittedInterference
+                                    val disturbanceChanged = latestDisturbance.isDisturbed != prevDisturbed
+                                    val fieldChanged = lastEmittedFieldUt == null ||
+                                        abs(filteredUt - (lastEmittedFieldUt ?: filteredUt)) >= MIN_FIELD_EMIT_DELTA_UT
+                                    if (interferenceChanged || disturbanceChanged || fieldChanged) {
+                                        emitCurrentState(updateHeadingThrottle = false)
+                                    }
                                 }
                             }
                         }
@@ -498,16 +857,24 @@ class CompassHeadingMonitor(context: Context) {
 
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
                 try {
-                    if (sensor.type == Sensor.TYPE_ROTATION_VECTOR || sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
-                        val mappedAccuracy = when (accuracy) {
-                            SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> SensorAccuracy.HIGH
-                            SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> SensorAccuracy.MEDIUM
-                            SensorManager.SENSOR_STATUS_ACCURACY_LOW -> SensorAccuracy.LOW
-                            else -> SensorAccuracy.UNRELIABLE
+                    val mappedAccuracy = when (accuracy) {
+                        SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> SensorAccuracy.HIGH
+                        SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> SensorAccuracy.MEDIUM
+                        SensorManager.SENSOR_STATUS_ACCURACY_LOW -> SensorAccuracy.LOW
+                        else -> SensorAccuracy.UNRELIABLE
+                    }
+                    synchronized(stateLock) {
+                        when (sensor.type) {
+                            Sensor.TYPE_ROTATION_VECTOR -> rvAccuracy = mappedAccuracy
+                            Sensor.TYPE_MAGNETIC_FIELD -> magAccuracy = mappedAccuracy
+                            Sensor.TYPE_GRAVITY -> gravityAccuracy = mappedAccuracy
+                            Sensor.TYPE_ACCELEROMETER -> accelAccuracy = mappedAccuracy
+                            else -> return
                         }
-                        if (mappedAccuracy != currentAccuracy) {
-                            currentAccuracy = mappedAccuracy
-                            emitCurrentState()
+                        val nextAccuracy = recomputeAccuracy()
+                        if (nextAccuracy != currentAccuracy) {
+                            currentAccuracy = nextAccuracy
+                            emitCurrentState(updateHeadingThrottle = false)
                         }
                     }
                 } catch (err: Throwable) {
@@ -572,7 +939,6 @@ class CompassHeadingMonitor(context: Context) {
         const val MIN_HEADING_EMIT_DELTA_DEG = 0.3f
         const val MIN_FIELD_EMIT_DELTA_UT = 0.5f
         const val JITTER_WINDOW_SIZE = 12
-        const val MAX_PLAUSIBLE_BIAS_UT = 200f
     }
 }
 
@@ -628,25 +994,11 @@ fun rememberCompassHeading(
         minActiveState = Lifecycle.State.STARTED,
     ).value
     val rawStatus = sharedState.sensorStatus
-    val sensorStatus = if (rawStatus is CompassSensorStatus.Active) {
-        val postureHeading = when (verticalMode) {
-            VerticalMode.ALWAYS_VERTICAL -> rawStatus.uprightHeadingDegrees
-            VerticalMode.ALWAYS_FLAT -> rawStatus.flatHeadingDegrees
-            VerticalMode.AUTO -> rawStatus.headingDegrees
-        }
-        val posturePitch = when (verticalMode) {
-            VerticalMode.ALWAYS_VERTICAL -> rawStatus.uprightPitchDegrees
-            VerticalMode.ALWAYS_FLAT,
-            VerticalMode.AUTO -> rawStatus.cameraPitchDegrees
-        }
-        rawStatus.copy(
-            headingDegrees = postureHeading,
-            cameraPitchDegrees = posturePitch,
-            isMagneticInterference = if (interferenceWarningEnabled) rawStatus.isMagneticInterference else false,
-        )
-    } else {
-        rawStatus
-    }
+    val sensorStatus = projectSensorStatusForVerticalMode(
+        rawStatus = rawStatus,
+        verticalMode = verticalMode,
+        interferenceWarningEnabled = interferenceWarningEnabled,
+    )
     return CompassHeadingState(
         sensorStatus = sensorStatus,
         detectedPosture = sharedState.detectedPosture,

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -94,10 +96,13 @@ fun ArOverlayHud(
     needsLocationForOverlays: Boolean,
     sensorAccuracy: SensorAccuracy? = null,
     isMagneticInterference: Boolean = false,
+    disturbanceMessage: String? = null,
+    canAlignCelestial: Boolean = false,
     onToggleQibla: () -> Unit,
     onToggleSunMoon: () -> Unit,
     onRequestLocation: () -> Unit,
     onOpenCalibration: () -> Unit = {},
+    onOpenCelestialAlign: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -253,16 +258,17 @@ fun ArOverlayHud(
                 isAligned = anyAligned,
             )
 
-            val needsCalibrationChip = isMagneticInterference ||
+            val hasDisturbance = isMagneticInterference || !disturbanceMessage.isNullOrBlank()
+            val needsCalibrationChip = hasDisturbance ||
                 sensorAccuracy == SensorAccuracy.LOW ||
                 sensorAccuracy == SensorAccuracy.UNRELIABLE
             if (needsCalibrationChip) {
                 Spacer(modifier = Modifier.height(6.dp))
-                val chipAccent = if (isMagneticInterference) Color(0xFFFCA5A5) else Color(0xFFFDE68A)
-                val chipLabel = if (isMagneticInterference) {
-                    stringResource(R.string.ar_interference_calibrate_label)
-                } else {
-                    stringResource(R.string.ar_needs_calibration_label)
+                val chipAccent = if (hasDisturbance) Color(0xFFFCA5A5) else Color(0xFFFDE68A)
+                val chipLabel = when {
+                    !disturbanceMessage.isNullOrBlank() -> disturbanceMessage
+                    isMagneticInterference -> stringResource(R.string.ar_interference_calibrate_label)
+                    else -> stringResource(R.string.ar_needs_calibration_label)
                 }
                 Surface(
                     onClick = onOpenCalibration,
@@ -334,6 +340,7 @@ fun ArOverlayHud(
                                 y = targetY.roundToInt(),
                             )
                         }
+                        .alpha(if (badgeWidthPx > 0 && badgeHeightPx > 0) 1f else 0f)
                         .testTag("ar_marker_${item.id}"),
                 )
             }
@@ -484,6 +491,35 @@ fun ArOverlayHud(
                         .minimumInteractiveComponentSize()
                         .testTag("ar_sun_moon_chip"),
                 )
+
+                if (canAlignCelestial) {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenCelestialAlign,
+                        label = { Text(text = stringResource(R.string.ar_align_chip_label)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.CenterFocusStrong,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Black.copy(alpha = 0.62f),
+                            labelColor = Color.White,
+                            iconColor = DarkPrimary,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = false,
+                            borderColor = Color.White.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("ar_align_celestial_chip"),
+                    )
+                }
             }
         }
     }

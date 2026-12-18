@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.compass.app.sensors.ArAlignmentRecord
+import com.compass.app.sensors.CompassCalibrationRecord
+import com.compass.app.sensors.clampArAlignmentOffsetDeg
 import com.compass.app.utils.BacktrackRecorder
 import com.compass.app.utils.MetalAudioStyle
 import com.compass.app.utils.PrayerAdjustments
@@ -136,6 +139,20 @@ internal object SettingsKeys {
     val KEY_LEVEL_PITCH_OFFSET_DEG = floatPreferencesKey("level_pitch_offset_deg")
     val KEY_LEVEL_ROLL_OFFSET_DEG = floatPreferencesKey("level_roll_offset_deg")
     val KEY_LEVEL_CALIBRATED = booleanPreferencesKey("level_calibrated")
+    val KEY_LEVEL_CALIBRATION_TIMESTAMP_MS = longPreferencesKey("level_calibration_timestamp_ms")
+    val KEY_METAL_BIAS_TIMESTAMP_MS = longPreferencesKey("metal_bias_timestamp_ms")
+    val KEY_METAL_BIAS_RMS_UT = floatPreferencesKey("metal_bias_rms_ut")
+    val KEY_COMPASS_BIAS_X = floatPreferencesKey("compass_bias_x")
+    val KEY_COMPASS_BIAS_Y = floatPreferencesKey("compass_bias_y")
+    val KEY_COMPASS_BIAS_Z = floatPreferencesKey("compass_bias_z")
+    val KEY_COMPASS_BIAS_CALIBRATED = booleanPreferencesKey("compass_bias_calibrated")
+    val KEY_COMPASS_BIAS_TIMESTAMP_MS = longPreferencesKey("compass_bias_timestamp_ms")
+    val KEY_COMPASS_BIAS_RMS_UT = floatPreferencesKey("compass_bias_rms_ut")
+    val KEY_COMPASS_BIAS_RADIUS_UT = floatPreferencesKey("compass_bias_radius_ut")
+    val KEY_COMPASS_BIAS_EXPECTED_UT = floatPreferencesKey("compass_bias_expected_ut")
+    val KEY_AR_ALIGNMENT_OFFSET_DEG = floatPreferencesKey("ar_alignment_offset_deg")
+    val KEY_AR_ALIGNMENT_TIMESTAMP_MS = longPreferencesKey("ar_alignment_timestamp_ms")
+    val KEY_AR_ALIGNMENT_APPLY_TO_COMPASS = booleanPreferencesKey("ar_alignment_apply_to_compass")
     val KEY_USE_COMPASS_MAG_BIAS = booleanPreferencesKey("use_compass_mag_bias")
     val KEY_LOCATION_SOURCE_MODE = stringPreferencesKey("location_source_mode")
     val KEY_ONLINE_FEATURES_ENABLED = booleanPreferencesKey("online_features_enabled")
@@ -261,6 +278,20 @@ internal object SettingsKeys {
         KEY_LEVEL_PITCH_OFFSET_DEG,
         KEY_LEVEL_ROLL_OFFSET_DEG,
         KEY_LEVEL_CALIBRATED,
+        KEY_LEVEL_CALIBRATION_TIMESTAMP_MS,
+        KEY_METAL_BIAS_TIMESTAMP_MS,
+        KEY_METAL_BIAS_RMS_UT,
+        KEY_COMPASS_BIAS_X,
+        KEY_COMPASS_BIAS_Y,
+        KEY_COMPASS_BIAS_Z,
+        KEY_COMPASS_BIAS_CALIBRATED,
+        KEY_COMPASS_BIAS_TIMESTAMP_MS,
+        KEY_COMPASS_BIAS_RMS_UT,
+        KEY_COMPASS_BIAS_RADIUS_UT,
+        KEY_COMPASS_BIAS_EXPECTED_UT,
+        KEY_AR_ALIGNMENT_OFFSET_DEG,
+        KEY_AR_ALIGNMENT_TIMESTAMP_MS,
+        KEY_AR_ALIGNMENT_APPLY_TO_COMPASS,
         KEY_USE_COMPASS_MAG_BIAS,
         KEY_LOCATION_SOURCE_MODE,
         KEY_ONLINE_FEATURES_ENABLED,
@@ -490,6 +521,39 @@ internal object SettingsKeys {
             levelRollOffsetDeg = (prefs[KEY_LEVEL_ROLL_OFFSET_DEG] ?: defaults.levelRollOffsetDeg)
                 .takeIf { it.isFinite() }?.coerceIn(-MAX_LEVEL_OFFSET_DEG, MAX_LEVEL_OFFSET_DEG) ?: 0f,
             isLevelCalibrated = prefs[KEY_LEVEL_CALIBRATED] ?: defaults.isLevelCalibrated,
+            levelCalibrationTimestampMs = (prefs[KEY_LEVEL_CALIBRATION_TIMESTAMP_MS] ?: 0L).coerceAtLeast(0L),
+            metalDetectorBiasTimestampMs = (prefs[KEY_METAL_BIAS_TIMESTAMP_MS] ?: 0L).coerceAtLeast(0L),
+            metalDetectorBiasRmsUt = (prefs[KEY_METAL_BIAS_RMS_UT] ?: 0f).takeIf { it.isFinite() } ?: 0f,
+            compassCalibration = run {
+                val cal = prefs[KEY_COMPASS_BIAS_CALIBRATED] ?: false
+                if (cal) {
+                    val cx = prefs[KEY_COMPASS_BIAS_X] ?: 0f
+                    val cy = prefs[KEY_COMPASS_BIAS_Y] ?: 0f
+                    val cz = prefs[KEY_COMPASS_BIAS_Z] ?: 0f
+                    val ts = (prefs[KEY_COMPASS_BIAS_TIMESTAMP_MS] ?: 0L).coerceAtLeast(0L)
+                    val rms = (prefs[KEY_COMPASS_BIAS_RMS_UT] ?: 0f).takeIf { it.isFinite() && it >= 0f } ?: 0f
+                    val radius = (prefs[KEY_COMPASS_BIAS_RADIUS_UT] ?: 0f).takeIf { it.isFinite() && it >= 0f } ?: 0f
+                    val expected = prefs[KEY_COMPASS_BIAS_EXPECTED_UT]?.takeIf { it.isFinite() && it > 0f }
+                    if (cx.isFinite() && cy.isFinite() && cz.isFinite()) {
+                        CompassCalibrationRecord(
+                            bias = SensorBias(xUt = cx, yUt = cy, zUt = cz, isCalibrated = true),
+                            calibratedAtMillis = ts,
+                            fitRmsUt = rms,
+                            fittedRadiusUt = radius,
+                            expectedFieldUt = expected,
+                        )
+                    } else {
+                        CompassCalibrationRecord()
+                    }
+                } else {
+                    CompassCalibrationRecord()
+                }
+            },
+            arAlignment = ArAlignmentRecord(
+                offsetDeg = clampArAlignmentOffsetDeg(prefs[KEY_AR_ALIGNMENT_OFFSET_DEG] ?: 0f),
+                updatedAtMillis = (prefs[KEY_AR_ALIGNMENT_TIMESTAMP_MS] ?: 0L).coerceAtLeast(0L),
+                applyToWholeCompass = prefs[KEY_AR_ALIGNMENT_APPLY_TO_COMPASS] ?: false,
+            ),
             useCompassMagnetometerBias = prefs[KEY_USE_COMPASS_MAG_BIAS] ?: defaults.useCompassMagnetometerBias,
             locationSourceMode = parseEnum(prefs[KEY_LOCATION_SOURCE_MODE], defaults.locationSourceMode),
             onlineFeaturesEnabled = prefs[KEY_ONLINE_FEATURES_ENABLED] ?: defaults.onlineFeaturesEnabled,

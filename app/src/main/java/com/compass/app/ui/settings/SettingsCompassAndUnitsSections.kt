@@ -284,20 +284,21 @@ internal fun CompassSettingsSection(
         )
         SectionDivider()
 
+        val compassCal = settings.compassCalibration
         SwitchSettingItem(
             headline = stringResource(R.string.settings_compass_mag_bias_title),
-            supporting = if (settings.metalDetectorSensorBias.isCalibrated) {
+            supporting = if (compassCal.isCalibrated) {
                 stringResource(
                     R.string.settings_compass_mag_bias_active_subtitle,
-                    settings.metalDetectorSensorBias.magnitudeUt,
+                    compassCal.bias.magnitudeUt,
                 )
             } else {
                 stringResource(R.string.settings_compass_mag_bias_unavailable_subtitle)
             },
             icon = Icons.Outlined.Sensors,
-            checked = settings.useCompassMagnetometerBias && settings.metalDetectorSensorBias.isCalibrated,
+            checked = settings.useCompassMagnetometerBias && compassCal.isCalibrated,
             onCheckedChange = { enabled ->
-                if (settings.metalDetectorSensorBias.isCalibrated || !enabled) {
+                if (compassCal.isCalibrated || !enabled) {
                     pulseIfEnabled(null)
                     onSetUseCompassMagnetometerBias(enabled)
                 }

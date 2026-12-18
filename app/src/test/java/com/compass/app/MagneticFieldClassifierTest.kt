@@ -4,8 +4,10 @@ import com.compass.app.data.InterferenceSensitivity
 import com.compass.app.sensors.InterferenceDebouncer
 import com.compass.app.sensors.LevelMath
 import com.compass.app.sensors.MagneticFieldStatus
+import com.compass.app.sensors.SensorAccuracy
 import com.compass.app.sensors.classifyMagneticFieldUt
 import com.compass.app.sensors.computeFieldMagnitudeUt
+import com.compass.app.sensors.estimateHeadingUncertaintyDeg
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,6 +73,43 @@ class MagneticFieldClassifierTest {
         // Returning to normal resets state immediately
         assertFalse(debouncer.update(48f, nowMs = 4_600L))
         assertFalse(debouncer.update(90f, nowMs = 5_000L))
+    }
+
+    @Test
+    fun classifyMagneticFieldUt_andDebouncer_handleNonFiniteOrNegativeSafely() {
+        assertEquals(MagneticFieldStatus.INVALID, classifyMagneticFieldUt(Float.NaN))
+        assertEquals(MagneticFieldStatus.INVALID, classifyMagneticFieldUt(Float.POSITIVE_INFINITY))
+        assertEquals(MagneticFieldStatus.INVALID, classifyMagneticFieldUt(Float.NEGATIVE_INFINITY))
+        assertEquals(MagneticFieldStatus.INVALID, classifyMagneticFieldUt(-5f))
+
+        val debouncer = InterferenceDebouncer(thresholdMs = 1_500L)
+        assertFalse(debouncer.update(Float.NaN, nowMs = 1_000L))
+        assertFalse(debouncer.update(Float.NaN, nowMs = 5_000L))
+        assertFalse(debouncer.update(90f, nowMs = 6_000L))
+        debouncer.reset()
+        assertFalse(debouncer.update(90f, nowMs = 7_500L))
+    }
+
+    @Test
+    fun estimateHeadingUncertaintyDeg_respectsInterferenceSensitivityBounds() {
+        // 72 uT is within LOW (15..80 uT) so no interference penalty at LOW sensitivity,
+        // but outside NORMAL (25..65 uT) so NORMAL includes the +8° field anomaly penalty.
+        val uncLowSens = estimateHeadingUncertaintyDeg(
+            accuracy = SensorAccuracy.HIGH,
+            isMagneticInterference = false,
+            fieldMagnitudeUt = 72f,
+            headingJitterDeg = 0f,
+            sensitivity = InterferenceSensitivity.LOW,
+        )
+        val uncNormalSens = estimateHeadingUncertaintyDeg(
+            accuracy = SensorAccuracy.HIGH,
+            isMagneticInterference = false,
+            fieldMagnitudeUt = 72f,
+            headingJitterDeg = 0f,
+            sensitivity = InterferenceSensitivity.NORMAL,
+        )
+        assertEquals(3, uncLowSens)
+        assertEquals(11, uncNormalSens)
     }
 
     @Test

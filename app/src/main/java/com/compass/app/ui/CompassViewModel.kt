@@ -92,6 +92,7 @@ class CompassViewModel(
     private val birthdaySkyRepository: BirthdaySkyRepository = InMemoryBirthdaySkyRepository(),
     trackRecorder: com.compass.app.core.track.TrackRecorder = com.compass.app.core.track.TrackRecorder(),
     onWidgetHeadingSaved: (suspend () -> Unit)? = null,
+    private val timeProvider: com.compass.app.core.time.TimeProvider = com.compass.app.core.time.SystemTimeProvider(),
 ) : ViewModel() {
 
     val settingsHolder = SettingsStateHolder(settingsRepository, viewModelScope)
@@ -324,6 +325,15 @@ class CompassViewModel(
     fun saveLevelCalibration(pitchOffsetDeg: Float, rollOffsetDeg: Float) =
         settingsHolder.saveLevelCalibration(pitchOffsetDeg, rollOffsetDeg)
     fun clearLevelCalibration() = settingsHolder.clearLevelCalibration()
+    fun saveCompassCalibration(record: com.compass.app.sensors.CompassCalibrationRecord) =
+        settingsHolder.saveCompassCalibration(record)
+    fun clearCompassCalibration() = settingsHolder.clearCompassCalibration()
+    fun saveArAlignment(record: com.compass.app.sensors.ArAlignmentRecord) =
+        settingsHolder.saveArAlignment(record)
+    fun setArAlignmentApplyToWholeCompass(apply: Boolean) =
+        settingsHolder.setArAlignmentApplyToWholeCompass(apply)
+    fun clearArAlignment() = settingsHolder.clearArAlignment()
+    fun clearAllCalibrations() = settingsHolder.clearAllCalibrations()
     fun setUseCompassMagnetometerBias(enabled: Boolean) = settingsHolder.setUseCompassMagnetometerBias(enabled)
     fun openQiblaCompass() = compassHolder.applyShortcutLaunchMode(LAUNCH_MODE_QIBLA)
     fun completeOnboarding() = settingsHolder.completeOnboarding()
@@ -360,7 +370,8 @@ class CompassViewModel(
             compassHolder.updateDeclination(
                 latitude = status.latitude,
                 longitude = status.longitude,
-                altitudeMeters = status.altitudeMeters ?: 0.0,
+                altitudeMeters = status.mslAltitudeMeters ?: status.altitudeMeters ?: 0.0,
+                nowMillis = timeProvider.nowMillis(),
             )
             tripHolder.onLocationUpdate(status, settings.value.tripMaxAccuracyMeters)
             backtrackHolder.onLocationUpdate(status)
@@ -393,6 +404,7 @@ class CompassViewModel(
         private val birthdaySkyRepository: BirthdaySkyRepository = InMemoryBirthdaySkyRepository(),
         private val trackRecorder: com.compass.app.core.track.TrackRecorder = com.compass.app.core.track.TrackRecorder(),
         private val onWidgetHeadingSaved: (suspend () -> Unit)? = null,
+        private val timeProvider: com.compass.app.core.time.TimeProvider = com.compass.app.core.time.SystemTimeProvider(),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -407,6 +419,7 @@ class CompassViewModel(
                 birthdaySkyRepository = birthdaySkyRepository,
                 trackRecorder = trackRecorder,
                 onWidgetHeadingSaved = onWidgetHeadingSaved,
+                timeProvider = timeProvider,
             ) as T
         }
 
@@ -424,6 +437,7 @@ class CompassViewModel(
                     birthdaySkyRepository = container.birthdaySkyRepository,
                     trackRecorder = container.trackRecorder,
                     onWidgetHeadingSaved = onWidgetHeadingSaved,
+                    timeProvider = container.timeProvider,
                 )
             }
         }

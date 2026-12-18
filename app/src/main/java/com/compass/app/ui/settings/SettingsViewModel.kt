@@ -25,6 +25,8 @@ import com.compass.app.data.SpeedUnit
 import com.compass.app.data.ThemePreference
 import com.compass.app.data.TimeFormat
 import com.compass.app.data.VerticalMode
+import com.compass.app.sensors.ArAlignmentRecord
+import com.compass.app.sensors.CompassCalibrationRecord
 import com.compass.app.utils.AppErrorReporter
 import com.compass.app.utils.AsrJuristicSchool
 import com.compass.app.utils.AyanamsaSystem
@@ -248,6 +250,24 @@ class SettingsStateHolder(
     }
     fun clearLevelCalibration() = persist("ClearLevelCal") {
         settingsRepository.clearLevelCalibration()
+    }
+    fun saveCompassCalibration(record: CompassCalibrationRecord) = persist("SaveCompassCal") {
+        settingsRepository.saveCompassCalibration(record)
+    }
+    fun clearCompassCalibration() = persist("ClearCompassCal") {
+        settingsRepository.clearCompassCalibration()
+    }
+    fun saveArAlignment(record: ArAlignmentRecord) = persist("SaveArAlign") {
+        settingsRepository.saveArAlignment(record)
+    }
+    fun setArAlignmentApplyToWholeCompass(apply: Boolean) = persist("SetArAlignApply") {
+        settingsRepository.setArAlignmentApplyToWholeCompass(apply)
+    }
+    fun clearArAlignment() = persist("ClearArAlign") {
+        settingsRepository.clearArAlignment()
+    }
+    fun clearAllCalibrations() = persist("ClearAllCal") {
+        settingsRepository.clearAllCalibrations()
     }
     fun setUseCompassMagnetometerBias(enabled: Boolean) = persist("SetCompassMagBias") {
         settingsRepository.setUseCompassMagnetometerBias(enabled)

@@ -3,10 +3,14 @@ package com.compass.app
 import android.hardware.SensorManager
 import android.view.Surface
 import com.compass.app.data.VerticalMode
+import com.compass.app.sensors.CompassSensorStatus
 import com.compass.app.sensors.PhonePosture
+import com.compass.app.sensors.SensorAccuracy
 import com.compass.app.sensors.classifyPostureFromGravity
+import com.compass.app.sensors.combineSensorAccuracies
 import com.compass.app.sensors.computeHeadingAndPitchFromRotationMatrix
 import com.compass.app.sensors.computeHeadingFromRotationMatrix
+import com.compass.app.sensors.projectSensorStatusForVerticalMode
 import com.compass.app.sensors.resolveEffectivePosture
 import com.compass.app.sensors.selectRemapAxes
 import com.compass.app.utils.DirectionUtils
@@ -136,6 +140,102 @@ class PostureClassifierTest {
             SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_X,
             selectRemapAxes(PhonePosture.UPRIGHT, Surface.ROTATION_270),
         )
+    }
+
+    @Test
+    fun selectRemapAxes_andFlatHeading_correctAcrossAllFourDisplayRotations() {
+        assertEquals(
+            SensorManager.AXIS_X to SensorManager.AXIS_Y,
+            selectRemapAxes(PhonePosture.FLAT, Surface.ROTATION_0),
+        )
+        assertEquals(
+            SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X,
+            selectRemapAxes(PhonePosture.FLAT, Surface.ROTATION_90),
+        )
+        assertEquals(
+            SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y,
+            selectRemapAxes(PhonePosture.FLAT, Surface.ROTATION_180),
+        )
+        assertEquals(
+            SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X,
+            selectRemapAxes(PhonePosture.FLAT, Surface.ROTATION_270),
+        )
+
+        val rotations = listOf(
+            Surface.ROTATION_0,
+            Surface.ROTATION_90,
+            Surface.ROTATION_180,
+            Surface.ROTATION_270,
+        )
+        for (rotation in rotations) {
+            for (targetAzimuth in listOf(0.0, 90.0, 180.0, 270.0, 315.0)) {
+                val matrix = buildFlatRotationMatrixForDisplay(
+                    azimuthDegrees = targetAzimuth,
+                    displayRotation = rotation,
+                )
+                val computed = computeHeadingFromRotationMatrix(
+                    rotationMatrix = matrix,
+                    posture = PhonePosture.FLAT,
+                    displayRotation = rotation,
+                )
+                assertAngleClose(
+                    expectedDeg = targetAzimuth.toFloat(),
+                    actualDeg = computed,
+                    toleranceDeg = 0.5f,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun uprightHeading_upsideDownPortraitRotation180_returnsCorrectBackCameraHeading() {
+        for (targetAzimuth in listOf(0.0, 90.0, 180.0, 270.0)) {
+            val rot180Matrix = buildUprightRotationMatrixForDisplay(
+                azimuthDegrees = targetAzimuth,
+                displayRotation = Surface.ROTATION_180,
+            )
+            val heading180 = computeHeadingFromRotationMatrix(
+                rotationMatrix = rot180Matrix,
+                posture = PhonePosture.UPRIGHT,
+                displayRotation = Surface.ROTATION_180,
+            )
+            assertAngleClose(expectedDeg = targetAzimuth.toFloat(), actualDeg = heading180, toleranceDeg = 0.5f)
+        }
+    }
+
+    @Test
+    fun projectSensorStatusForVerticalMode_enforcesModeHeadingConsistency() {
+        val raw = CompassSensorStatus.Active(
+            headingDegrees = 42f,
+            accuracy = SensorAccuracy.HIGH,
+            isMagneticInterference = true,
+            cameraPitchDegrees = 5f,
+            uprightHeadingDegrees = 198f,
+            uprightPitchDegrees = 35f,
+            flatHeadingDegrees = 42f,
+        )
+
+        val autoProjected = projectSensorStatusForVerticalMode(raw, VerticalMode.AUTO, interferenceWarningEnabled = true) as CompassSensorStatus.Active
+        assertEquals(42f, autoProjected.headingDegrees, 0.001f)
+        assertTrue(autoProjected.isMagneticInterference)
+
+        val verticalProjected = projectSensorStatusForVerticalMode(raw, VerticalMode.ALWAYS_VERTICAL, interferenceWarningEnabled = false) as CompassSensorStatus.Active
+        assertEquals(198f, verticalProjected.headingDegrees, 0.001f)
+        assertEquals(verticalProjected.uprightHeadingDegrees, verticalProjected.headingDegrees, 0.001f)
+        assertEquals(35f, verticalProjected.cameraPitchDegrees, 0.001f)
+        assertEquals(false, verticalProjected.isMagneticInterference)
+
+        val flatProjected = projectSensorStatusForVerticalMode(raw, VerticalMode.ALWAYS_FLAT, interferenceWarningEnabled = true) as CompassSensorStatus.Active
+        assertEquals(42f, flatProjected.headingDegrees, 0.001f)
+        assertEquals(flatProjected.flatHeadingDegrees, flatProjected.headingDegrees, 0.001f)
+    }
+
+    @Test
+    fun combineSensorAccuracies_returnsWorstActiveAccuracy() {
+        assertEquals(SensorAccuracy.LOW, combineSensorAccuracies(SensorAccuracy.HIGH, SensorAccuracy.LOW))
+        assertEquals(SensorAccuracy.UNRELIABLE, combineSensorAccuracies(SensorAccuracy.HIGH, SensorAccuracy.UNRELIABLE, SensorAccuracy.MEDIUM))
+        assertEquals(SensorAccuracy.HIGH, combineSensorAccuracies(SensorAccuracy.HIGH, null, SensorAccuracy.HIGH))
+        assertEquals(SensorAccuracy.MEDIUM, combineSensorAccuracies(null, null))
     }
 
     @Test
@@ -383,6 +483,38 @@ class PostureClassifierTest {
             else -> {
                 Triple(rE, rN, rU) to Triple(uE, uN, uU)
             }
+        }
+
+        return floatArrayOf(
+            xCol.first, yCol.first, zE,
+            xCol.second, yCol.second, zN,
+            xCol.third, yCol.third, zU,
+        )
+    }
+
+    private fun buildFlatRotationMatrixForDisplay(
+        azimuthDegrees: Double,
+        displayRotation: Int,
+    ): FloatArray {
+        val az = Math.toRadians(azimuthDegrees)
+        // Phone lying flat (front screen +Z_device points straight World Up +U):
+        // Screen-top in flat view points along desired azimuth: (sin(az), cos(az), 0)
+        // Screen-right in flat view points perpendicular clockwise: (cos(az), -sin(az), 0)
+        val rE = cos(az).toFloat()
+        val rN = (-sin(az)).toFloat()
+        val rU = 0f
+        val uE = sin(az).toFloat()
+        val uN = cos(az).toFloat()
+        val uU = 0f
+        val zE = 0f
+        val zN = 0f
+        val zU = 1f
+
+        val (xCol, yCol) = when (displayRotation) {
+            Surface.ROTATION_90 -> Triple(uE, uN, uU) to Triple(-rE, -rN, -rU)
+            Surface.ROTATION_180 -> Triple(-rE, -rN, -rU) to Triple(-uE, -uN, -uU)
+            Surface.ROTATION_270 -> Triple(-uE, -uN, -uU) to Triple(rE, rN, rU)
+            else -> Triple(rE, rN, rU) to Triple(uE, uN, uU)
         }
 
         return floatArrayOf(

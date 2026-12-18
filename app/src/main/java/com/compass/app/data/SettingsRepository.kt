@@ -6,6 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import com.compass.app.core.location.LocationSourceMode
+import com.compass.app.sensors.ArAlignmentRecord
+import com.compass.app.sensors.CompassCalibrationRecord
+import com.compass.app.sensors.clampArAlignmentOffsetDeg
 import com.compass.app.utils.AsrJuristicSchool
 import com.compass.app.utils.AyanamsaSystem
 import com.compass.app.utils.BacktrackAutoStop
@@ -286,6 +289,7 @@ class DataStoreSettingsRepository private constructor(
             it[SettingsKeys.KEY_METAL_BIAS_Y] = bias.yUt
             it[SettingsKeys.KEY_METAL_BIAS_Z] = bias.zUt
             it[SettingsKeys.KEY_METAL_BIAS_CALIBRATED] = bias.isCalibrated
+            it[SettingsKeys.KEY_METAL_BIAS_TIMESTAMP_MS] = System.currentTimeMillis()
         }
     }
 
@@ -295,6 +299,8 @@ class DataStoreSettingsRepository private constructor(
             it.remove(SettingsKeys.KEY_METAL_BIAS_Y)
             it.remove(SettingsKeys.KEY_METAL_BIAS_Z)
             it.remove(SettingsKeys.KEY_METAL_BIAS_CALIBRATED)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_RMS_UT)
         }
     }
 
@@ -587,6 +593,7 @@ class DataStoreSettingsRepository private constructor(
                 SettingsKeys.MAX_LEVEL_OFFSET_DEG,
             )
             it[SettingsKeys.KEY_LEVEL_CALIBRATED] = true
+            it[SettingsKeys.KEY_LEVEL_CALIBRATION_TIMESTAMP_MS] = System.currentTimeMillis()
         }
     }
 
@@ -595,6 +602,98 @@ class DataStoreSettingsRepository private constructor(
             it.remove(SettingsKeys.KEY_LEVEL_PITCH_OFFSET_DEG)
             it.remove(SettingsKeys.KEY_LEVEL_ROLL_OFFSET_DEG)
             it.remove(SettingsKeys.KEY_LEVEL_CALIBRATED)
+            it.remove(SettingsKeys.KEY_LEVEL_CALIBRATION_TIMESTAMP_MS)
+        }
+    }
+
+    override suspend fun saveCompassCalibration(record: CompassCalibrationRecord) {
+        val bias = record.bias
+        if (!bias.xUt.isFinite() || !bias.yUt.isFinite() || !bias.zUt.isFinite()) return
+        if (!record.fitRmsUt.isFinite() || !record.fittedRadiusUt.isFinite()) return
+        dataStore.edit {
+            it[SettingsKeys.KEY_COMPASS_BIAS_X] = bias.xUt
+            it[SettingsKeys.KEY_COMPASS_BIAS_Y] = bias.yUt
+            it[SettingsKeys.KEY_COMPASS_BIAS_Z] = bias.zUt
+            it[SettingsKeys.KEY_COMPASS_BIAS_CALIBRATED] = bias.isCalibrated
+            it[SettingsKeys.KEY_COMPASS_BIAS_TIMESTAMP_MS] = if (record.calibratedAtMillis > 0L) {
+                record.calibratedAtMillis
+            } else {
+                System.currentTimeMillis()
+            }
+            it[SettingsKeys.KEY_COMPASS_BIAS_RMS_UT] = record.fitRmsUt.coerceAtLeast(0f)
+            it[SettingsKeys.KEY_COMPASS_BIAS_RADIUS_UT] = record.fittedRadiusUt.coerceAtLeast(0f)
+            val expected = record.expectedFieldUt
+            if (expected != null && expected.isFinite() && expected > 0f) {
+                it[SettingsKeys.KEY_COMPASS_BIAS_EXPECTED_UT] = expected
+            } else {
+                it.remove(SettingsKeys.KEY_COMPASS_BIAS_EXPECTED_UT)
+            }
+            if (bias.isCalibrated) {
+                it[SettingsKeys.KEY_USE_COMPASS_MAG_BIAS] = true
+            }
+        }
+    }
+
+    override suspend fun clearCompassCalibration() {
+        dataStore.edit {
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_X)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_Y)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_Z)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_CALIBRATED)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_RMS_UT)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_RADIUS_UT)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_EXPECTED_UT)
+            it[SettingsKeys.KEY_USE_COMPASS_MAG_BIAS] = false
+        }
+    }
+
+    override suspend fun saveArAlignment(record: ArAlignmentRecord) {
+        val clamped = clampArAlignmentOffsetDeg(record.offsetDeg)
+        val ts = if (record.updatedAtMillis > 0L) record.updatedAtMillis else System.currentTimeMillis()
+        dataStore.edit {
+            it[SettingsKeys.KEY_AR_ALIGNMENT_OFFSET_DEG] = clamped
+            it[SettingsKeys.KEY_AR_ALIGNMENT_TIMESTAMP_MS] = ts
+            it[SettingsKeys.KEY_AR_ALIGNMENT_APPLY_TO_COMPASS] = record.applyToWholeCompass
+        }
+    }
+
+    override suspend fun setArAlignmentApplyToWholeCompass(apply: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_AR_ALIGNMENT_APPLY_TO_COMPASS] = apply }
+    }
+
+    override suspend fun clearArAlignment() {
+        dataStore.edit {
+            it.remove(SettingsKeys.KEY_AR_ALIGNMENT_OFFSET_DEG)
+            it.remove(SettingsKeys.KEY_AR_ALIGNMENT_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_AR_ALIGNMENT_APPLY_TO_COMPASS)
+        }
+    }
+
+    override suspend fun clearAllCalibrations() {
+        dataStore.edit {
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_X)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_Y)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_Z)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_CALIBRATED)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_RMS_UT)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_RADIUS_UT)
+            it.remove(SettingsKeys.KEY_COMPASS_BIAS_EXPECTED_UT)
+            it[SettingsKeys.KEY_USE_COMPASS_MAG_BIAS] = false
+            it.remove(SettingsKeys.KEY_AR_ALIGNMENT_OFFSET_DEG)
+            it.remove(SettingsKeys.KEY_AR_ALIGNMENT_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_AR_ALIGNMENT_APPLY_TO_COMPASS)
+            it.remove(SettingsKeys.KEY_LEVEL_PITCH_OFFSET_DEG)
+            it.remove(SettingsKeys.KEY_LEVEL_ROLL_OFFSET_DEG)
+            it.remove(SettingsKeys.KEY_LEVEL_CALIBRATED)
+            it.remove(SettingsKeys.KEY_LEVEL_CALIBRATION_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_X)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_Y)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_Z)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_CALIBRATED)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_TIMESTAMP_MS)
+            it.remove(SettingsKeys.KEY_METAL_BIAS_RMS_UT)
         }
     }
 

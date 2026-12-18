@@ -2,6 +2,9 @@ package com.compass.app.data
 
 import androidx.compose.runtime.Immutable
 import com.compass.app.core.location.LocationSourceMode
+import com.compass.app.sensors.ArAlignmentRecord
+import com.compass.app.sensors.CompassCalibrationRecord
+import com.compass.app.sensors.clampArAlignmentOffsetDeg
 import com.compass.app.utils.AsrJuristicSchool
 import com.compass.app.utils.AyanamsaSystem
 import com.compass.app.utils.BacktrackAutoStop
@@ -257,6 +260,11 @@ data class AppSettings(
     val levelPitchOffsetDeg: Float = 0f,
     val levelRollOffsetDeg: Float = 0f,
     val isLevelCalibrated: Boolean = false,
+    val levelCalibrationTimestampMs: Long = 0L,
+    val metalDetectorBiasTimestampMs: Long = 0L,
+    val metalDetectorBiasRmsUt: Float = 0f,
+    val compassCalibration: CompassCalibrationRecord = CompassCalibrationRecord(),
+    val arAlignment: ArAlignmentRecord = ArAlignmentRecord(),
     val useCompassMagnetometerBias: Boolean = false,
     val locationSourceMode: LocationSourceMode = LocationSourceMode.AUTOMATIC,
     val onlineFeaturesEnabled: Boolean = false,
@@ -389,6 +397,12 @@ interface SettingsRepository {
     suspend fun applyPanchangRegionalPreset(preset: PanchangRegionalPreset) {}
     suspend fun saveLevelCalibration(pitchOffsetDeg: Float, rollOffsetDeg: Float) {}
     suspend fun clearLevelCalibration() {}
+    suspend fun saveCompassCalibration(record: CompassCalibrationRecord) {}
+    suspend fun clearCompassCalibration() {}
+    suspend fun saveArAlignment(record: ArAlignmentRecord) {}
+    suspend fun setArAlignmentApplyToWholeCompass(apply: Boolean) {}
+    suspend fun clearArAlignment() {}
+    suspend fun clearAllCalibrations() {}
     suspend fun setUseCompassMagnetometerBias(enabled: Boolean) {}
     suspend fun setLocationSourceMode(mode: LocationSourceMode) {}
     suspend fun setOnlineFeaturesEnabled(enabled: Boolean) {}

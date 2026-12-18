@@ -1,7 +1,10 @@
 package com.compass.app
 
 import com.compass.app.utils.ArProjectionUtils
+import com.compass.app.utils.DirectionUtils
 import com.compass.app.utils.OffscreenDirection
+import com.compass.app.utils.SkyDisplayRotation
+import com.compass.app.utils.SkyQuaternion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -242,6 +245,94 @@ class ArProjectionUtilsTest {
             zoomRatio = 2f,
         )
         assertTrue("2x zoom FOV ($fov2x) must be narrower than 1x FOV ($fov1x)", fov2x < fov1x)
+    }
+
+    @Test
+    fun computeEffectiveFovDegrees_accountsForTwoStageStreamCropping() {
+        // 4:3 sensor rotated portrait -> sensorAspect 0.75
+        // Camera2 picks 16:9 stream (portrait streamAspect = 9/16 = 0.5625)
+        // PreviewView displays at 4:3 (viewAspect = 0.75) -> PreviewView must crop height back to 4:3
+        val (uncroppedH, uncroppedV) = ArProjectionUtils.computeEffectiveFovDegrees(
+            sensorWidthMm = 6.4f,
+            sensorHeightMm = 4.8f,
+            focalLengthMm = 4.5f,
+            viewWidthPx = 900f,
+            viewHeightPx = 1200f,
+            sensorOrientationDeg = 90,
+            streamAspect = null,
+        )
+        val (twoStageH, twoStageV) = ArProjectionUtils.computeEffectiveFovDegrees(
+            sensorWidthMm = 6.4f,
+            sensorHeightMm = 4.8f,
+            focalLengthMm = 4.5f,
+            viewWidthPx = 900f,
+            viewHeightPx = 1200f,
+            sensorOrientationDeg = 90,
+            streamAspect = 9f / 16f,
+        )
+        assertTrue("Stream pre-crop narrows H-FOV ($twoStageH < $uncroppedH)", twoStageH < uncroppedH - 5f)
+        assertTrue("PreviewView center-crop narrows V-FOV ($twoStageV < $uncroppedV)", twoStageV < uncroppedV - 5f)
+    }
+
+    @Test
+    fun projectEnuRectilinear_centersAcrossZenithPortraitLandscapeAndDeclinationModes() {
+        val decl = -7.5f
+        val trueAzTarget = 2.0f
+        val magAzLook = DirectionUtils.normalizeAngle(trueAzTarget - decl) // 9.5° magnetic when true = 2.0°
+
+        // Camera physically looking at magnetic azimuth 9.5°, elevation 82° (near zenith)
+        val magQuat = SkyQuaternion.fromUprightLookAzAlt(magAzLook.toDouble(), 82.0)
+
+        // Mode 1: True North active -> basis yaw-shifted by decl, celestial target uses trueAzTarget
+        val trueBasis = (SkyQuaternion.fromYawClockwiseDeg(decl.toDouble()) * magQuat)
+            .toCameraBasisEnu(SkyDisplayRotation.ROTATION_0)
+        val projTrue = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = trueAzTarget,
+            targetAltitudeDegrees = 82f,
+            basis = trueBasis,
+            horizontalFovDegrees = 55f,
+            verticalFovDegrees = 70f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertEquals(0.5f, projTrue.horizontal.normalizedX, 0.002f)
+        assertEquals(0.5f, projTrue.normalizedY, 0.002f)
+
+        // Mode 2: Magnetic North active -> raw mag basis, celestial target converted via toDialAzimuth(true - decl)
+        val magBasis = magQuat.toCameraBasisEnu(SkyDisplayRotation.ROTATION_0)
+        val projMag = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = DirectionUtils.normalizeAngle(trueAzTarget - decl),
+            targetAltitudeDegrees = 82f,
+            basis = magBasis,
+            horizontalFovDegrees = 55f,
+            verticalFovDegrees = 70f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertEquals(0.5f, projMag.horizontal.normalizedX, 0.002f)
+        assertEquals(0.5f, projMag.normalizedY, 0.002f)
+
+        // An off-center body (+10° E/R, +5° higher alt) must project to identical screen pixels in BOTH modes
+        val offTrue = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = 12f,
+            targetAltitudeDegrees = 87f,
+            basis = trueBasis,
+            horizontalFovDegrees = 55f,
+            verticalFovDegrees = 70f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        val offMag = ArProjectionUtils.projectEnuRectilinear(
+            targetBearingDegrees = DirectionUtils.normalizeAngle(12f - decl),
+            targetAltitudeDegrees = 87f,
+            basis = magBasis,
+            horizontalFovDegrees = 55f,
+            verticalFovDegrees = 70f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+        )
+        assertEquals(offTrue.horizontal.xPx, offMag.horizontal.xPx, 0.2f)
+        assertEquals(offTrue.yPx, offMag.yPx, 0.2f)
     }
 }
 

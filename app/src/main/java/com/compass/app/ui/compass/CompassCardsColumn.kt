@@ -92,6 +92,8 @@ internal fun CompassInfoCardsColumn(
     onOpenPanchang: () -> Unit = {},
     onOpenNamaz: () -> Unit = {},
     onVerifySunTimesOnline: (() -> Unit)? = null,
+    sunAzimuthOnDial: Float? = null,
+    moonAzimuthOnDial: Float? = null,
 ) {
     if (backtrackGuideState != null) {
         Spacer(modifier = Modifier.height(16.dp))
@@ -170,6 +172,9 @@ internal fun CompassInfoCardsColumn(
             goldenBlueHours = sunMoonSnapshot?.goldenBlueHours,
             timeFormat = settings.timeFormat,
             onVerifySunTimesOnline = onVerifySunTimesOnline,
+            currentHeadingDegrees = activeHeading,
+            sunAzimuthOnDialDeg = sunAzimuthOnDial,
+            moonAzimuthOnDialDeg = moonAzimuthOnDial,
         )
     }
 
@@ -187,8 +192,9 @@ internal fun CompassInfoCardsColumn(
         Spacer(modifier = Modifier.height(16.dp))
         SensorStatusCard(
             compassAccuracy = activeSensor?.accuracy,
-            isMagneticInterference = settings.magneticInterferenceWarningEnabled &&
-                activeSensor?.isMagneticInterference == true,
+            isMagneticInterference = (settings.magneticInterferenceWarningEnabled &&
+                activeSensor?.isMagneticInterference == true) ||
+                activeSensor?.isDisturbed == true,
             fieldMagnitudeUt = activeSensor?.fieldMagnitudeUt,
             locationStatus = locationController.status,
             isDarkTheme = isDarkTheme,

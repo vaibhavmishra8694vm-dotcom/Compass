@@ -263,11 +263,17 @@ class CompassStateHolder(
         }
     }
 
-    fun updateDeclination(latitude: Double, longitude: Double, altitudeMeters: Double) {
+    fun updateDeclination(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
         _declinationDegrees.value = declinationTracker.getOrUpdate(
             latitude = latitude,
             longitude = longitude,
             altitudeMeters = altitudeMeters,
+            nowMillis = nowMillis,
         )
     }
 

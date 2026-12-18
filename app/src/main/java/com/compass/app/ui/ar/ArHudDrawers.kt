@@ -75,6 +75,7 @@ data class ArMarkerItem(
     val color: Color,
     val icon: ImageVector,
     val isAligned: Boolean = false,
+    val accessibilityLabel: String? = null,
 )
 
 /**
@@ -359,7 +360,7 @@ internal fun ArOnScreenMarkerBadge(
     item: ArMarkerItem,
     modifier: Modifier = Modifier,
 ) {
-    val badgeDescription = if (!item.subtitle.isNullOrBlank()) {
+    val badgeDescription = item.accessibilityLabel ?: if (!item.subtitle.isNullOrBlank()) {
         stringResource(R.string.ar_marker_with_subtitle_description, item.label, item.subtitle)
     } else {
         stringResource(R.string.ar_marker_content_description, item.label)
@@ -414,7 +415,7 @@ internal fun ArEdgeArrowPill(
     direction: OffscreenDirection,
     deltaDegrees: Int,
 ) {
-    val arrowDescription = if (direction == OffscreenDirection.LEFT) {
+    val arrowDescription = item.accessibilityLabel ?: if (direction == OffscreenDirection.LEFT) {
         stringResource(R.string.ar_edge_arrow_left_description, deltaDegrees, item.label)
     } else {
         stringResource(R.string.ar_edge_arrow_right_description, deltaDegrees, item.label)

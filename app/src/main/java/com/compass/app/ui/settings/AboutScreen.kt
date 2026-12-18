@@ -2,6 +2,7 @@ package com.compass.app.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,9 +66,11 @@ fun AboutScreen(
     isDarkTheme: Boolean,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDiagnostics: () -> Unit = {},
 ) {
     var showAccuracyDialog by remember { mutableStateOf(false) }
     var showSelfCheckDialog by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -148,11 +152,28 @@ fun AboutScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
 
-                        Text(
-                            text = stringResource(R.string.settings_about_version_format, BuildConfig.VERSION_NAME),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    val next = versionTapCount + 1
+                                    if (next >= 7) {
+                                        versionTapCount = 0
+                                        onOpenDiagnostics()
+                                    } else {
+                                        versionTapCount = next
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("about_version_unlock_tap"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_about_version_format, BuildConfig.VERSION_NAME),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
 
                         Surface(
                             shape = CircleShape,

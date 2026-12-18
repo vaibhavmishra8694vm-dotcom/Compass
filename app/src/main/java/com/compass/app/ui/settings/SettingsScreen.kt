@@ -198,6 +198,11 @@ fun SettingsScreen(
     onOpenDataVerification: () -> Unit = {},
     onClearOnlineResults: () -> Unit = {},
     onOpenAboutScreen: () -> Unit = {},
+    onClearCompassCalibration: () -> Unit = {},
+    onClearArAlignment: () -> Unit = {},
+    onClearLevelCalibration: () -> Unit = {},
+    onResetAllCalibrations: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
@@ -360,6 +365,18 @@ fun SettingsScreen(
                         onSelectLocationSourceMode = onSelectLocationSourceMode,
                     )
                 }
+                item(key = "calibration") {
+                    CalibrationSettingsSection(
+                        settings = settings,
+                        isDarkTheme = isDarkTheme,
+                        pulseIfEnabled = { pulseIfEnabled() },
+                        onCalibrateCompassNow = onCalibrateNow,
+                        onClearCompassCalibration = onClearCompassCalibration,
+                        onClearArAlignment = onClearArAlignment,
+                        onClearLevelCalibration = onClearLevelCalibration,
+                        onResetAllCalibrations = onResetAllCalibrations,
+                    )
+                }
                 item(key = "units") {
                     UnitsSettingsSection(
                         settings = settings,
@@ -499,6 +516,7 @@ fun SettingsScreen(
                         onOpenAboutScreen = onOpenAboutScreen,
                         onOpenAboutAccuracy = { showAboutAccuracyDialog = true },
                         onOpenSelfCheck = { showSelfCheckDialog = true },
+                        onOpenDiagnostics = onOpenDiagnostics,
                     )
                 }
             }

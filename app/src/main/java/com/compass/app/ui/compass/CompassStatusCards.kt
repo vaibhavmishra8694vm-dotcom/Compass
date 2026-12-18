@@ -57,6 +57,7 @@ private const val GPS_ACCURACY_MODERATE_METERS = 30f
 fun MagneticInterferenceBanner(
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
+    message: String? = null,
 ) {
     val (bgColor, fgColor) = semanticWarningColors(isDarkTheme)
 
@@ -82,7 +83,7 @@ fun MagneticInterferenceBanner(
                 modifier = Modifier.size(22.dp),
             )
             Text(
-                text = stringResource(R.string.magnetic_interference_warning),
+                text = message ?: stringResource(R.string.magnetic_interference_warning),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = fgColor,
             )
@@ -213,7 +214,7 @@ fun SensorStatusCard(
                     modifier = Modifier.testTag("sensor_card_gps_accuracy_chip"),
                 )
 
-                if (fieldMagnitudeUt != null) {
+                if (fieldMagnitudeUt != null && fieldMagnitudeUt.isFinite()) {
                     MagneticFieldChip(
                         fieldMagnitudeUt = fieldMagnitudeUt,
                         isDarkTheme = isDarkTheme,
@@ -318,7 +319,7 @@ fun DeclinationModeCard(
                 }
             }
 
-            if (fieldMagnitudeUt != null) {
+            if (fieldMagnitudeUt != null && fieldMagnitudeUt.isFinite()) {
                 MagneticFieldChip(
                     fieldMagnitudeUt = fieldMagnitudeUt,
                     isDarkTheme = isDarkTheme,
@@ -367,10 +368,12 @@ private fun MagneticFieldChip(
     isDarkTheme: Boolean,
     interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
 ) {
+    if (!fieldMagnitudeUt.isFinite()) return
     val status = classifyMagneticFieldUt(fieldMagnitudeUt, interferenceSensitivity)
     val (bgColor, fgColor) = when (status) {
         MagneticFieldStatus.GOOD -> semanticGoodColors(isDarkTheme)
         MagneticFieldStatus.INTERFERENCE -> semanticWarningColors(isDarkTheme)
+        MagneticFieldStatus.INVALID -> semanticErrorColors(isDarkTheme)
     }
 
     Surface(
