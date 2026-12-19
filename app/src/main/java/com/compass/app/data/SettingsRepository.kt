@@ -149,6 +149,10 @@ class DataStoreSettingsRepository private constructor(
         dataStore.edit { it[SettingsKeys.KEY_INTERFERENCE_WARNING_ENABLED] = enabled }
     }
 
+    override suspend fun setShowHeadingWarningBanner(enabled: Boolean) {
+        dataStore.edit { it[SettingsKeys.KEY_SHOW_HEADING_WARNING_BANNER] = enabled }
+    }
+
     override suspend fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) {
         dataStore.edit { it[SettingsKeys.KEY_INTERFERENCE_SENSITIVITY] = sensitivity.name }
     }

@@ -35,7 +35,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
+import kotlin.math.sqrt
 
 /**
  * Observes Android orientation sensors and emits adaptive time-smoothed magnetic headings in `[0, 360)`
@@ -71,6 +73,7 @@ class CompassHeadingMonitor(context: Context) {
         useCompassBiasFlow: StateFlow<Boolean>? = null,
         compassCalibrationFlow: StateFlow<CompassCalibrationRecord>? = null,
         expectedFieldFlow: StateFlow<ExpectedGeomagneticField?>? = null,
+        calibrationResetSignal: StateFlow<Int>? = null,
         nowMsProvider: () -> Long = System::currentTimeMillis,
         onDiagnosticsUpdated: ((HeadingDiagnosticsSnapshot) -> Unit)? = null,
     ): Flow<CompassSensorStatus> = callbackFlow {
@@ -93,6 +96,7 @@ class CompassHeadingMonitor(context: Context) {
         val accelerometerSensor = runCatching { manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) }.getOrNull()
         val magnetometerSensor = runCatching { manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) }.getOrNull()
         val gravitySensor = runCatching { manager.getDefaultSensor(Sensor.TYPE_GRAVITY) }.getOrNull()
+        val gyroscopeSensor = runCatching { manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) }.getOrNull()
 
         val useRotationVector = rotationVectorSensor != null
         val useFallbackPair = !useRotationVector && accelerometerSensor != null && magnetometerSensor != null
@@ -126,6 +130,7 @@ class CompassHeadingMonitor(context: Context) {
         var lastHeadingEmitElapsedMs = 0L
 
         var smoothedFieldUt: Float? = null
+        var lastFieldSampleElapsedMs: Long? = null
         var isInterferenceActive = false
         var rvAccuracy: SensorAccuracy? = null
         var magAccuracy: SensorAccuracy? = null
@@ -133,6 +138,13 @@ class CompassHeadingMonitor(context: Context) {
         var accelAccuracy: SensorAccuracy? = null
         var currentAccuracy = SensorAccuracy.MEDIUM
         val interferenceDebouncer = InterferenceDebouncer()
+        val disturbanceTracker = DisturbanceHysteresisTracker(
+            enterPersistMs = CalibrationHygieneConstants.DISTURBANCE_ENTER_PERSIST_MS,
+            clearPersistMs = CalibrationHygieneConstants.DISTURBANCE_CLEAR_PERSIST_MS,
+            warmupGraceMs = CalibrationHygieneConstants.DISTURBANCE_WARMUP_GRACE_MS,
+        )
+        disturbanceTracker.reset(SystemClock.elapsedRealtime(), clearDisplayed = true, applyWarmup = true)
+        var lastDisplayRotationForTimers: Int? = null
         val jitterWindow = FloatArray(JITTER_WINDOW_SIZE)
         var jitterCount = 0
         var jitterIndex = 0
@@ -166,7 +178,14 @@ class CompassHeadingMonitor(context: Context) {
         var latestRvVsAccelMagDeltaDeg: Float? = null
         var latestMeasuredDipDeg: Float? = null
         var latestMeasuredHorizUt: Float? = null
-        var latestDisturbance = DisturbanceAssessment()
+        var latestTiltFromHorizontalDeg: Float? = null
+        var latestAngularSpeedRadPerSec: Float? = null
+        var steadySinceElapsedMs: Long? = null
+        var lastQuatForAngularSpeed: SkyQuaternion? = null
+        var lastQuatTimestampNs: Long? = null
+        var latestRawDisturbance = DisturbanceAssessment()
+        var latestDisplayedDisturbance = DisturbanceAssessment()
+        var latestHysteresis = DisturbanceHysteresisSnapshot()
 
         var lastEffectivePosture = resolveEffectivePosture(
             detectedPosture = _posture.value,
@@ -245,16 +264,47 @@ class CompassHeadingMonitor(context: Context) {
             return if (parts.isEmpty()) "Waiting" else parts.joinToString(" · ")
         }
 
+        fun updateAngularSpeedSample(omegaRadPerSec: Float, nowElapsedMs: Long) {
+            if (!omegaRadPerSec.isFinite() || omegaRadPerSec < 0f) return
+            latestAngularSpeedRadPerSec = omegaRadPerSec
+            if (omegaRadPerSec < CalibrationHygieneConstants.DISTURBANCE_MAX_STEADY_ANGULAR_SPEED_RAD_S) {
+                if (steadySinceElapsedMs == null) {
+                    steadySinceElapsedMs = nowElapsedMs
+                }
+            } else {
+                steadySinceElapsedMs = null
+            }
+        }
+
         fun refreshDisturbanceAssessment(effectivePosture: PhonePosture, displayRotation: Int) {
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            val prevRot = lastDisplayRotationForTimers
+            if (prevRot != null && prevRot != displayRotation) {
+                disturbanceTracker.resetTimers()
+            }
+            lastDisplayRotationForTimers = displayRotation
+
             val expected = expectedFieldFlow?.value
-            val dipAndHoriz = if (hasGravity && hasGeomagnetic) {
+            // Use TYPE_GRAVITY when present; otherwise use the low-pass filtered accelerometer vector.
+            val gx = if (gravitySensor != null && hasGravity) gravityReading[0] else if (hasPostureGravity) postureGravity[0] else gravityReading[0]
+            val gy = if (gravitySensor != null && hasGravity) gravityReading[1] else if (hasPostureGravity) postureGravity[1] else gravityReading[1]
+            val gz = if (gravitySensor != null && hasGravity) gravityReading[2] else if (hasPostureGravity) postureGravity[2] else gravityReading[2]
+            val hasFilteredGravity = (gravitySensor != null && hasGravity) || hasPostureGravity || hasGravity
+
+            latestTiltFromHorizontalDeg = if (hasFilteredGravity) {
+                computeTiltFromHorizontalDeg(gx, gy, gz)
+            } else {
+                null
+            }
+
+            val dipAndHoriz = if (hasFilteredGravity && hasGeomagnetic) {
                 computeMeasuredDipAndHorizontalUt(
                     correctedGeomagnetic[0],
                     correctedGeomagnetic[1],
                     correctedGeomagnetic[2],
-                    gravityReading[0],
-                    gravityReading[1],
-                    gravityReading[2],
+                    gx,
+                    gy,
+                    gz,
                 )
             } else {
                 null
@@ -262,8 +312,8 @@ class CompassHeadingMonitor(context: Context) {
             latestMeasuredDipDeg = dipAndHoriz?.first
             latestMeasuredHorizUt = dipAndHoriz?.second
 
-            if (hasGravity && hasGeomagnetic &&
-                SensorManager.getRotationMatrix(accelMagMatrixCompare, null, gravityReading, correctedGeomagnetic) &&
+            if (hasFilteredGravity && hasGeomagnetic &&
+                SensorManager.getRotationMatrix(accelMagMatrixCompare, null, floatArrayOf(gx, gy, gz), correctedGeomagnetic) &&
                 accelMagMatrixCompare.all { it.isFinite() }
             ) {
                 latestAccelMagHeadingDeg = computeHeadingAndPitchFromRotationMatrix(
@@ -291,11 +341,30 @@ class CompassHeadingMonitor(context: Context) {
                 null
             }
 
-            latestDisturbance = evaluateMagneticDisturbance(
+            val steadyDurationMs = steadySinceElapsedMs?.let { (nowElapsedMs - it).coerceAtLeast(0L) } ?: 0L
+            latestRawDisturbance = evaluateMagneticDisturbance(
                 measuredTotalUt = smoothedFieldUt,
                 measuredDipDeg = latestMeasuredDipDeg,
                 expectedField = expected,
                 rvVsAccelMagDeltaDeg = latestRvVsAccelMagDeltaDeg,
+                angularSpeedRadPerSec = latestAngularSpeedRadPerSec,
+                tiltFromHorizontalDeg = latestTiltFromHorizontalDeg,
+                steadyDurationMs = steadyDurationMs,
+                rvHeadingDeg = latestRvHeadingDeg,
+                accelMagHeadingDeg = latestAccelMagHeadingDeg,
+            )
+            latestHysteresis = disturbanceTracker.update(
+                rawLevel = latestRawDisturbance.level,
+                nowMs = nowElapsedMs,
+            )
+            val displayedLevel = latestHysteresis.displayedLevel
+            latestDisplayedDisturbance = latestRawDisturbance.copy(
+                level = displayedLevel,
+                message = if (displayedLevel == DisturbanceLevel.STRONG) {
+                    CalibrationHygieneConstants.DISTURBANCE_WARNING_TEXT
+                } else {
+                    null
+                },
             )
         }
 
@@ -323,7 +392,8 @@ class CompassHeadingMonitor(context: Context) {
                 fieldMagnitudeUt = smoothedFieldUt,
                 headingJitterDeg = latestJitterDeg,
                 sensitivity = interferenceSensitivityFlow?.value ?: InterferenceSensitivity.NORMAL,
-                isDisturbed = latestDisturbance.isDisturbed,
+                isDisturbed = latestDisplayedDisturbance.isDisturbed,
+                disturbanceLevel = latestDisplayedDisturbance.level,
             )
             onDiagnosticsUpdated?.let { publishDiag ->
                 val expected = expectedFieldFlow?.value
@@ -337,7 +407,7 @@ class CompassHeadingMonitor(context: Context) {
                 } else {
                     null
                 }
-                val fieldDeltaPct = latestDisturbance.fieldDeltaRatio?.times(100f)
+                val fieldDeltaPct = latestRawDisturbance.fieldDeltaRatio?.times(100f)
                 val sourceLabel = when {
                     isCustomBiasHeadingActive() -> "Custom Bias Accel+Mag"
                     useRotationVector -> rotationVectorSensor?.name ?: "Rotation Vector"
@@ -360,7 +430,7 @@ class CompassHeadingMonitor(context: Context) {
                         expectedDipDeg = expected?.inclinationDipDeg,
                         expectedDeclinationDeg = expected?.declinationDeg,
                         fieldDeltaPercent = fieldDeltaPct,
-                        dipDeltaDeg = latestDisturbance.dipDeltaDeg,
+                        dipDeltaDeg = latestRawDisturbance.dipDeltaDeg,
                         rawUnremappedYawDeg = latestUnremappedYawDeg,
                         remappedHeadingDeg = latestRemappedHeadingDeg,
                         tiltCompensatedAccelMagDeg = latestAccelMagHeadingDeg,
@@ -374,7 +444,9 @@ class CompassHeadingMonitor(context: Context) {
                         detectedPosture = _posture.value,
                         effectivePosture = lastEffectivePosture,
                         customBiasActive = isCustomBiasHeadingActive(),
-                        disturbance = latestDisturbance,
+                        disturbance = latestDisplayedDisturbance,
+                        rawDisturbance = latestRawDisturbance,
+                        hysteresis = latestHysteresis,
                         headingUncertaintyDeg = uncertaintyDeg,
                         updatedAtMillis = nowMsProvider(),
                     ),
@@ -394,8 +466,9 @@ class CompassHeadingMonitor(context: Context) {
                     cameraRollDegrees = smoothedCameraRollDeg,
                     uprightWorldQuaternion = smoothedUprightQuat,
                     displayRotation = currentSkyDisplayRotation,
-                    isDisturbed = latestDisturbance.isDisturbed,
-                    disturbanceMessage = latestDisturbance.message,
+                    isDisturbed = latestDisplayedDisturbance.isDisturbed,
+                    disturbanceLevel = latestDisplayedDisturbance.level,
+                    disturbanceMessage = latestDisplayedDisturbance.message,
                     rvVsAccelMagDeltaDeg = latestRvVsAccelMagDeltaDeg,
                 ),
             )
@@ -619,9 +692,14 @@ class CompassHeadingMonitor(context: Context) {
                 correctedGeomagnetic[2],
             )
             if (!rawUt.isFinite()) return null
-            val filteredUt = smoothedFieldUt?.let {
-                it + FIELD_LOW_PASS_ALPHA * (rawUt - it)
-            } ?: rawUt
+            val dtMs = lastFieldSampleElapsedMs?.let { (nowMs - it).coerceAtLeast(1L) } ?: 200L
+            lastFieldSampleElapsedMs = nowMs
+            val filteredUt = smoothFieldMagnitudeUt(
+                previousUt = smoothedFieldUt,
+                sampleUt = rawUt,
+                deltaTimeMs = dtMs,
+                tauMs = CalibrationHygieneConstants.DISTURBANCE_FIELD_SMOOTH_TAU_MS,
+            )
             if (!filteredUt.isFinite()) return null
             smoothedFieldUt = filteredUt
             isInterferenceActive = interferenceDebouncer.update(
@@ -654,7 +732,9 @@ class CompassHeadingMonitor(context: Context) {
         fun onBiasConfigChanged() {
             synchronized(stateLock) {
                 smoothedFieldUt = null
+                lastFieldSampleElapsedMs = null
                 interferenceDebouncer.reset()
+                disturbanceTracker.reset(SystemClock.elapsedRealtime(), clearDisplayed = true, applyWarmup = true)
                 resetHeadingFilters()
                 currentAccuracy = recomputeAccuracy()
                 if (hasGeomagnetic) {
@@ -717,6 +797,29 @@ class CompassHeadingMonitor(context: Context) {
             }
         }
 
+        calibrationResetSignal?.let { signalFlow ->
+            launch {
+                var lastSeen = signalFlow.value
+                signalFlow.collect { signal ->
+                    if (signal != lastSeen) {
+                        lastSeen = signal
+                        synchronized(stateLock) {
+                            disturbanceTracker.reset(
+                                nowMs = SystemClock.elapsedRealtime(),
+                                clearDisplayed = true,
+                                applyWarmup = true,
+                            )
+                            latestDisplayedDisturbance = latestRawDisturbance.copy(
+                                level = DisturbanceLevel.NONE,
+                                message = null,
+                            )
+                            emitCurrentState(updateHeadingThrottle = false)
+                        }
+                    }
+                }
+            }
+        }
+
         expectedFieldFlow?.let { flow ->
             launch {
                 var lastSeen = flow.value
@@ -758,10 +861,40 @@ class CompassHeadingMonitor(context: Context) {
                                 }
                                 if (!rvMatrixCompare.all { it.isFinite() }) return
                                 hasRvSample = true
+                                if (gyroscopeSensor == null) {
+                                    val currQuat = SkyQuaternion.fromRotationMatrix(rvMatrixCompare)
+                                    val prevQuat = lastQuatForAngularSpeed
+                                    val prevNs = lastQuatTimestampNs
+                                    if (prevQuat != null && prevNs != null && event.timestamp > prevNs) {
+                                        val dot = abs(
+                                            prevQuat.x * currQuat.x +
+                                                prevQuat.y * currQuat.y +
+                                                prevQuat.z * currQuat.z +
+                                                prevQuat.w * currQuat.w,
+                                        ).coerceIn(0.0, 1.0)
+                                        val angleRad = 2.0 * acos(dot)
+                                        val dtSec = ((event.timestamp - prevNs) / 1_000_000_000.0).coerceAtLeast(0.001)
+                                        val omega = (angleRad / dtSec).toFloat()
+                                        if (omega.isFinite()) {
+                                            updateAngularSpeedSample(omega, SystemClock.elapsedRealtime())
+                                        }
+                                    }
+                                    lastQuatForAngularSpeed = currQuat
+                                    lastQuatTimestampNs = event.timestamp
+                                }
                                 if (isCustomBiasHeadingActive()) return
                                 System.arraycopy(rvMatrixCompare, 0, rotationMatrix, 0, 9)
                                 hasRotationMatrix = true
                                 remapAndComputeAzimuth(event.timestamp)
+                            }
+                            Sensor.TYPE_GYROSCOPE -> {
+                                if (!values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
+                                val omega = sqrt(
+                                    values[0] * values[0] +
+                                        values[1] * values[1] +
+                                        values[2] * values[2],
+                                )
+                                updateAngularSpeedSample(omega, SystemClock.elapsedRealtime())
                             }
                             Sensor.TYPE_GRAVITY -> {
                                 if (!values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
@@ -831,13 +964,15 @@ class CompassHeadingMonitor(context: Context) {
                                     hasRotationMatrix = true
                                     remapAndComputeAzimuth(event.timestamp)
                                 } else {
-                                    val prevDisturbed = latestDisturbance.isDisturbed
+                                    val prevLevel = latestDisplayedDisturbance.level
+                                    val prevRawLevel = latestRawDisturbance.level
                                     val displayRot = runCatching {
                                         displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
                                     }.getOrNull() ?: Surface.ROTATION_0
                                     refreshDisturbanceAssessment(currentEffectivePosture(), displayRot)
                                     val interferenceChanged = isInterferenceActive != lastEmittedInterference
-                                    val disturbanceChanged = latestDisturbance.isDisturbed != prevDisturbed
+                                    val disturbanceChanged = latestDisplayedDisturbance.level != prevLevel ||
+                                        latestRawDisturbance.level != prevRawLevel
                                     val fieldChanged = lastEmittedFieldUt == null ||
                                         abs(filteredUt - (lastEmittedFieldUt ?: filteredUt)) >= MIN_FIELD_EMIT_DELTA_UT
                                     if (interferenceChanged || disturbanceChanged || fieldChanged) {
@@ -874,6 +1009,7 @@ class CompassHeadingMonitor(context: Context) {
                         val nextAccuracy = recomputeAccuracy()
                         if (nextAccuracy != currentAccuracy) {
                             currentAccuracy = nextAccuracy
+                            disturbanceTracker.resetTimers()
                             emitCurrentState(updateHeadingThrottle = false)
                         }
                     }
@@ -900,6 +1036,11 @@ class CompassHeadingMonitor(context: Context) {
                         manager.registerListener(listener, accelerometerSensor, SensorManager.SENSOR_DELAY_UI)
                     }
                 }
+                if (gyroscopeSensor != null) {
+                    runCatching {
+                        manager.registerListener(listener, gyroscopeSensor, SensorManager.SENSOR_DELAY_UI)
+                    }
+                }
                 rvOk
             } else {
                 val accOk = manager.registerListener(listener, accelerometerSensor, SensorManager.SENSOR_DELAY_GAME)
@@ -907,6 +1048,11 @@ class CompassHeadingMonitor(context: Context) {
                 if (gravitySensor != null) {
                     runCatching {
                         manager.registerListener(listener, gravitySensor, SensorManager.SENSOR_DELAY_UI)
+                    }
+                }
+                if (gyroscopeSensor != null) {
+                    runCatching {
+                        manager.registerListener(listener, gyroscopeSensor, SensorManager.SENSOR_DELAY_UI)
                     }
                 }
                 accOk && magOk

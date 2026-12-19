@@ -693,6 +693,14 @@ fun ArCompassScreen(
         val canAlignCelestial = isSunMoonEnabled &&
             (sunAzimuthOnDial != null || moonAzimuthOnDial != null)
 
+        val arDismissedUntil by appContainer.headingRepository.headingWarningDismissedUntilMs.collectAsStateWithLifecycle()
+        val showArDisturbance = activeSensor != null &&
+            com.compass.app.sensors.shouldShowHeadingWarningBanner(
+                displayedLevel = activeSensor.disturbanceLevel,
+                bannerSettingEnabled = settings.showHeadingWarningBanner,
+                dismissedUntilMs = arDismissedUntil,
+                nowMs = appContainer.timeProvider.nowMillis(),
+            )
         ArOverlayHud(
             headingDegrees = activeHeading,
             cameraPitchDegrees = activePitchDegrees,
@@ -721,10 +729,8 @@ fun ArCompassScreen(
             sunArcSamples = sunArcSamples,
             needsLocationForOverlays = needsLocation,
             sensorAccuracy = activeSensor?.accuracy,
-            isMagneticInterference = (activeSensor?.isMagneticInterference == true &&
-                settings.magneticInterferenceWarningEnabled) ||
-                activeSensor?.isDisturbed == true,
-            disturbanceMessage = activeSensor?.disturbanceMessage,
+            isMagneticInterference = showArDisturbance,
+            disturbanceMessage = if (showArDisturbance) activeSensor?.disturbanceMessage else null,
             canAlignCelestial = canAlignCelestial,
             onToggleQibla = onToggleQibla,
             onToggleSunMoon = onToggleSunMoon,

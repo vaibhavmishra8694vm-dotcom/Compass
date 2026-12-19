@@ -192,9 +192,8 @@ internal fun CompassInfoCardsColumn(
         Spacer(modifier = Modifier.height(16.dp))
         SensorStatusCard(
             compassAccuracy = activeSensor?.accuracy,
-            isMagneticInterference = (settings.magneticInterferenceWarningEnabled &&
-                activeSensor?.isMagneticInterference == true) ||
-                activeSensor?.isDisturbed == true,
+            isMagneticInterference = activeSensor?.disturbanceLevel ==
+                com.compass.app.sensors.DisturbanceLevel.STRONG,
             fieldMagnitudeUt = activeSensor?.fieldMagnitudeUt,
             locationStatus = locationController.status,
             isDarkTheme = isDarkTheme,

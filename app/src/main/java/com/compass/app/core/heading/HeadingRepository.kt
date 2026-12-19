@@ -11,6 +11,7 @@ import com.compass.app.data.NorthMode
 import com.compass.app.data.SettingsRepository
 import com.compass.app.data.VerticalMode
 import com.compass.app.sensors.ArAlignmentRecord
+import com.compass.app.sensors.CalibrationHygieneConstants
 import com.compass.app.sensors.CompassCalibrationRecord
 import com.compass.app.sensors.CompassHeadingMonitor
 import com.compass.app.sensors.CompassSensorStatus
@@ -47,6 +48,7 @@ data class SharedHeadingState(
 )
 
 private val EMPTY_DIAGNOSTICS_FLOW = MutableStateFlow(HeadingDiagnosticsSnapshot()).asStateFlow()
+private val EMPTY_DISMISSED_FLOW = MutableStateFlow(0L).asStateFlow()
 
 /**
  * Single reference-counted heading pipeline shared across Dial, Tape, AR, Sky Map,
@@ -57,8 +59,12 @@ interface HeadingRepository {
     val headingState: StateFlow<SharedHeadingState>
     val diagnosticsState: StateFlow<HeadingDiagnosticsSnapshot>
         get() = EMPTY_DIAGNOSTICS_FLOW
+    val headingWarningDismissedUntilMs: StateFlow<Long>
+        get() = EMPTY_DISMISSED_FLOW
     val activeConsumerCount: StateFlow<Int>
     fun acquire(): HeadingLease
+    fun dismissHeadingWarningBanner() {}
+    fun notifyCalibrationCompleted() {}
 }
 
 /**
@@ -78,6 +84,9 @@ class CoreHeadingCoordinator(
 
     private val _diagnosticsState = MutableStateFlow(HeadingDiagnosticsSnapshot())
     override val diagnosticsState: StateFlow<HeadingDiagnosticsSnapshot> = _diagnosticsState.asStateFlow()
+
+    private val _headingWarningDismissedUntilMs = MutableStateFlow(0L)
+    override val headingWarningDismissedUntilMs: StateFlow<Long> = _headingWarningDismissedUntilMs.asStateFlow()
 
     private val _activeConsumerCount = MutableStateFlow(0)
     override val activeConsumerCount: StateFlow<Int> = _activeConsumerCount.asStateFlow()
@@ -145,6 +154,17 @@ class CoreHeadingCoordinator(
         publishEnrichedDiagnostics()
     }
 
+    override fun dismissHeadingWarningBanner() {
+        _headingWarningDismissedUntilMs.value =
+            nowMsProvider() + CalibrationHygieneConstants.DISTURBANCE_BANNER_DISMISS_MS
+        publishEnrichedDiagnostics()
+    }
+
+    override fun notifyCalibrationCompleted() {
+        _headingWarningDismissedUntilMs.value = 0L
+        publishEnrichedDiagnostics()
+    }
+
     fun publishSensorStatus(status: CompassSensorStatus) {
         lastRawSensorStatus = status
         applyOffsetAndPublish()
@@ -206,11 +226,13 @@ class CoreHeadingCoordinator(
         }
         val fovMargin = 1.5f
         val budget = raw.headingUncertaintyDeg.toFloat() + fovMargin
+        val dismissedRemaining = (_headingWarningDismissedUntilMs.value - nowMs).coerceAtLeast(0L)
         _diagnosticsState.value = raw.copy(
             declinationAppliedDeg = if (trueActive) dec else null,
             arOffsetAppliedDeg = arOffset,
             displayedHeadingDeg = displayed,
             arTotalErrorBudgetDeg = budget,
+            bannerDismissedRemainingMs = dismissedRemaining,
         )
     }
 
@@ -254,6 +276,7 @@ class AndroidHeadingRepository(
     private val compassCalibrationFlow = MutableStateFlow(CompassCalibrationRecord())
     private val useCompassBiasFlow = MutableStateFlow(false)
     private val expectedFieldFlow = MutableStateFlow<ExpectedGeomagneticField?>(null)
+    private val calibrationResetSignalFlow = MutableStateFlow(0)
 
     private var lastFieldLat: Double? = null
     private var lastFieldLon: Double? = null
@@ -270,6 +293,7 @@ class AndroidHeadingRepository(
 
     override val headingState: StateFlow<SharedHeadingState> = coordinator.headingState
     override val diagnosticsState: StateFlow<HeadingDiagnosticsSnapshot> = coordinator.diagnosticsState
+    override val headingWarningDismissedUntilMs: StateFlow<Long> = coordinator.headingWarningDismissedUntilMs
     override val activeConsumerCount: StateFlow<Int> = coordinator.activeConsumerCount
 
     init {
@@ -322,6 +346,15 @@ class AndroidHeadingRepository(
 
     override fun acquire(): HeadingLease = coordinator.acquire()
 
+    override fun dismissHeadingWarningBanner() {
+        coordinator.dismissHeadingWarningBanner()
+    }
+
+    override fun notifyCalibrationCompleted() {
+        calibrationResetSignalFlow.value += 1
+        coordinator.notifyCalibrationCompleted()
+    }
+
     private fun setSensorsRunning(running: Boolean) {
         sensorCollectionJob?.cancel()
         sensorCollectionJob = null
@@ -344,6 +377,7 @@ class AndroidHeadingRepository(
                 compassCalibrationFlow = compassCalibrationFlow,
                 useCompassBiasFlow = useCompassBiasFlow,
                 expectedFieldFlow = expectedFieldFlow,
+                calibrationResetSignal = calibrationResetSignalFlow,
                 nowMsProvider = timeProvider::nowMillis,
                 onDiagnosticsUpdated = coordinator::updateDiagnostics,
             ).collect { status ->

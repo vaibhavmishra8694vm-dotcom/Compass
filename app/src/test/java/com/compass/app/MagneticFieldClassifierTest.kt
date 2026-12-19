@@ -91,25 +91,34 @@ class MagneticFieldClassifierTest {
     }
 
     @Test
-    fun estimateHeadingUncertaintyDeg_respectsInterferenceSensitivityBounds() {
-        // 72 uT is within LOW (15..80 uT) so no interference penalty at LOW sensitivity,
-        // but outside NORMAL (25..65 uT) so NORMAL includes the +8° field anomaly penalty.
-        val uncLowSens = estimateHeadingUncertaintyDeg(
-            accuracy = SensorAccuracy.HIGH,
-            isMagneticInterference = false,
-            fieldMagnitudeUt = 72f,
-            headingJitterDeg = 0f,
-            sensitivity = InterferenceSensitivity.LOW,
-        )
-        val uncNormalSens = estimateHeadingUncertaintyDeg(
+    fun estimateHeadingUncertaintyDeg_followsExactAccuracyAndDisturbanceFormula() {
+        val uncNone = estimateHeadingUncertaintyDeg(
             accuracy = SensorAccuracy.HIGH,
             isMagneticInterference = false,
             fieldMagnitudeUt = 72f,
             headingJitterDeg = 0f,
             sensitivity = InterferenceSensitivity.NORMAL,
+            disturbanceLevel = com.compass.app.sensors.DisturbanceLevel.NONE,
         )
-        assertEquals(3, uncLowSens)
-        assertEquals(11, uncNormalSens)
+        val uncMild = estimateHeadingUncertaintyDeg(
+            accuracy = SensorAccuracy.HIGH,
+            isMagneticInterference = false,
+            fieldMagnitudeUt = 72f,
+            headingJitterDeg = 0f,
+            sensitivity = InterferenceSensitivity.NORMAL,
+            disturbanceLevel = com.compass.app.sensors.DisturbanceLevel.MILD,
+        )
+        val uncStrong = estimateHeadingUncertaintyDeg(
+            accuracy = SensorAccuracy.HIGH,
+            isMagneticInterference = false,
+            fieldMagnitudeUt = 72f,
+            headingJitterDeg = 0f,
+            sensitivity = InterferenceSensitivity.NORMAL,
+            disturbanceLevel = com.compass.app.sensors.DisturbanceLevel.STRONG,
+        )
+        assertEquals(3, uncNone)
+        assertEquals(6, uncMild)
+        assertEquals(10, uncStrong)
     }
 
     @Test

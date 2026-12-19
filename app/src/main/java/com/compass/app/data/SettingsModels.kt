@@ -177,6 +177,7 @@ data class AppSettings(
     val verticalMode: VerticalMode = VerticalMode.AUTO,
     val qiblaToleranceDegrees: Int = 3,
     val magneticInterferenceWarningEnabled: Boolean = true,
+    val showHeadingWarningBanner: Boolean = true,
     val interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
     val showSensorStatusCard: Boolean = true,
     val showDeclinationCard: Boolean = true,
@@ -311,6 +312,7 @@ interface SettingsRepository {
     suspend fun setVerticalMode(mode: VerticalMode)
     suspend fun setQiblaToleranceDegrees(degrees: Int) {}
     suspend fun setMagneticInterferenceWarningEnabled(enabled: Boolean) {}
+    suspend fun setShowHeadingWarningBanner(enabled: Boolean) {}
     suspend fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) {}
     suspend fun setShowSensorStatusCard(visible: Boolean) {}
     suspend fun setShowDeclinationCard(visible: Boolean) {}

@@ -45,11 +45,15 @@ import com.compass.app.location.BacktrackRecordingSnapshot
 import com.compass.app.location.LocationController
 import com.compass.app.location.LocationStatus
 import com.compass.app.location.StoppedBacktrackSession
+import com.compass.app.sensors.CalibrationHygieneConstants
 import com.compass.app.sensors.CompassSensorStatus
+import com.compass.app.sensors.DisturbanceLevel
 import com.compass.app.sensors.PhonePosture
 import com.compass.app.sensors.SensorAccuracy
+import com.compass.app.sensors.formatDisturbanceSimpleExplanation
 import com.compass.app.sensors.rememberCompassHeading
 import com.compass.app.sensors.resolveEffectivePosture
+import com.compass.app.sensors.shouldShowHeadingWarningBanner
 import com.compass.app.ui.CompassViewModel
 import com.compass.app.ui.backtrack.BacktrackGuideSessionState
 import com.compass.app.ui.theme.qiblaAccentColor
@@ -152,6 +156,14 @@ internal fun CompassTabContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     val appContainer = remember(context) { com.compass.app.AppContainer.getInstance(context.applicationContext) }
     var showLocationPicker by remember { mutableStateOf(false) }
+    var showDisturbanceExplainDialog by remember { mutableStateOf(false) }
+    var inScreenOpenGrace by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(CalibrationHygieneConstants.DISTURBANCE_WARMUP_GRACE_MS)
+        inScreenOpenGrace = false
+    }
+    val dismissedUntilMs by appContainer.headingRepository.headingWarningDismissedUntilMs.collectAsStateWithLifecycle()
+    val diagnosticsSnapshot by appContainer.headingRepository.diagnosticsState.collectAsStateWithLifecycle()
     val headingState = rememberCompassHeading(
         smoothing = settings.headingSmoothing,
         verticalMode = settings.verticalMode,
@@ -419,8 +431,13 @@ internal fun CompassTabContent(
             modifier = Modifier.padding(bottom = 10.dp),
         )
 
-        val showDisturbanceBanner = activeSensor?.isDisturbed == true ||
-            (settings.magneticInterferenceWarningEnabled && activeSensor?.isMagneticInterference == true)
+        val showDisturbanceBanner = activeSensor != null && shouldShowHeadingWarningBanner(
+            displayedLevel = activeSensor.disturbanceLevel,
+            bannerSettingEnabled = settings.showHeadingWarningBanner,
+            dismissedUntilMs = dismissedUntilMs,
+            nowMs = appContainer.timeProvider.nowMillis(),
+            inScreenOpenGrace = inScreenOpenGrace,
+        )
         AnimatedVisibility(
             visible = showDisturbanceBanner,
             enter = fadeIn(),
@@ -428,7 +445,9 @@ internal fun CompassTabContent(
         ) {
             MagneticInterferenceBanner(
                 isDarkTheme = isDarkTheme,
-                message = activeSensor?.disturbanceMessage,
+                message = stringResource(R.string.heading_disturbance_warning),
+                onCalibrate = onOpenCalibration,
+                onDismiss = { appContainer.headingRepository.dismissHeadingWarningBanner() },
                 modifier = Modifier.padding(bottom = 14.dp),
             )
         }
@@ -464,6 +483,8 @@ internal fun CompassTabContent(
                     dishashoolCenterOnDialDegrees = dishashoolCenterOnDial,
                     dishashoolHalfSpanDegrees = dishashoolHalfSpan,
                     estimatedUncertaintyDeg = sensorStatus.estimatedUncertaintyDeg,
+                    disturbanceLevel = sensorStatus.disturbanceLevel,
+                    onDisturbanceInfoTap = { showDisturbanceExplainDialog = true },
                     onCalibrationTap = onOpenCalibration,
                 )
             }
@@ -627,6 +648,55 @@ internal fun CompassTabContent(
                 )
             },
             onDismiss = { showLocationPicker = false },
+        )
+    }
+
+    if (showDisturbanceExplainDialog) {
+        val raw = diagnosticsSnapshot.rawDisturbance
+        val activeLevel = activeSensor?.disturbanceLevel ?: DisturbanceLevel.NONE
+        val detailRows = remember(raw) { formatDisturbanceSimpleExplanation(raw) }
+        val summaryText = if (activeLevel == DisturbanceLevel.STRONG) {
+            stringResource(R.string.heading_disturbance_explain_strong)
+        } else {
+            stringResource(R.string.heading_disturbance_explain_mild)
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDisturbanceExplainDialog = false },
+            title = {
+                androidx.compose.material3.Text(
+                    text = stringResource(R.string.heading_disturbance_explain_title),
+                )
+            },
+            text = {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    detailRows.forEach { (label, value) ->
+                        Column {
+                            androidx.compose.material3.Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            androidx.compose.material3.Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDisturbanceExplainDialog = false },
+                ) {
+                    androidx.compose.material3.Text(
+                        text = stringResource(R.string.heading_disturbance_explain_close),
+                    )
+                }
+            },
         )
     }
 }

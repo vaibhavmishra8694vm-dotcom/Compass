@@ -1674,16 +1674,27 @@
     <string name="sky_birthday_details_title">Birthday Sky Details</string>
 
     <!-- Phase 2: Disturbance Detector, Heading Diagnostics, Calibration Hygiene & AR Sun/Moon Check -->
-    <string name="heading_disturbance_warning">Heading unreliable here, move away from metal</string>
+    <string name="heading_disturbance_warning">Heading may be unreliable here. Move away from metal or recalibrate.</string>
+    <string name="heading_warning_action_calibrate">Calibrate</string>
+    <string name="heading_warning_action_dismiss">Dismiss</string>
+    <string name="heading_mild_dot_description">Mild magnetic disturbance. Tap for details.</string>
+    <string name="heading_disturbance_explain_title">Magnetic environment</string>
+    <string name="heading_disturbance_explain_mild">One compass check is slightly outside the normal range. Readings may be a few degrees less steady here.</string>
+    <string name="heading_disturbance_explain_strong">Local magnetic interference is strong here. Move away from metal, electronics, or magnets, or recalibrate.</string>
+    <string name="heading_disturbance_explain_close">OK</string>
+    <string name="settings_show_heading_warning_banner_title">Show heading warning banner</string>
+    <string name="settings_show_heading_warning_banner_subtitle">Display a banner when strong magnetic interference is detected</string>
     <string name="diagnostics_screen_title">Heading Diagnostics</string>
     <string name="diagnostics_unlocked_notice">Heading Diagnostics unlocked</string>
     <string name="diagnostics_version_tap_hint_format">%1$d more taps to open Heading Diagnostics</string>
     <string name="diagnostics_section_disturbance">Disturbance Detector</string>
+    <string name="diagnostics_section_disturbance_rules">Live Rule Checks &amp; Timers</string>
     <string name="diagnostics_section_magnetometer">Magnetometer (µT)</string>
     <string name="diagnostics_section_expected_field">Earth WMM Expected vs Measured</string>
     <string name="diagnostics_section_pipeline">Heading Pipeline Stages</string>
     <string name="diagnostics_section_sensors">Sensors, Posture &amp; AR Error Budget</string>
     <string name="diagnostics_status_clear">Clear — magnetic field and dip match Earth model</string>
+    <string name="diagnostics_status_mild">MILD — one rule triggered (no banner, amber dot shown)</string>
 
     <string name="settings_section_calibration">Calibration</string>
     <string name="settings_cal_compass_title">Compass 3D Bias Calibration</string>

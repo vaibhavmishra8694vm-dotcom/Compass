@@ -300,6 +300,7 @@ internal fun CompassAppNavHost(
                 onSetTripMaxAccuracyMeters = viewModel::setTripMaxAccuracyMeters,
                 onSetQiblaToleranceDegrees = viewModel::setQiblaToleranceDegrees,
                 onSetMagneticInterferenceWarningEnabled = viewModel::setMagneticInterferenceWarningEnabled,
+                onSetShowHeadingWarningBanner = viewModel::setShowHeadingWarningBanner,
                 onSelectInterferenceSensitivity = viewModel::setInterferenceSensitivity,
                 onSetShowSensorStatusCard = viewModel::setShowSensorStatusCard,
                 onSetShowDeclinationCard = viewModel::setShowDeclinationCard,

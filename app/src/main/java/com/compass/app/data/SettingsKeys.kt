@@ -46,6 +46,7 @@ internal object SettingsKeys {
     val KEY_VERTICAL_MODE = stringPreferencesKey("vertical_mode")
     val KEY_QIBLA_TOLERANCE_DEGREES = intPreferencesKey("qibla_tolerance_degrees")
     val KEY_INTERFERENCE_WARNING_ENABLED = booleanPreferencesKey("interference_warning_enabled")
+    val KEY_SHOW_HEADING_WARNING_BANNER = booleanPreferencesKey("show_heading_warning_banner")
     val KEY_INTERFERENCE_SENSITIVITY = stringPreferencesKey("interference_sensitivity")
     val KEY_SHOW_SENSOR_STATUS_CARD = booleanPreferencesKey("show_sensor_status_card")
     val KEY_SHOW_DECLINATION_CARD = booleanPreferencesKey("show_declination_card")
@@ -185,6 +186,7 @@ internal object SettingsKeys {
         KEY_VERTICAL_MODE,
         KEY_QIBLA_TOLERANCE_DEGREES,
         KEY_INTERFERENCE_WARNING_ENABLED,
+        KEY_SHOW_HEADING_WARNING_BANNER,
         KEY_INTERFERENCE_SENSITIVITY,
         KEY_SHOW_SENSOR_STATUS_CARD,
         KEY_SHOW_DECLINATION_CARD,
@@ -354,6 +356,8 @@ internal object SettingsKeys {
             qiblaToleranceDegrees = clampedTolerance,
             magneticInterferenceWarningEnabled = prefs[KEY_INTERFERENCE_WARNING_ENABLED]
                 ?: defaults.magneticInterferenceWarningEnabled,
+            showHeadingWarningBanner = prefs[KEY_SHOW_HEADING_WARNING_BANNER]
+                ?: defaults.showHeadingWarningBanner,
             interferenceSensitivity = parseEnum(prefs[KEY_INTERFERENCE_SENSITIVITY], defaults.interferenceSensitivity),
             showSensorStatusCard = prefs[KEY_SHOW_SENSOR_STATUS_CARD] ?: defaults.showSensorStatusCard,
             showDeclinationCard = prefs[KEY_SHOW_DECLINATION_CARD] ?: defaults.showDeclinationCard,

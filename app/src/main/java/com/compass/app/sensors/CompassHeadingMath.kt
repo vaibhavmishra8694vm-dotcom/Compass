@@ -73,6 +73,7 @@ sealed interface CompassSensorStatus {
         val uprightWorldQuaternion: SkyQuaternion? = null,
         val displayRotation: Int = SkyDisplayRotation.ROTATION_0,
         val isDisturbed: Boolean = false,
+        val disturbanceLevel: DisturbanceLevel = DisturbanceLevel.NONE,
         val disturbanceMessage: String? = null,
         val rvVsAccelMagDeltaDeg: Float? = null,
     ) : CompassSensorStatus
@@ -127,9 +128,9 @@ private fun accuracyRank(accuracy: SensorAccuracy): Int = when (accuracy) {
 }
 
 /**
- * Estimates realistic compass heading uncertainty in whole degrees (`±X°`, floored at 2° and capped
- * at 30°) from Android's sensor accuracy rating, magnetic interference / field anomaly relative to
- * [sensitivity], and recent steady-state heading jitter.
+ * Estimates realistic compass heading uncertainty in whole degrees (`±X°`, capped at `±20°`):
+ * - Base: HIGH `±3°`, MEDIUM `±5°`, LOW or UNRELIABLE `±10°`
+ * - Disturbance bonus: NONE `+0°`, MILD `+3°`, STRONG `+7°`
  */
 fun estimateHeadingUncertaintyDeg(
     accuracy: SensorAccuracy,
@@ -138,28 +139,24 @@ fun estimateHeadingUncertaintyDeg(
     headingJitterDeg: Float = 0f,
     sensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
     isDisturbed: Boolean = false,
+    disturbanceLevel: DisturbanceLevel? = null,
 ): Int {
     val baseDeg = when (accuracy) {
-        SensorAccuracy.HIGH -> 3f
-        SensorAccuracy.MEDIUM -> 6f
-        SensorAccuracy.LOW -> 12f
-        SensorAccuracy.UNRELIABLE -> 20f
+        SensorAccuracy.HIGH -> 3
+        SensorAccuracy.MEDIUM -> 5
+        SensorAccuracy.LOW -> 10
+        SensorAccuracy.UNRELIABLE -> 10
     }
-    val fieldAnomaly = fieldMagnitudeUt != null &&
-        fieldMagnitudeUt.isFinite() &&
-        (fieldMagnitudeUt < sensitivity.minNormalUt || fieldMagnitudeUt > sensitivity.maxNormalUt)
-    val interferencePenalty = when {
-        isDisturbed && (isMagneticInterference || fieldAnomaly) -> 12f
-        isDisturbed || isMagneticInterference || fieldAnomaly -> 8f
-        else -> 0f
+    val effectiveLevel = disturbanceLevel ?: when {
+        isDisturbed || isMagneticInterference -> DisturbanceLevel.STRONG
+        else -> DisturbanceLevel.NONE
     }
-    val jitterPenalty = if (headingJitterDeg.isFinite() && headingJitterDeg > 0f) {
-        headingJitterDeg.coerceAtMost(10f)
-    } else {
-        0f
+    val disturbancePenalty = when (effectiveLevel) {
+        DisturbanceLevel.NONE -> 0
+        DisturbanceLevel.MILD -> 3
+        DisturbanceLevel.STRONG -> 7
     }
-    val minFloor = if (isDisturbed) 15 else 2
-    return (baseDeg + interferencePenalty + jitterPenalty).roundToInt().coerceIn(minFloor, 30)
+    return (baseDeg + disturbancePenalty).coerceAtMost(20)
 }
 
 /**

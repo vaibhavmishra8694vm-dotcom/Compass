@@ -81,6 +81,7 @@ internal fun CompassSettingsSection(
     onSelectNorthMode: (NorthMode) -> Unit,
     onSetQiblaToleranceDegrees: (Int) -> Unit,
     onSetMagneticInterferenceWarningEnabled: (Boolean) -> Unit,
+    onSetShowHeadingWarningBanner: (Boolean) -> Unit = {},
     onSelectInterferenceSensitivity: (InterferenceSensitivity) -> Unit,
     onSelectHapticStrength: (HapticStrength) -> Unit,
     onSetShowSensorStatusCard: (Boolean) -> Unit,
@@ -183,6 +184,16 @@ internal fun CompassSettingsSection(
             checked = settings.magneticInterferenceWarningEnabled,
             onCheckedChange = { enabled -> pulseIfEnabled(null); onSetMagneticInterferenceWarningEnabled(enabled) },
             testTag = "setting_interference_warning_switch",
+        )
+        SectionDivider()
+
+        SwitchSettingItem(
+            headline = stringResource(R.string.settings_show_heading_warning_banner_title),
+            supporting = stringResource(R.string.settings_show_heading_warning_banner_subtitle),
+            icon = Icons.Outlined.WarningAmber,
+            checked = settings.showHeadingWarningBanner,
+            onCheckedChange = { enabled -> pulseIfEnabled(null); onSetShowHeadingWarningBanner(enabled) },
+            testTag = "setting_show_heading_warning_banner_switch",
         )
         SectionDivider()
 

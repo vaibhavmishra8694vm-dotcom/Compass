@@ -33,7 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.compass.app.R
+import com.compass.app.sensors.DisturbanceLevel
 import com.compass.app.sensors.SensorAccuracy
 import com.compass.app.sensors.formatCelestialTurnDirectionLabel
 import com.compass.app.sensors.roundedDegrees
@@ -72,6 +77,8 @@ internal fun ActiveCompassSection(
     dishashoolCenterOnDialDegrees: Float? = null,
     dishashoolHalfSpanDegrees: Float = 45f,
     estimatedUncertaintyDeg: Int? = null,
+    disturbanceLevel: DisturbanceLevel = DisturbanceLevel.NONE,
+    onDisturbanceInfoTap: (() -> Unit)? = null,
 ) {
     val displayDegrees = headingDegrees.roundedDegrees()
     val cardinalAbbr = DirectionUtils.getCardinalDirection(headingDegrees)
@@ -288,12 +295,42 @@ internal fun ActiveCompassSection(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.outline,
                 )
-                Text(
-                    text = stringResource(R.string.heading_uncertainty_format, estimatedUncertaintyDeg),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("heading_uncertainty_text"),
-                )
+                val showMildDot = disturbanceLevel == DisturbanceLevel.MILD
+                val canExplain = disturbanceLevel != DisturbanceLevel.NONE && onDisturbanceInfoTap != null
+                val mildDotDesc = stringResource(R.string.heading_mild_dot_description)
+                val dotColor = Color(0xFFF59E0B)
+                val uncertaintyRowModifier = if (canExplain) {
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = { onDisturbanceInfoTap?.invoke() })
+                        .semantics { contentDescription = mildDotDesc }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("heading_mild_disturbance_button")
+                } else {
+                    Modifier
+                }
+                Row(
+                    modifier = uncertaintyRowModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.heading_uncertainty_format, estimatedUncertaintyDeg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("heading_uncertainty_text"),
+                    )
+                    if (showMildDot) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .testTag("heading_mild_amber_dot"),
+                        )
+                    }
+                }
             }
         }
     }

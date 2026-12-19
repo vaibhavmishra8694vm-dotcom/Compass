@@ -164,6 +164,7 @@ fun CalibrationBottomSheet(
                     ) to false
                     coroutineScope.launch {
                         appContainer.settingsRepository.saveCompassCalibration(record)
+                        appContainer.headingRepository.notifyCalibrationCompleted()
                     }
                 }
             }

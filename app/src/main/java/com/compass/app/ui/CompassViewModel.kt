@@ -244,6 +244,7 @@ class CompassViewModel(
     fun setVerticalMode(mode: VerticalMode) = settingsHolder.setVerticalMode(mode)
     fun setQiblaToleranceDegrees(degrees: Int) = settingsHolder.setQiblaToleranceDegrees(degrees)
     fun setMagneticInterferenceWarningEnabled(enabled: Boolean) = settingsHolder.setMagneticInterferenceWarningEnabled(enabled)
+    fun setShowHeadingWarningBanner(enabled: Boolean) = settingsHolder.setShowHeadingWarningBanner(enabled)
     fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) = settingsHolder.setInterferenceSensitivity(sensitivity)
     fun setShowSensorStatusCard(visible: Boolean) = settingsHolder.setShowSensorStatusCard(visible)
     fun setShowDeclinationCard(visible: Boolean) = settingsHolder.setShowDeclinationCard(visible)

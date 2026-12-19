@@ -49,9 +49,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.compass.app.AppContainer
 import com.compass.app.R
 import com.compass.app.core.heading.HeadingLease
+import com.compass.app.sensors.CalibrationHygieneConstants
+import com.compass.app.sensors.DisturbanceLevel
 import com.compass.app.sensors.HeadingDiagnosticsSnapshot
 import com.compass.app.ui.theme.semanticErrorColors
 import com.compass.app.ui.theme.semanticGoodColors
+import com.compass.app.ui.theme.semanticWarningColors
 import com.compass.app.utils.SkyDisplayRotation
 import java.util.Locale
 
@@ -144,6 +147,79 @@ fun HeadingDiagnosticsScreen(
                 DisturbanceBannerCard(diag = diag, isDarkTheme = isDarkTheme)
 
                 DiagnosticsSectionCard(
+                    title = stringResource(R.string.diagnostics_section_disturbance_rules),
+                    isDarkTheme = isDarkTheme,
+                ) {
+                    val raw = diag.rawDisturbance
+                    val hyst = diag.hysteresis
+                    val fieldState = when {
+                        !raw.fieldRuleEvaluated -> "SKIPPED"
+                        raw.fieldSevereAnomaly -> "VIOLATED (≥50% STRONG)"
+                        raw.fieldAnomaly -> "VIOLATED"
+                        else -> "OK"
+                    }
+                    val dipState = when {
+                        !raw.dipRuleEvaluated -> "SKIPPED (${raw.dipSkipReason ?: "—"})"
+                        raw.dipAnomaly -> "VIOLATED"
+                        else -> "OK"
+                    }
+                    val methodState = when {
+                        !raw.methodRuleEvaluated -> "SKIPPED (${raw.methodSkipReason ?: "—"})"
+                        raw.methodAnomaly -> "VIOLATED"
+                        else -> "OK"
+                    }
+                    DiagRow("Active level (after hysteresis)", hyst.displayedLevel.name)
+                    DiagRow("Raw level (right now)", "${raw.level.name} (${raw.violatedRuleCount} rules)")
+                    DiagRow("Magnitude rule", fieldState)
+                    DiagRow("Dip rule", dipState)
+                    DiagRow("Heading-methods rule", methodState)
+                    DiagRow(
+                        label = "Steady state (<0.3 rad/s)",
+                        value = raw.angularSpeedRadPerSec?.let {
+                            String.format(
+                                Locale.US,
+                                "%s (%.2f rad/s, %.1fs)",
+                                if (raw.isSteady) "Yes" else "No",
+                                it,
+                                raw.steadyDurationMs / 1000f,
+                            )
+                        } ?: "Unknown",
+                    )
+                    DiagRow(
+                        label = "Tilt from horizontal",
+                        value = raw.tiltFromHorizontalDeg?.let {
+                            String.format(Locale.US, "%.1f° (dip <60°, methods ≤60°)", it)
+                        } ?: "—",
+                    )
+                    DiagRow(
+                        label = "Enter timer (${hyst.pendingLevel?.name ?: "—"})",
+                        value = String.format(
+                            Locale.US,
+                            "%.1fs / %.1fs",
+                            hyst.pendingElapsedMs / 1000f,
+                            CalibrationHygieneConstants.DISTURBANCE_ENTER_PERSIST_MS / 1000f,
+                        ),
+                    )
+                    DiagRow(
+                        label = "Clear timer",
+                        value = String.format(
+                            Locale.US,
+                            "%.1fs / %.1fs",
+                            hyst.clearElapsedMs / 1000f,
+                            CalibrationHygieneConstants.DISTURBANCE_CLEAR_PERSIST_MS / 1000f,
+                        ),
+                    )
+                    DiagRow(
+                        label = "Warmup remaining",
+                        value = String.format(Locale.US, "%.1fs", hyst.warmupRemainingMs / 1000f),
+                    )
+                    DiagRow(
+                        label = "Banner dismissed",
+                        value = formatRemainingMinSec(diag.bannerDismissedRemainingMs),
+                    )
+                }
+
+                DiagnosticsSectionCard(
                     title = stringResource(R.string.diagnostics_section_magnetometer),
                     isDarkTheme = isDarkTheme,
                 ) {
@@ -172,13 +248,13 @@ fun HeadingDiagnosticsScreen(
                     DiagRow(
                         label = "Field magnitude delta",
                         value = diag.fieldDeltaPercent?.let {
-                            String.format(Locale.US, "%.1f%% (limit 15%%)", it)
+                            String.format(Locale.US, "%.1f%% (mild >35%%, strong ≥50%%)", it)
                         } ?: "—",
                     )
                     DiagRow(
                         label = "Dip angle delta",
                         value = diag.dipDeltaDeg?.let {
-                            String.format(Locale.US, "%.1f° (limit 8°)", it)
+                            String.format(Locale.US, "%.1f° (limit >20°)", it)
                         } ?: "—",
                     )
                 }
@@ -194,7 +270,7 @@ fun HeadingDiagnosticsScreen(
                     DiagRow(
                         label = "Method delta (RV vs accel+mag)",
                         value = diag.rvVsAccelMagDeltaDeg?.let {
-                            String.format(Locale.US, "%.2f° (limit 5°)", it)
+                            String.format(Locale.US, "%.2f° (limit >15°)", it)
                         } ?: "—",
                     )
                     DiagRow("5. Declination applied", fmtDeg(diag.declinationAppliedDeg))
@@ -230,8 +306,13 @@ private fun DisturbanceBannerCard(
     diag: HeadingDiagnosticsSnapshot,
     isDarkTheme: Boolean,
 ) {
-    val disturbed = diag.disturbance.isDisturbed
-    val (bg, fg) = if (disturbed) semanticErrorColors(isDarkTheme) else semanticGoodColors(isDarkTheme)
+    val activeLevel = diag.hysteresis.displayedLevel
+    val raw = diag.rawDisturbance
+    val (bg, fg) = when (activeLevel) {
+        DisturbanceLevel.STRONG -> semanticErrorColors(isDarkTheme)
+        DisturbanceLevel.MILD -> semanticWarningColors(isDarkTheme)
+        DisturbanceLevel.NONE -> semanticGoodColors(isDarkTheme)
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -247,39 +328,45 @@ private fun DisturbanceBannerCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                imageVector = if (disturbed) Icons.Outlined.WarningAmber else Icons.Outlined.CheckCircleOutline,
+                imageVector = if (activeLevel == DisturbanceLevel.NONE) {
+                    Icons.Outlined.CheckCircleOutline
+                } else {
+                    Icons.Outlined.WarningAmber
+                },
                 contentDescription = null,
                 tint = fg,
                 modifier = Modifier.size(22.dp),
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = stringResource(R.string.diagnostics_section_disturbance),
+                    text = "${stringResource(R.string.diagnostics_section_disturbance)} — ${activeLevel.name}",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = fg,
                 )
                 Text(
-                    text = if (disturbed) {
-                        diag.disturbance.message ?: stringResource(R.string.heading_disturbance_warning)
-                    } else {
-                        stringResource(R.string.diagnostics_status_clear)
+                    text = when (activeLevel) {
+                        DisturbanceLevel.STRONG -> diag.disturbance.message ?: stringResource(R.string.heading_disturbance_warning)
+                        DisturbanceLevel.MILD -> stringResource(R.string.diagnostics_status_mild)
+                        DisturbanceLevel.NONE -> stringResource(R.string.diagnostics_status_clear)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = fg,
                 )
-                if (disturbed) {
-                    val triggers = buildList {
-                        if (diag.disturbance.fieldAnomaly) add("Field >15%")
-                        if (diag.disturbance.dipAnomaly) add("Dip >8°")
-                        if (diag.disturbance.methodAnomaly) add("RV vs Accel+Mag >5°")
-                    }.joinToString(" · ")
-                    if (triggers.isNotEmpty()) {
-                        Text(
-                            text = triggers,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fg,
-                        )
+                val triggers = buildList {
+                    if (raw.fieldSevereAnomaly) {
+                        add("Field ≥50%")
+                    } else if (raw.fieldAnomaly) {
+                        add("Field >35% or outside 20–80 µT")
                     }
+                    if (raw.dipAnomaly) add("Dip >20°")
+                    if (raw.methodAnomaly) add("RV vs Accel+Mag >15°")
+                }.joinToString(" · ")
+                if (triggers.isNotEmpty()) {
+                    Text(
+                        text = "Right now: $triggers",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fg,
+                    )
                 }
             }
         }
@@ -355,4 +442,12 @@ private fun formatDisplayRot(rot: Int): String = when (rot) {
     SkyDisplayRotation.ROTATION_180 -> "180° (ROTATION_180)"
     SkyDisplayRotation.ROTATION_270 -> "270° (ROTATION_270)"
     else -> "0° (ROTATION_0)"
+}
+
+private fun formatRemainingMinSec(remainingMs: Long): String {
+    if (remainingMs <= 0L) return "No"
+    val totalSec = (remainingMs / 1000L).coerceAtLeast(1L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%dm %02ds", mins, secs)
 }

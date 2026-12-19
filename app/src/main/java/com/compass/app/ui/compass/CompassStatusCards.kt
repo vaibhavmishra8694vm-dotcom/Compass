@@ -50,14 +50,16 @@ private const val GPS_ACCURACY_GOOD_METERS = 10f
 private const val GPS_ACCURACY_MODERATE_METERS = 30f
 
 /**
- * Material 3 warning banner displayed when magnetic field readings remain outside normal Earth
- * field bounds for ~1.5 seconds.
+ * Material 3 warning banner displayed when STRONG magnetic disturbance persists for at least 3 s.
+ * Includes Calibrate and Dismiss (10-minute snooze) actions.
  */
 @Composable
 fun MagneticInterferenceBanner(
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
     message: String? = null,
+    onCalibrate: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val (bgColor, fgColor) = semanticWarningColors(isDarkTheme)
 
@@ -69,24 +71,65 @@ fun MagneticInterferenceBanner(
         color = bgColor,
         shadowElevation = if (isDarkTheme) 0.dp else 1.dp,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.WarningAmber,
-                contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = message ?: stringResource(R.string.magnetic_interference_warning),
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = fgColor,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = fgColor,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = message ?: stringResource(R.string.heading_disturbance_warning),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = fgColor,
+                )
+            }
+            if (onCalibrate != null || onDismiss != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onDismiss != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("heading_warning_dismiss_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.heading_warning_action_dismiss),
+                                color = fgColor,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                    if (onCalibrate != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = onCalibrate,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("heading_warning_calibrate_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.heading_warning_action_calibrate),
+                                color = fgColor,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

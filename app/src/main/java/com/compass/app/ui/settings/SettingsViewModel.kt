@@ -88,6 +88,9 @@ class SettingsStateHolder(
     fun setMagneticInterferenceWarningEnabled(enabled: Boolean) = persist("SetInterferenceWarn") {
         settingsRepository.setMagneticInterferenceWarningEnabled(enabled)
     }
+    fun setShowHeadingWarningBanner(enabled: Boolean) = persist("SetShowHeadingWarnBanner") {
+        settingsRepository.setShowHeadingWarningBanner(enabled)
+    }
     fun setInterferenceSensitivity(sensitivity: InterferenceSensitivity) = persist("SetInterferenceSens") {
         settingsRepository.setInterferenceSensitivity(sensitivity)
     }
