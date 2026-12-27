@@ -152,13 +152,26 @@ class EncryptedFileWaypointRepository(
         storageFile.parentFile?.mkdirs()
         val jsonBytes = WaypointJsonCodec.encode(waypoints).toByteArray(StandardCharsets.UTF_8)
         val encrypted = crypto.encrypt(jsonBytes)
-        tempFile.writeBytes(encrypted)
-        if (storageFile.exists() && !storageFile.delete()) {
-            throw IllegalStateException("Unable to replace encrypted waypoint file")
+        java.io.FileOutputStream(tempFile).use { out ->
+            out.write(encrypted)
+            out.flush()
+            out.fd.sync()
         }
         if (!tempFile.renameTo(storageFile)) {
-            storageFile.writeBytes(encrypted)
-            tempFile.delete()
+            val backup = File(storageFile.parentFile, "$STORAGE_FILE_NAME.bak")
+            val hadExisting = storageFile.exists()
+            if (hadExisting) {
+                backup.delete()
+                storageFile.renameTo(backup)
+            }
+            if (!tempFile.renameTo(storageFile)) {
+                if (hadExisting && backup.exists() && !storageFile.exists()) {
+                    backup.renameTo(storageFile)
+                }
+                tempFile.delete()
+                throw IllegalStateException("Unable to replace encrypted waypoint file")
+            }
+            backup.delete()
         }
     }
 

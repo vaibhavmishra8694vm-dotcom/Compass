@@ -118,10 +118,12 @@ object OnlineParsers {
             sign * (tzH * 3_600_000L + tzM * 60_000L)
         }
         val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            isLenient = false
             clear()
             set(year, month - 1, day, hour, minute, second)
         }
-        return cal.timeInMillis - offsetMillis
+        val baseMs = runCatching { cal.timeInMillis }.getOrNull() ?: return null
+        return baseMs - offsetMillis
     }
 
     /**

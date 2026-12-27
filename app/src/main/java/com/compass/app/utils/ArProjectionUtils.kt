@@ -44,7 +44,7 @@ object ArProjectionUtils {
 
     const val DEFAULT_HORIZONTAL_FOV_DEG = 55f
     const val DEFAULT_VERTICAL_FOV_DEG = 70f
-    private const val MIN_FOV_DEG = 20f
+    private const val MIN_FOV_DEG = 5f
     private const val MAX_FOV_DEG = 140f
 
     /**

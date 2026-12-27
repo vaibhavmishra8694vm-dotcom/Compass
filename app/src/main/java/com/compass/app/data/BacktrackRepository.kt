@@ -167,10 +167,10 @@ class EncryptedFileBacktrackRepository(
             is BacktrackLoadState.Ready -> current.paths
             is BacktrackLoadState.Loading -> when (val loaded = readFromDiskLocked()) {
                 is BacktrackLoadState.Ready -> loaded.paths
-                is BacktrackLoadState.DecryptionFailed -> emptyList()
+                is BacktrackLoadState.DecryptionFailed -> throw WaypointDecryptionException("Backtrack paths unreadable")
                 is BacktrackLoadState.Loading -> emptyList()
             }
-            is BacktrackLoadState.DecryptionFailed -> emptyList()
+            is BacktrackLoadState.DecryptionFailed -> throw WaypointDecryptionException("Backtrack paths unreadable")
         }
     }
 
@@ -193,15 +193,26 @@ class EncryptedFileBacktrackRepository(
         val encryptedBytes = crypto.encrypt(jsonBytes)
 
         val tmp = tempFile
-        tmp.writeBytes(encryptedBytes)
-        if (storageFile.exists() && !storageFile.delete()) {
-            storageFile.writeBytes(encryptedBytes)
-            tmp.delete()
-            return
+        java.io.FileOutputStream(tmp).use { out ->
+            out.write(encryptedBytes)
+            out.flush()
+            out.fd.sync()
         }
         if (!tmp.renameTo(storageFile)) {
-            storageFile.writeBytes(encryptedBytes)
-            tmp.delete()
+            val backup = File(filesDir, "$FILE_NAME.bak")
+            val hadExisting = storageFile.exists()
+            if (hadExisting) {
+                backup.delete()
+                storageFile.renameTo(backup)
+            }
+            if (!tmp.renameTo(storageFile)) {
+                if (hadExisting && backup.exists() && !storageFile.exists()) {
+                    backup.renameTo(storageFile)
+                }
+                tmp.delete()
+                throw IllegalStateException("Atomic rename failed for $FILE_NAME")
+            }
+            backup.delete()
         }
     }
 

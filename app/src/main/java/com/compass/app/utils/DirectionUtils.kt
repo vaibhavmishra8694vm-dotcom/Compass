@@ -35,8 +35,10 @@ object DirectionUtils {
      * Wraps any angle in degrees into the canonical [0f, 360f) range.
      */
     fun normalizeAngle(degrees: Float): Float {
+        if (!degrees.isFinite()) return 0f
         val mod = degrees % 360f
-        return if (mod < 0f) mod + 360f else mod
+        val wrapped = if (mod < 0f) mod + 360f else mod
+        return if (wrapped >= 360f || wrapped == 0f) 0f else wrapped
     }
 
     /**

@@ -32,11 +32,14 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,12 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.compass.app.R
 import com.compass.app.data.AppSettings
 import com.compass.app.data.HapticStrength
+import com.compass.app.sensors.MetalDetectorSensorMonitor
 import com.compass.app.sensors.MetalSensorStatus
 import com.compass.app.sensors.SensorAccuracy
-import com.compass.app.sensors.rememberMetalDetectorSensorState
 import com.compass.app.utils.CalibrationGateStatus
 import com.compass.app.utils.MetalAudioStyle
 import com.compass.app.utils.MetalDetectorEngine
@@ -113,7 +117,9 @@ fun MetalDetectorScreen(
     val holdStillSnackbar = stringResource(R.string.metal_detector_hold_still_snackbar)
     val biasClearedSnackbar = stringResource(R.string.metal_detector_sensor_cal_cleared_snackbar)
 
-    val sensorStatus by rememberMetalDetectorSensorState(sensorBias = settings.metalDetectorSensorBias)
+    val sensorMonitor = remember(context) { MetalDetectorSensorMonitor(context.applicationContext) }
+    SideEffect { sensorMonitor.updateSensorBias(settings.metalDetectorSensorBias) }
+    var sensorStatus by remember { mutableStateOf<MetalSensorStatus>(MetalSensorStatus.WaitingForSensor) }
     var activeMode by remember(settings.metalDetectorDefaultMode) {
         mutableStateOf(settings.metalDetectorDefaultMode)
     }
@@ -132,13 +138,21 @@ fun MetalDetectorScreen(
     LaunchedEffect(settings.metalDetectorSensorBias) { engine.setSensorBias(settings.metalDetectorSensorBias) }
 
     var reading by remember { mutableStateOf(MetalDetectorReading(mode = activeMode)) }
+    val graphDeque = remember { ArrayDeque<MetalGraphPoint>() }
     var graphPoints by remember { mutableStateOf<List<MetalGraphPoint>>(emptyList()) }
+    var lastUiEmitMs by remember { mutableLongStateOf(0L) }
     var showAxesOverlay by remember { mutableStateOf(false) }
     var showSensorCalDialog by remember { mutableStateOf(false) }
     var showFindSpotDialog by remember { mutableStateOf(false) }
     var isScreenStarted by remember { mutableStateOf(true) }
     var lastRecalibrationEventCount by remember { mutableIntStateOf(0) }
     var wasHoldingStill by remember { mutableStateOf(false) }
+    val latestShowCalDialog by rememberUpdatedState(showSensorCalDialog)
+    val latestGraphWindowSec by rememberUpdatedState(settings.metalDetectorGraphWindowSeconds)
+    val latestHapticStrength by rememberUpdatedState(settings.hapticStrength)
+    val calibrationSampleSink = remember {
+        java.util.concurrent.atomic.AtomicReference<((com.compass.app.utils.MagneticSample) -> Unit)?>(null)
+    }
 
     val liveSignalLevelRef = remember { AtomicInteger(0) }
 
@@ -162,54 +176,78 @@ fun MetalDetectorScreen(
         }
     }
 
-    LaunchedEffect(sensorStatus, settings.metalDetectorGraphWindowSeconds, showSensorCalDialog) {
-        val active = sensorStatus as? MetalSensorStatus.Active ?: run {
-            liveSignalLevelRef.set(0)
-            return@LaunchedEffect
-        }
+    LaunchedEffect(sensorMonitor, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            sensorMonitor.observeMagnetometer().collect { status ->
+                if (status !is MetalSensorStatus.Active) {
+                    sensorStatus = status
+                    liveSignalLevelRef.set(0)
+                    return@collect
+                }
+                if (sensorStatus !is MetalSensorStatus.Active ||
+                    (sensorStatus as? MetalSensorStatus.Active)?.accuracy != status.accuracy ||
+                    (sensorStatus as? MetalSensorStatus.Active)?.hasGyroscope != status.hasGyroscope
+                ) {
+                    sensorStatus = status
+                }
 
-        if (active.recalibrationEventCount > lastRecalibrationEventCount) {
-            lastRecalibrationEventCount = active.recalibrationEventCount
-            engine.onSensorAccuracyChangedOrRecalibrated()
-            graphPoints = emptyList()
-            liveSignalLevelRef.set(0)
-        }
+                if (status.recalibrationEventCount > lastRecalibrationEventCount) {
+                    lastRecalibrationEventCount = status.recalibrationEventCount
+                    engine.onSensorAccuracyChangedOrRecalibrated()
+                    graphDeque.clear()
+                    graphPoints = emptyList()
+                    liveSignalLevelRef.set(0)
+                }
 
-        if (showSensorCalDialog) {
-            liveSignalLevelRef.set(0)
-            return@LaunchedEffect
-        }
+                if (latestShowCalDialog) {
+                    liveSignalLevelRef.set(0)
+                    calibrationSampleSink.get()?.invoke(status.sample)
+                    return@collect
+                }
 
-        val processed = engine.processSample(active.sample) ?: return@LaunchedEffect
-        val justCompletedPendingCalibration = wasHoldingStill &&
-            processed.calibrationGateStatus == CalibrationGateStatus.CALIBRATED
-        wasHoldingStill = processed.calibrationGateStatus == CalibrationGateStatus.HOLD_STILL
-        if (justCompletedPendingCalibration) {
-            graphPoints = emptyList()
-            if (settings.hapticStrength != HapticStrength.OFF) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val processed = engine.processSample(status.sample) ?: return@collect
+                val justCompletedPendingCalibration = wasHoldingStill &&
+                    processed.calibrationGateStatus == CalibrationGateStatus.CALIBRATED
+                wasHoldingStill = processed.calibrationGateStatus == CalibrationGateStatus.HOLD_STILL
+                if (justCompletedPendingCalibration) {
+                    graphDeque.clear()
+                    graphPoints = emptyList()
+                    if (latestHapticStrength != HapticStrength.OFF) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    coroutineScope.launch { snackbarHostState.showSnackbar(calibratedSnackbar) }
+                }
+
+                liveSignalLevelRef.set(processed.signalLevel)
+
+                val windowMs = latestGraphWindowSec.coerceIn(MIN_GRAPH_WINDOW_SEC, MAX_GRAPH_WINDOW_SEC) * 1_000L
+                graphDeque.addLast(
+                    MetalGraphPoint(
+                        timestampMillis = processed.timestampMillis,
+                        deltaUt = processed.smoothedDeltaUt,
+                        deltaXUt = processed.deltaXUt,
+                        deltaYUt = processed.deltaYUt,
+                        deltaZUt = processed.deltaZUt,
+                    ),
+                )
+                val cutoffTs = processed.timestampMillis - windowMs
+                while (graphDeque.size > 1 && graphDeque.first().timestampMillis < cutoffTs) {
+                    graphDeque.removeFirst()
+                }
+                while (graphDeque.size > MAX_GRAPH_POINTS) {
+                    graphDeque.removeFirst()
+                }
+
+                val uiDue = lastUiEmitMs == 0L ||
+                    (processed.timestampMillis - lastUiEmitMs) >= 33L ||
+                    processed.calibrationGateStatus != reading.calibrationGateStatus
+                if (uiDue) {
+                    lastUiEmitMs = processed.timestampMillis
+                    reading = processed
+                    graphPoints = graphDeque.toList()
+                }
             }
-            coroutineScope.launch { snackbarHostState.showSnackbar(calibratedSnackbar) }
         }
-
-        reading = processed
-        liveSignalLevelRef.set(processed.signalLevel)
-
-        val windowMs = settings.metalDetectorGraphWindowSeconds.coerceIn(MIN_GRAPH_WINDOW_SEC, MAX_GRAPH_WINDOW_SEC) * 1_000L
-        val nextPoint = MetalGraphPoint(
-            timestampMillis = processed.timestampMillis,
-            deltaUt = processed.smoothedDeltaUt,
-            deltaXUt = processed.deltaXUt,
-            deltaYUt = processed.deltaYUt,
-            deltaZUt = processed.deltaZUt,
-        )
-        val updated = ArrayList<MetalGraphPoint>(graphPoints.size + 1)
-        val cutoffTs = processed.timestampMillis - windowMs
-        for (pt in graphPoints) {
-            if (pt.timestampMillis >= cutoffTs) updated.add(pt)
-        }
-        updated.add(nextPoint)
-        graphPoints = if (updated.size > MAX_GRAPH_POINTS) updated.takeLast(MAX_GRAPH_POINTS) else updated
     }
 
     LaunchedEffect(
@@ -462,6 +500,7 @@ fun MetalDetectorScreen(
                             onCalibrateHere = {
                                 val acceptedImmediately = engine.calibrateHere()
                                 if (acceptedImmediately) {
+                                    graphDeque.clear()
                                     graphPoints = emptyList()
                                     liveSignalLevelRef.set(0)
                                     synthesizer.fadeOutAndStopContinuous()
@@ -506,14 +545,17 @@ fun MetalDetectorScreen(
             isDarkTheme = isDarkTheme,
             onSaveBias = { bias ->
                 onSaveSensorBias(bias)
+                graphDeque.clear()
                 graphPoints = emptyList()
             },
             onClearBias = {
                 onClearSensorBias()
+                graphDeque.clear()
                 graphPoints = emptyList()
                 coroutineScope.launch { snackbarHostState.showSnackbar(biasClearedSnackbar) }
             },
             onDismiss = { showSensorCalDialog = false },
+            onRegisterSampleSink = { sink -> calibrationSampleSink.set(sink) },
         )
     }
 

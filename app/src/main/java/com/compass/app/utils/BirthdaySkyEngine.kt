@@ -288,6 +288,11 @@ object BirthdaySkyEngine {
             val hours = body.toDoubleOrNull() ?: return null
             if (!hours.isFinite() || abs(hours) > 14.0) return null
             (hours * 60.0).roundToInt()
+        } else if (body.length in 3..4 && body.all { it.isDigit() }) {
+            val h = body.dropLast(2).toIntOrNull() ?: return null
+            val m = body.takeLast(2).toIntOrNull() ?: return null
+            if (h !in 0..14 || m !in 0..59) return null
+            h * 60 + m
         } else {
             val h = body.toIntOrNull() ?: return null
             if (h !in 0..14) return null
@@ -399,11 +404,12 @@ object BirthdaySkyEngine {
     fun planetTropicalLongitudeDeg(planetId: SkyPlanetEngine.PlanetId, jdTT: Double): Double {
         val state = SkyPlanetEngine.computePlanet(planetId, jdTT)
         val t = (jdTT - 2_451_545.0) / 36525.0
-        val (deltaPsiDeg, _, trueObliquityDeg) = PlannerAstronomy.nutationAndObliquity(t)
+        val (deltaPsiDeg, deltaEpsDeg, trueObliquityDeg) = PlannerAstronomy.nutationAndObliquity(t)
+        val meanObliquityDeg = trueObliquityDeg - deltaEpsDeg
         val meanOfDateLon = equatorialToEclipticLongitudeDeg(
             raHours = state.raHoursDate,
             decDeg = state.decDegDate,
-            obliquityDeg = trueObliquityDeg,
+            obliquityDeg = meanObliquityDeg,
         )
         return PlannerAstronomy.normalizeDegrees(meanOfDateLon + deltaPsiDeg)
     }
@@ -812,12 +818,15 @@ object BirthdaySkyEngine {
             }
         }
 
-        // Outer planets near opposition (>= 176° elongation at midday)
+        // Outer planets near opposition (within 1° of 180° ecliptic longitude from Sun, or >= 175° 3D elongation)
         val jdMidTT = PlannerAstronomy.jdTTFromJdUT(PlannerAstronomy.julianDateFromMillis(dayStartUtc + DAY_MS / 2L))
+        val sunLonMid = PlannerAstronomy.sunGeocentricEcliptic(jdMidTT).apparentLongitudeDeg
         for (planet in SkyPlanetEngine.PlanetId.entries) {
             if (!planet.isInferior) {
                 val state = SkyPlanetEngine.computePlanet(planet, jdMidTT)
-                if (state.elongationDeg >= 176.0) {
+                val planetLon = planetTropicalLongitudeDeg(planet, jdMidTT)
+                val oppDelta = abs(PlannerAstronomy.shortestSignedDeltaDeg(PlannerAstronomy.normalizeDegrees(sunLonMid + 180.0), planetLon))
+                if (oppDelta <= 1.0 || state.elongationDeg >= 175.0) {
                     out.add(
                         SkyHighlight(
                             type = SkyHighlightType.PLANET_OPPOSITION,
@@ -828,15 +837,18 @@ object BirthdaySkyEngine {
             }
         }
 
-        // Moon-planet conjunction within 3.0° across the day (2-hour scan)
+        // Moon-planet conjunction within 3.0° across the day (2-hour scan, geocentric equatorial coordinates)
         val bestConjunctionSep = HashMap<SkyPlanetEngine.PlanetId, Double>()
         var t = dayStartUtc
         while (t <= dayEndUtc) {
             val jdTT = PlannerAstronomy.jdTTFromJdUT(PlannerAstronomy.julianDateFromMillis(t))
             val moonEcl = PlannerAstronomy.moonGeocentricEcliptic(jdTT)
-            val moonPos = PlannerAstronomy.bodyAzAlt(PlannerBody.MOON, t, 0.0, 0.0, 0.0, false)
-            val moonRaDeg = moonPos.raHours * 15.0
-            val moonDecDeg = moonPos.decDeg
+            if (!moonEcl.apparentLongitudeDeg.isFinite()) break
+            val (moonRaDeg, moonDecDeg) = PlannerAstronomy.eclipticToEquatorialDeg(
+                lonDeg = moonEcl.apparentLongitudeDeg,
+                latDeg = moonEcl.latitudeDeg,
+                obliquityDeg = moonEcl.trueObliquityDeg,
+            )
             for (planet in SkyPlanetEngine.PlanetId.entries) {
                 val p = SkyPlanetEngine.computePlanet(planet, jdTT)
                 val sep = PlannerAstronomy.angularSeparationDeg(
@@ -852,8 +864,6 @@ object BirthdaySkyEngine {
                     }
                 }
             }
-            // keep moonEcl referenced if needed
-            if (!moonEcl.apparentLongitudeDeg.isFinite()) break
             t += 2L * 3_600_000L
         }
         bestConjunctionSep.entries

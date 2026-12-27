@@ -64,6 +64,7 @@ object Formatters {
         positiveSuffix: String,
         negativeSuffix: String,
     ): String {
+        if (!value.isFinite()) return "--"
         val suffix = if (value < 0.0) negativeSuffix else positiveSuffix
         // Round total arc-seconds first so carry-over (e.g. 59.9" -> 60") propagates cleanly
         val totalArcSeconds = (abs(value) * 3600.0).roundToInt()
@@ -107,6 +108,7 @@ object Formatters {
         positiveSuffix: String,
         negativeSuffix: String,
     ): String {
+        if (!value.isFinite()) return "--"
         val suffix = if (value < 0.0) negativeSuffix else positiveSuffix
         // Round total milli-minutes first so carry-over (e.g. 59.9999' -> 60.000') propagates to degrees
         val totalMilliMinutes = (abs(value) * 60_000.0).roundToInt()
@@ -122,6 +124,7 @@ object Formatters {
     }
 
     fun formatDecimalCoordinate(value: Double, decimals: Int = 4): String {
+        if (!value.isFinite()) return "--"
         val normalized = if (value == 0.0) 0.0 else value
         return String.format(Locale.US, "%.${decimals}f°", normalized)
     }
@@ -271,17 +274,23 @@ object Formatters {
     /**
      * Formats a distance stored in kilometers according to [unit] (e.g. `"3,120 km"` or `"1,939 mi"`).
      */
-    fun formatDistance(distanceKm: Double, unit: DistanceUnit): String = when (unit) {
-        DistanceUnit.KM -> String.format(Locale.US, "%,d km", distanceKm.roundToInt())
-        DistanceUnit.MILES -> String.format(Locale.US, "%,d mi", kmToMiles(distanceKm).roundToInt())
+    fun formatDistance(distanceKm: Double, unit: DistanceUnit): String {
+        if (!distanceKm.isFinite()) return "--"
+        return when (unit) {
+            DistanceUnit.KM -> String.format(Locale.US, "%,d km", distanceKm.roundToInt())
+            DistanceUnit.MILES -> String.format(Locale.US, "%,d mi", kmToMiles(distanceKm).roundToInt())
+        }
     }
 
     /**
      * Formats an altitude stored in meters according to [unit] (e.g. `"120 m"` or `"394 ft"`).
      */
-    fun formatAltitude(altitudeMeters: Double, unit: AltitudeUnit): String = when (unit) {
-        AltitudeUnit.METERS -> String.format(Locale.US, "%,d m", altitudeMeters.roundToInt())
-        AltitudeUnit.FEET -> String.format(Locale.US, "%,d ft", metersToFeet(altitudeMeters).roundToInt())
+    fun formatAltitude(altitudeMeters: Double, unit: AltitudeUnit): String {
+        if (!altitudeMeters.isFinite()) return "--"
+        return when (unit) {
+            AltitudeUnit.METERS -> String.format(Locale.US, "%,d m", altitudeMeters.roundToInt())
+            AltitudeUnit.FEET -> String.format(Locale.US, "%,d ft", metersToFeet(altitudeMeters).roundToInt())
+        }
     }
 
     /**
@@ -289,20 +298,22 @@ object Formatters {
      * [DistanceUnit] (`km` or `mi`) at 1 km and above.
      */
     fun formatWaypointDistance(distanceMeters: Double, unit: DistanceUnit): String {
+        if (!distanceMeters.isFinite()) return "--"
         val safeMeters = distanceMeters.coerceAtLeast(0.0)
-        if (safeMeters < 1000.0) {
-            return String.format(Locale.US, "%d m", safeMeters.roundToInt())
+        val roundedMeters = safeMeters.roundToInt()
+        if (roundedMeters < 1000) {
+            return String.format(Locale.US, "%d m", roundedMeters)
         }
         val km = safeMeters / 1000.0
         return when (unit) {
-            DistanceUnit.KM -> if (km < 10.0) {
+            DistanceUnit.KM -> if (km < 9.95) {
                 String.format(Locale.US, "%.1f km", km)
             } else {
                 String.format(Locale.US, "%,d km", km.roundToInt())
             }
             DistanceUnit.MILES -> {
                 val miles = kmToMiles(km)
-                if (miles < 10.0) {
+                if (miles < 9.95) {
                     String.format(Locale.US, "%.1f mi", miles)
                 } else {
                     String.format(Locale.US, "%,d mi", miles.roundToInt())

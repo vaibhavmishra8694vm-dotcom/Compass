@@ -22,12 +22,17 @@ class MetalToneSynthesizer(context: Context) {
         context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }.getOrNull()
 
+    private val audioLock = Any()
+
+    @Volatile
     private var pulseTrack: AudioTrack? = null
+    @Volatile
     private var continuousTrack: AudioTrack? = null
     private var continuousPhase: Double = 0.0
     private var currentFreqHz: Double = 300.0
     private var currentAmplitude: Double = 0.0
     private var isContinuousPlaying: Boolean = false
+    @Volatile
     private var isReleased: Boolean = false
 
     fun canPlayAudio(): Boolean {
@@ -45,31 +50,34 @@ class MetalToneSynthesizer(context: Context) {
             stopContinuous()
             return
         }
-        stopContinuous()
-        runCatching {
-            val sampleCount = ((SAMPLE_RATE_HZ * durationMillis) / 1_000).coerceAtLeast(FADE_SAMPLES * 2 + 1)
-            val pcm = ShortArray(sampleCount)
-            val fadeSamples = minOf(FADE_SAMPLES, sampleCount / 3).coerceAtLeast(1)
-            val twoPiFreq = 2.0 * PI * pitchHz.toDouble() / SAMPLE_RATE_HZ.toDouble()
+        val sampleCount = ((SAMPLE_RATE_HZ * durationMillis) / 1_000).coerceAtLeast(FADE_SAMPLES * 2 + 1)
+        val pcm = ShortArray(sampleCount)
+        val fadeSamples = minOf(FADE_SAMPLES, sampleCount / 3).coerceAtLeast(1)
+        val twoPiFreq = 2.0 * PI * pitchHz.toDouble() / SAMPLE_RATE_HZ.toDouble()
 
-            for (i in 0 until sampleCount) {
-                val envelope = when {
-                    i < fadeSamples -> i.toDouble() / fadeSamples.toDouble()
-                    i >= sampleCount - fadeSamples -> (sampleCount - 1 - i).toDouble() / fadeSamples.toDouble()
-                    else -> 1.0
+        for (i in 0 until sampleCount) {
+            val envelope = when {
+                i < fadeSamples -> i.toDouble() / fadeSamples.toDouble()
+                i >= sampleCount - fadeSamples -> (sampleCount - 1 - i).toDouble() / fadeSamples.toDouble()
+                else -> 1.0
+            }
+            val sample = sin(twoPiFreq * i) * envelope * PULSE_AMPLITUDE
+            pcm[i] = (sample * Short.MAX_VALUE)
+                .toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+
+        synchronized(audioLock) {
+            if (isReleased) return
+            stopContinuousLocked()
+            runCatching {
+                val track = ensurePulseTrackLocked(pcm.size * 2) ?: return
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    track.play()
                 }
-                val sample = sin(twoPiFreq * i) * envelope * PULSE_AMPLITUDE
-                pcm[i] = (sample * Short.MAX_VALUE)
-                    .toInt()
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    .toShort()
+                track.write(pcm, 0, pcm.size)
             }
-
-            val track = ensurePulseTrack(pcm.size * 2) ?: return
-            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                track.play()
-            }
-            track.write(pcm, 0, pcm.size)
         }
     }
 
@@ -82,49 +90,52 @@ class MetalToneSynthesizer(context: Context) {
             fadeOutAndStopContinuous()
             return
         }
-        runCatching {
-            val track = ensureContinuousTrack() ?: return
-            val startingFromSilence = !isContinuousPlaying || track.playState != AudioTrack.PLAYSTATE_PLAYING
-            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                track.play()
-            }
-            if (startingFromSilence) {
-                currentFreqHz = targetFrequencyHz.toDouble()
-                currentAmplitude = 0.0
-                continuousPhase = 0.0
-            }
-
-            val chunkSamples = CONTINUOUS_CHUNK_SAMPLES
-            val pcm = ShortArray(chunkSamples)
-            val startFreq = currentFreqHz
-            val endFreq = targetFrequencyHz.toDouble()
-            val startAmp = currentAmplitude
-            val endAmp = targetAmplitude.toDouble().coerceIn(0.0, 0.75)
-            val ampRampSamples = if (startingFromSilence) FADE_SAMPLES else chunkSamples
-            var phase = continuousPhase
-
-            for (i in 0 until chunkSamples) {
-                val freqFrac = (i + 1).toDouble() / chunkSamples.toDouble()
-                val freq = startFreq + (endFreq - startFreq) * freqFrac
-                val ampFrac = ((i + 1).toDouble() / ampRampSamples.toDouble()).coerceIn(0.0, 1.0)
-                val amp = startAmp + (endAmp - startAmp) * ampFrac
-
-                pcm[i] = (sin(phase) * amp * Short.MAX_VALUE)
-                    .toInt()
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    .toShort()
-
-                phase += 2.0 * PI * freq / SAMPLE_RATE_HZ.toDouble()
-                if (phase >= 2.0 * PI) {
-                    phase -= 2.0 * PI
+        synchronized(audioLock) {
+            if (isReleased) return
+            runCatching {
+                val track = ensureContinuousTrackLocked() ?: return
+                val startingFromSilence = !isContinuousPlaying || track.playState != AudioTrack.PLAYSTATE_PLAYING
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    track.play()
                 }
-            }
+                if (startingFromSilence) {
+                    currentFreqHz = targetFrequencyHz.toDouble()
+                    currentAmplitude = 0.0
+                    continuousPhase = 0.0
+                }
 
-            continuousPhase = phase
-            currentFreqHz = endFreq
-            currentAmplitude = endAmp
-            isContinuousPlaying = true
-            track.write(pcm, 0, pcm.size)
+                val chunkSamples = CONTINUOUS_CHUNK_SAMPLES
+                val pcm = ShortArray(chunkSamples)
+                val startFreq = currentFreqHz
+                val endFreq = targetFrequencyHz.toDouble()
+                val startAmp = currentAmplitude
+                val endAmp = targetAmplitude.toDouble().coerceIn(0.0, 0.75)
+                val ampRampSamples = if (startingFromSilence) FADE_SAMPLES else chunkSamples
+                var phase = continuousPhase
+
+                for (i in 0 until chunkSamples) {
+                    val freqFrac = (i + 1).toDouble() / chunkSamples.toDouble()
+                    val freq = startFreq + (endFreq - startFreq) * freqFrac
+                    val ampFrac = ((i + 1).toDouble() / ampRampSamples.toDouble()).coerceIn(0.0, 1.0)
+                    val amp = startAmp + (endAmp - startAmp) * ampFrac
+
+                    pcm[i] = (sin(phase) * amp * Short.MAX_VALUE)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+
+                    phase += 2.0 * PI * freq / SAMPLE_RATE_HZ.toDouble()
+                    if (phase >= 2.0 * PI) {
+                        phase -= 2.0 * PI
+                    }
+                }
+
+                continuousPhase = phase
+                currentFreqHz = endFreq
+                currentAmplitude = endAmp
+                isContinuousPlaying = true
+                track.write(pcm, 0, pcm.size)
+            }
         }
     }
 
@@ -132,38 +143,48 @@ class MetalToneSynthesizer(context: Context) {
      * Smoothly fades the continuous tone to zero over 5 ms before pausing/flushing so there is no click.
      */
     fun fadeOutAndStopContinuous() {
-        if (isContinuousPlaying && currentAmplitude > 0.001) {
-            runCatching {
-                val track = continuousTrack
-                if (track != null && track.state == AudioTrack.STATE_INITIALIZED &&
-                    track.playState == AudioTrack.PLAYSTATE_PLAYING
-                ) {
-                    val pcm = ShortArray(FADE_SAMPLES)
-                    val startAmp = currentAmplitude
-                    val phaseStep = 2.0 * PI * currentFreqHz / SAMPLE_RATE_HZ.toDouble()
-                    var phase = continuousPhase
-                    for (i in 0 until FADE_SAMPLES) {
-                        val env = 1.0 - (i + 1).toDouble() / FADE_SAMPLES.toDouble()
-                        pcm[i] = (sin(phase) * startAmp * env * Short.MAX_VALUE)
-                            .toInt()
-                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                            .toShort()
-                        phase += phaseStep
-                        if (phase >= 2.0 * PI) {
-                            phase -= 2.0 * PI
+        synchronized(audioLock) {
+            if (!isReleased && isContinuousPlaying && currentAmplitude > 0.001) {
+                runCatching {
+                    val track = continuousTrack
+                    if (track != null && track.state == AudioTrack.STATE_INITIALIZED &&
+                        track.playState == AudioTrack.PLAYSTATE_PLAYING
+                    ) {
+                        val pcm = ShortArray(FADE_SAMPLES)
+                        val startAmp = currentAmplitude
+                        val phaseStep = 2.0 * PI * currentFreqHz / SAMPLE_RATE_HZ.toDouble()
+                        var phase = continuousPhase
+                        for (i in 0 until FADE_SAMPLES) {
+                            val env = 1.0 - (i + 1).toDouble() / FADE_SAMPLES.toDouble()
+                            pcm[i] = (sin(phase) * startAmp * env * Short.MAX_VALUE)
+                                .toInt()
+                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                .toShort()
+                            phase += phaseStep
+                            if (phase >= 2.0 * PI) {
+                                phase -= 2.0 * PI
+                            }
                         }
+                        track.write(pcm, 0, pcm.size)
                     }
-                    track.write(pcm, 0, pcm.size)
                 }
             }
+            stopContinuousLocked()
         }
-        stopContinuous()
     }
 
     fun stopContinuous() {
+        synchronized(audioLock) {
+            stopContinuousLocked()
+        }
+    }
+
+    private fun stopContinuousLocked() {
         runCatching {
             continuousTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                if (track.state == AudioTrack.STATE_INITIALIZED &&
+                    track.playState == AudioTrack.PLAYSTATE_PLAYING
+                ) {
                     track.pause()
                     track.flush()
                 }
@@ -175,35 +196,68 @@ class MetalToneSynthesizer(context: Context) {
     }
 
     fun stopAll() {
-        fadeOutAndStopContinuous()
-        runCatching {
-            pulseTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                    track.flush()
+        synchronized(audioLock) {
+            if (!isReleased && isContinuousPlaying && currentAmplitude > 0.001) {
+                runCatching {
+                    val track = continuousTrack
+                    if (track != null && track.state == AudioTrack.STATE_INITIALIZED &&
+                        track.playState == AudioTrack.PLAYSTATE_PLAYING
+                    ) {
+                        val pcm = ShortArray(FADE_SAMPLES)
+                        val startAmp = currentAmplitude
+                        val phaseStep = 2.0 * PI * currentFreqHz / SAMPLE_RATE_HZ.toDouble()
+                        var phase = continuousPhase
+                        for (i in 0 until FADE_SAMPLES) {
+                            val env = 1.0 - (i + 1).toDouble() / FADE_SAMPLES.toDouble()
+                            pcm[i] = (sin(phase) * startAmp * env * Short.MAX_VALUE)
+                                .toInt()
+                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                .toShort()
+                            phase += phaseStep
+                            if (phase >= 2.0 * PI) {
+                                phase -= 2.0 * PI
+                            }
+                        }
+                        track.write(pcm, 0, pcm.size)
+                    }
+                }
+            }
+            stopContinuousLocked()
+            runCatching {
+                pulseTrack?.let { track ->
+                    if (track.state == AudioTrack.STATE_INITIALIZED &&
+                        track.playState == AudioTrack.PLAYSTATE_PLAYING
+                    ) {
+                        track.pause()
+                        track.flush()
+                    }
                 }
             }
         }
     }
 
     fun release() {
-        isReleased = true
-        stopContinuous()
-        runCatching {
-            pulseTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                    track.flush()
+        synchronized(audioLock) {
+            isReleased = true
+            stopContinuousLocked()
+            runCatching {
+                pulseTrack?.let { track ->
+                    if (track.state == AudioTrack.STATE_INITIALIZED &&
+                        track.playState == AudioTrack.PLAYSTATE_PLAYING
+                    ) {
+                        track.pause()
+                        track.flush()
+                    }
                 }
             }
+            runCatching { pulseTrack?.release() }
+            runCatching { continuousTrack?.release() }
+            pulseTrack = null
+            continuousTrack = null
         }
-        runCatching { pulseTrack?.release() }
-        runCatching { continuousTrack?.release() }
-        pulseTrack = null
-        continuousTrack = null
     }
 
-    private fun ensurePulseTrack(requiredBytes: Int): AudioTrack? {
+    private fun ensurePulseTrackLocked(requiredBytes: Int): AudioTrack? {
         if (isReleased) return null
         val existing = pulseTrack
         if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
@@ -219,7 +273,7 @@ class MetalToneSynthesizer(context: Context) {
         return created
     }
 
-    private fun ensureContinuousTrack(): AudioTrack? {
+    private fun ensureContinuousTrackLocked(): AudioTrack? {
         if (isReleased) return null
         val existing = continuousTrack
         if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {

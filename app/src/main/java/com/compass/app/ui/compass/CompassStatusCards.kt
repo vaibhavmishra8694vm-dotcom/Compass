@@ -148,11 +148,24 @@ fun SensorStatusCard(
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
     interferenceSensitivity: InterferenceSensitivity = InterferenceSensitivity.NORMAL,
+    disturbanceLevel: com.compass.app.sensors.DisturbanceLevel = com.compass.app.sensors.DisturbanceLevel.NONE,
 ) {
-    val overallStatus = combineCompassStatus(
+    val fieldStatus = fieldMagnitudeUt?.takeIf { it.isFinite() }?.let {
+        classifyMagneticFieldUt(it, interferenceSensitivity)
+    }
+    val baseStatus = combineCompassStatus(
         accuracy = compassAccuracy ?: SensorAccuracy.MEDIUM,
-        isMagneticInterference = isMagneticInterference,
+        isMagneticInterference = isMagneticInterference || fieldStatus == MagneticFieldStatus.INVALID,
     )
+    val overallStatus = if (
+        baseStatus == OverallCompassStatus.RELIABLE &&
+        (disturbanceLevel == com.compass.app.sensors.DisturbanceLevel.MILD ||
+            fieldStatus == MagneticFieldStatus.INTERFERENCE)
+    ) {
+        OverallCompassStatus.CHECK_CALIBRATION
+    } else {
+        baseStatus
+    }
 
     val (overallBg, overallFg) = when (overallStatus) {
         OverallCompassStatus.RELIABLE -> semanticGoodColors(isDarkTheme)

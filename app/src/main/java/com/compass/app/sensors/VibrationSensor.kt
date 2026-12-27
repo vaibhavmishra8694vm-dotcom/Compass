@@ -108,25 +108,28 @@ class VibrationSensorMonitor(context: Context) {
                             } else {
                                 SystemClock.elapsedRealtimeNanos()
                             }
-                            val monotonicNs = if (rawTsNs > lastTimestampNs) {
+                            val isMonotonicRaw = rawTsNs > lastTimestampNs
+                            val monotonicNs = if (isMonotonicRaw) {
                                 rawTsNs
                             } else {
                                 lastTimestampNs + 1_000_000L
                             }
                             lastTimestampNs = monotonicNs
 
-                            timestampWindow.addLast(monotonicNs)
-                            while (timestampWindow.size > 2 &&
-                                (monotonicNs - timestampWindow.first()) > FS_WINDOW_NS
-                            ) {
-                                timestampWindow.removeFirst()
-                            }
-                            if (timestampWindow.size >= 5) {
-                                val spanSec = (timestampWindow.last() - timestampWindow.first()) / 1_000_000_000.0
-                                if (spanSec > 0.005) {
-                                    measuredSampleRateHz = ((timestampWindow.size - 1) / spanSec)
-                                        .toFloat()
-                                        .coerceIn(10f, 1000f)
+                            if (isMonotonicRaw) {
+                                timestampWindow.addLast(monotonicNs)
+                                while (timestampWindow.size > 2 &&
+                                    (monotonicNs - timestampWindow.first()) > FS_WINDOW_NS
+                                ) {
+                                    timestampWindow.removeFirst()
+                                }
+                                if (timestampWindow.size >= 5) {
+                                    val spanSec = (timestampWindow.last() - timestampWindow.first()) / 1_000_000_000.0
+                                    if (spanSec > 0.005) {
+                                        measuredSampleRateHz = ((timestampWindow.size - 1) / spanSec)
+                                            .toFloat()
+                                            .coerceIn(10f, 1000f)
+                                    }
                                 }
                             }
 

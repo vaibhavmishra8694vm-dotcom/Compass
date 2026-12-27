@@ -102,6 +102,7 @@ internal fun PlannerScoutTab(
         enabled = true,
         compassAzimuthDeg = trueHeading,
         smoothing = smoothing,
+        declinationDeg = (declinationDegrees ?: 0f).toDouble(),
     )
 
     val obsLat = uiState.observerLat ?: 0.0

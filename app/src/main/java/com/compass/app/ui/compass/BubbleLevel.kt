@@ -315,8 +315,10 @@ fun BubbleLevelDial(
             val bubbleRadius = outerRadius * 0.14f
             val maxTravel = outerRadius - bubbleRadius - 10.dp.toPx()
             val maxTiltRange = 45f
-            val rawDx = (-animatedRoll / maxTiltRange) * maxTravel
-            val rawDy = (-animatedPitch / maxTiltRange) * maxTravel
+            // Spirit/air bubble floats toward the higher edge:
+            // right edge up -> roll > 0 -> +X (right); top edge up -> pitch < 0 -> -Y (up).
+            val rawDx = (animatedRoll / maxTiltRange) * maxTravel
+            val rawDy = (animatedPitch / maxTiltRange) * maxTravel
             val distance = hypot(rawDx, rawDy)
             val clampedOffset = if (distance > maxTravel && distance > 0f) {
                 val scale = maxTravel / distance

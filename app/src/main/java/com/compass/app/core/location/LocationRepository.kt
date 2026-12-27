@@ -306,8 +306,22 @@ open class CoreLocationRepository(
                 nowMillis = nowMs,
             )
         }
-        if (resolved != null && _locationStatus.value !is LocationStatus.Granted) {
-            _locationStatus.value = resolved.toLocationStatusGranted()
+        if (resolved == null) {
+            if (_locationStatus.value is LocationStatus.Granted) {
+                _locationStatus.value = LocationStatus.Idle
+            }
+        } else {
+            val currentStatus = _locationStatus.value
+            val refreshed = resolved.toLocationStatusGranted()
+            if (currentStatus !is LocationStatus.Granted ||
+                currentStatus.latitude != refreshed.latitude ||
+                currentStatus.longitude != refreshed.longitude ||
+                currentStatus.altitudeMeters != refreshed.altitudeMeters ||
+                currentStatus.mslAltitudeMeters != refreshed.mslAltitudeMeters ||
+                currentStatus.accuracyMeters != refreshed.accuracyMeters
+            ) {
+                _locationStatus.value = refreshed
+            }
         }
     }
 

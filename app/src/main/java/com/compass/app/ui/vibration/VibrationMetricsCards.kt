@@ -209,16 +209,19 @@ internal fun VibrationMetricsDashboard(
 
     val peakPrimary = when (unit) {
         VibrationUnit.G -> String.format(Locale.US, "%.3f g", reading.peakWindowMps2 / STANDARD_GRAVITY_MPS2)
-        else -> String.format(Locale.US, "%.3f m/s²", reading.peakWindowMps2)
+        VibrationUnit.MPS2 -> String.format(Locale.US, "%.3f m/s²", reading.peakWindowMps2)
+        VibrationUnit.MM_PER_SEC -> String.format(Locale.US, "%.3f m/s² (acc)", reading.peakWindowMps2)
     }
     val peakHoldSub = when (unit) {
         VibrationUnit.G -> String.format(Locale.US, "3s hold: %.3f g", reading.peakHold3sMps2 / STANDARD_GRAVITY_MPS2)
-        else -> String.format(Locale.US, "3s hold: %.3f m/s²", reading.peakHold3sMps2)
+        VibrationUnit.MPS2 -> String.format(Locale.US, "3s hold: %.3f m/s²", reading.peakHold3sMps2)
+        VibrationUnit.MM_PER_SEC -> String.format(Locale.US, "3s hold: %.3f m/s² (acc)", reading.peakHold3sMps2)
     }
 
     val p2pText = when (unit) {
         VibrationUnit.G -> String.format(Locale.US, "%.3f g", reading.peakToPeakMps2 / STANDARD_GRAVITY_MPS2)
-        else -> String.format(Locale.US, "%.3f m/s²", reading.peakToPeakMps2)
+        VibrationUnit.MPS2 -> String.format(Locale.US, "%.3f m/s²", reading.peakToPeakMps2)
+        VibrationUnit.MM_PER_SEC -> String.format(Locale.US, "%.3f m/s² (acc)", reading.peakToPeakMps2)
     }
     val crestText = String.format(Locale.US, "CF %.2f", reading.crestFactor)
 

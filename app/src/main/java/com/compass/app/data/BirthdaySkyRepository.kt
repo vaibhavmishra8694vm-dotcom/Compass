@@ -454,14 +454,21 @@ class EncryptedFileBirthdaySkyRepository(
             fos.write(encrypted)
             fos.fd.sync()
         }
-        if (storageFile.exists() && !storageFile.delete()) {
-            storageFile.writeBytes(encrypted)
-            tempFile.delete()
-            return
-        }
         if (!tempFile.renameTo(storageFile)) {
-            storageFile.writeBytes(encrypted)
-            tempFile.delete()
+            val backup = File(parent, "$FILE_NAME.bak")
+            val hadExisting = storageFile.exists()
+            if (hadExisting) {
+                backup.delete()
+                storageFile.renameTo(backup)
+            }
+            if (!tempFile.renameTo(storageFile)) {
+                if (hadExisting && backup.exists() && !storageFile.exists()) {
+                    backup.renameTo(storageFile)
+                }
+                tempFile.delete()
+                throw IllegalStateException("Atomic rename failed for $FILE_NAME")
+            }
+            backup.delete()
         }
     }
 

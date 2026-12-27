@@ -220,7 +220,7 @@ object PrayerTimesEngine {
             timeZone = timeZone,
         )
 
-        if (solar.isPolarCondition || solar.sunriseMillis == null || solar.sunsetMillis == null) {
+        if (solar.isPolarCondition || solar.sunriseMillis == null || solar.sunsetMillis == null || solar.sunsetMillis <= solar.sunriseMillis) {
             return DailyPrayerTimes(
                 localYear = year,
                 localMonth1Based = month1Based,
@@ -359,7 +359,7 @@ object PrayerTimesEngine {
                 ishaAngleDeg = ishaAngle,
                 rule = highLatitudeRule,
             )
-        }
+        }.coerceAtLeast(maghribRaw)
 
         val fajrFinal = fajrRaw + clampedAdj.fajrMin * MIN_MS
         val sunriseFinal = sunrise + clampedAdj.sunriseMin * MIN_MS

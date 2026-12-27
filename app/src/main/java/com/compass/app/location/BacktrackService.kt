@@ -55,8 +55,13 @@ class BacktrackService : Service() {
             runCatching {
                 com.compass.app.AppContainer.getInstance(applicationContext)
                     .settingsRepository.settingsFlow.collect { s ->
-                        allowNetworkProvider =
+                        val nextAllow =
                             s.locationSourceMode == com.compass.app.core.location.LocationSourceMode.AUTOMATIC
+                        val changed = nextAllow != allowNetworkProvider
+                        allowNetworkProvider = nextAllow
+                        if (changed && registeredListeners.isNotEmpty() && !stopHandled) {
+                            registerLocationListeners()
+                        }
                     }
             }
         }
@@ -254,7 +259,11 @@ class BacktrackService : Service() {
             null
         }
         val best = when {
-            gps != null && net != null -> if (gps.time >= net.time) gps else net
+            gps != null && net != null -> {
+                val gpsAcc = if (gps.hasAccuracy()) gps.accuracy else Float.MAX_VALUE
+                val netAcc = if (net.hasAccuracy()) net.accuracy else Float.MAX_VALUE
+                if (gpsAcc <= netAcc || (nowWall - gps.time) in 0L..MAX_SEED_FIX_AGE_MS) gps else net
+            }
             gps != null -> gps
             else -> net
         } ?: return
@@ -279,6 +288,14 @@ class BacktrackService : Service() {
         } else {
             null
         }
+        val mslAlt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            location.hasMslAltitude() &&
+            location.mslAltitudeMeters.isFinite()
+        ) {
+            location.mslAltitudeMeters
+        } else {
+            null
+        }
         val ts = location.time.takeIf { it > 0L } ?: System.currentTimeMillis()
         BacktrackSessionManager.onLocationFix(
             latitude = lat,
@@ -293,6 +310,7 @@ class BacktrackService : Service() {
                 latitude = lat,
                 longitude = lon,
                 altitudeMeters = alt,
+                mslAltitudeMeters = mslAlt,
                 accuracyMeters = acc,
                 timestampMillis = ts,
                 speedMetersPerSecond = spd,
@@ -450,6 +468,7 @@ class BacktrackService : Service() {
                 context.startService(intent) != null
             }.getOrDefault(false)
             if (!dispatched) {
+                runCatching { context.stopService(Intent(context, BacktrackService::class.java)) }
                 BacktrackSessionManager.finishSession(BacktrackStopReason.USER_STOPPED)
             }
         }

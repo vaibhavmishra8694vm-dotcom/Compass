@@ -269,7 +269,8 @@ object PlannerEngine {
                         alignmentType = config.alignmentType,
                     )
                     val azError = abs(PlannerAstronomy.shortestSignedDeltaDeg(config.target.azimuthDeg, pos.azimuthDeg))
-                    val totalError = kotlin.math.hypot(azError, elevError)
+                    val azSphericalError = azError * cos(pos.altitudeDeg * DEG_TO_RAD).coerceAtLeast(0.0)
+                    val totalError = kotlin.math.hypot(azSphericalError, elevError)
                     if (totalError > tolerance) continue
 
                     // Moon illumination filter (applied to Moon events only)
@@ -493,13 +494,40 @@ object PlannerEngine {
             )
         }
 
-        val distanceMeters = netHeight / tan(bodyPos.altitudeDeg * DEG_TO_RAD)
-        val (spotLat, spotLon) = destinationPoint(
+        val effectiveCurvatureFactor = (1.0 - 0.13) / (2.0 * EARTH_RADIUS_METERS)
+        var distanceMeters = netHeight / tan(bodyPos.altitudeDeg * DEG_TO_RAD)
+        var spotLat = targetLat
+        var spotLon = targetLon
+        var spotBodyPos = bodyPos
+        repeat(3) {
+            val (nextLat, nextLon) = destinationPoint(
+                latDeg = targetLat,
+                lonDeg = targetLon,
+                bearingDeg = oppositeAz,
+                distanceMeters = distanceMeters,
+            )
+            spotLat = nextLat
+            spotLon = nextLon
+            spotBodyPos = PlannerAstronomy.bodyAzAlt(
+                body = body,
+                timeMillis = timeMillis,
+                latDeg = spotLat,
+                lonDeg = spotLon,
+                elevationMeters = observerElevationMeters,
+                applyRefraction = applyRefraction,
+            )
+            val curveDropRad = distanceMeters * effectiveCurvatureFactor
+            val effectiveAltRad = (spotBodyPos.altitudeDeg * DEG_TO_RAD + curveDropRad).coerceIn(0.001, PI / 2.0 - 0.001)
+            distanceMeters = netHeight / tan(effectiveAltRad)
+        }
+        val (finalSpotLat, finalSpotLon) = destinationPoint(
             latDeg = targetLat,
             lonDeg = targetLon,
             bearingDeg = oppositeAz,
             distanceMeters = distanceMeters,
         )
+        spotLat = finalSpotLat
+        spotLon = finalSpotLon
 
         val bearingFromObs = if (observerCurrentLat != null && observerCurrentLon != null) {
             GeoUtils.bearingTo(observerCurrentLat, observerCurrentLon, spotLat, spotLon)
@@ -517,7 +545,7 @@ object PlannerEngine {
 
         return FindSpotResult(
             status = FindSpotStatus.VALID,
-            bodyPosition = bodyPos,
+            bodyPosition = spotBodyPos,
             spotLat = spotLat,
             spotLon = spotLon,
             standingDistanceMeters = distanceMeters,
@@ -617,8 +645,9 @@ object PlannerEngine {
                 applyRefraction = config.applyRefraction,
             )
             val azErr = abs(PlannerAstronomy.shortestSignedDeltaDeg(config.target.azimuthDeg, pos.azimuthDeg))
+            val azSphericalErr = azErr * cos(pos.altitudeDeg * DEG_TO_RAD).coerceAtLeast(0.0)
             val elErr = computeElevationErrorDeg(pos.altitudeDeg, config.target, config.alignmentType)
-            return kotlin.math.hypot(azErr, elErr) <= toleranceDeg
+            return kotlin.math.hypot(azSphericalErr, elErr) <= toleranceDeg
         }
 
         var beforeSec = 0

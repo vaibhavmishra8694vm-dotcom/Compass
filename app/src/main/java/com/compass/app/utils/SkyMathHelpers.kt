@@ -22,9 +22,10 @@ internal object SkyMathHelpers {
     fun apparentToTrueAltitudeDeg(apparentAltDeg: Double): Double {
         if (apparentAltDeg <= -2.0) return apparentAltDeg
         var h = apparentAltDeg
-        repeat(4) {
+        repeat(12) {
             val f = h + atmosphericRefractionDeg(h) - apparentAltDeg
             h -= f
+            if (abs(f) < 1e-6) return h
         }
         return h
     }

@@ -66,13 +66,15 @@ object DeclinationUtils {
      * Formats declination degrees concisely, e.g. "+3.2° E" or "-11.4° W".
      */
     fun formatDeclination(declinationDegrees: Float): String {
+        if (!declinationDegrees.isFinite()) return "0.0°"
+        val roundedTenths = kotlin.math.round(declinationDegrees * 10f) / 10f
         val hemisphere = when {
-            declinationDegrees > 0.05f -> " E"
-            declinationDegrees < -0.05f -> " W"
+            roundedTenths > 0f -> " E"
+            roundedTenths < 0f -> " W"
             else -> ""
         }
-        val sign = if (declinationDegrees >= 0f) "+" else "-"
-        return String.format(Locale.US, "%s%.1f°%s", sign, abs(declinationDegrees), hemisphere)
+        val sign = if (roundedTenths >= 0f) "+" else "-"
+        return String.format(Locale.US, "%s%.1f°%s", sign, abs(roundedTenths), hemisphere)
     }
 }
 
@@ -85,6 +87,7 @@ class DeclinationTracker(
     private val calculator: (lat: Double, lon: Double, altMeters: Double, timeMillis: Long) -> Float =
         DeclinationUtils::getDeclination,
 ) {
+    private val lock = Any()
     private var lastLat: Double? = null
     private var lastLon: Double? = null
     private var lastAltMeters: Double? = null
@@ -97,7 +100,11 @@ class DeclinationTracker(
         longitude: Double,
         altitudeMeters: Double,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Float {
+    ): Float = synchronized(lock) {
+        val safeLat = if (latitude.isFinite()) latitude.coerceIn(-90.0, 90.0) else 0.0
+        val safeLon = if (longitude.isFinite()) longitude.coerceIn(-180.0, 180.0) else 0.0
+        val safeAlt = if (altitudeMeters.isFinite()) altitudeMeters else 0.0
+
         val prevLat = lastLat
         val prevLon = lastLon
         val prevAlt = lastAltMeters
@@ -107,27 +114,28 @@ class DeclinationTracker(
 
         val movedSignificantly = prevLat == null ||
             prevLon == null ||
-            abs(latitude - prevLat) > LOCATION_DELTA_THRESHOLD_DEG ||
-            abs(longitude - prevLon) > LOCATION_DELTA_THRESHOLD_DEG
+            abs(safeLat - prevLat) > LOCATION_DELTA_THRESHOLD_DEG ||
+            abs(safeLon - prevLon) > LOCATION_DELTA_THRESHOLD_DEG
 
         val altitudeChanged = prevAlt == null ||
-            abs(altitudeMeters - prevAlt) > ALTITUDE_DELTA_THRESHOLD_METERS
+            abs(safeAlt - prevAlt) > ALTITUDE_DELTA_THRESHOLD_METERS
 
         val dateChanged = prevDayKey == null || currentDayKey != prevDayKey
-        val expired = (nowMillis - lastComputedMillis) >= RECOMPUTE_INTERVAL_MS
+        val elapsedMs = nowMillis - lastComputedMillis
+        val expired = elapsedMs >= RECOMPUTE_INTERVAL_MS || elapsedMs < 0L
 
         if (prevValue != null && !movedSignificantly && !altitudeChanged && !dateChanged && !expired) {
-            return prevValue
+            return@synchronized prevValue
         }
 
-        val freshDeclination = calculator(latitude, longitude, altitudeMeters, nowMillis)
-        lastLat = latitude
-        lastLon = longitude
-        lastAltMeters = altitudeMeters
+        val freshDeclination = calculator(safeLat, safeLon, safeAlt, nowMillis)
+        lastLat = safeLat
+        lastLon = safeLon
+        lastAltMeters = safeAlt
         lastCalendarDayKey = currentDayKey
         lastComputedMillis = nowMillis
         cachedDeclination = freshDeclination
-        return freshDeclination
+        freshDeclination
     }
 
     private fun calendarDayKey(timeMillis: Long): Int {

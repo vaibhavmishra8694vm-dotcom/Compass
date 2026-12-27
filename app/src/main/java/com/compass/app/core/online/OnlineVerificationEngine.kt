@@ -219,7 +219,8 @@ class OnlineVerificationEngine(
         settings: AppSettings,
     ): Pair<List<VerificationRow>, String?> {
         val tz = timeProvider.timeZone()
-        val cal = Calendar.getInstance(tz).apply { timeInMillis = timeProvider.realNowMillis() }
+        val utcTz = TimeZone.getTimeZone("UTC")
+        val cal = Calendar.getInstance(utcTz).apply { timeInMillis = timeProvider.realNowMillis() }
         val year = cal.get(Calendar.YEAR)
         val month = cal.get(Calendar.MONTH) + 1
         val day = cal.get(Calendar.DAY_OF_MONTH)
@@ -260,7 +261,7 @@ class OnlineVerificationEngine(
                         location.longitude,
                         settings.onlineLocationPrecision,
                     )
-                    val dayStartMillis = Calendar.getInstance(tz).apply {
+                    val dayStartMillis = Calendar.getInstance(utcTz).apply {
                         clear()
                         set(year, month - 1, day, 0, 0, 0)
                     }.timeInMillis
@@ -354,6 +355,7 @@ class OnlineVerificationEngine(
             method = settings.prayerMethod,
             school = settings.prayerAsrSchool,
             precision = settings.onlineLocationPrecision,
+            timeZoneId = tz.id,
         )
         return when (val resp = httpClient.get(OnlineSources.ServiceId.ALADHAN, url)) {
             is OnlineResponse.Failure -> {
@@ -808,9 +810,9 @@ class OnlineVerificationEngine(
             sourceName: String,
             checkedAtMillis: Long,
         ): VerificationRow {
-            val ourApproxDays = ourYear * 354 + ourMonth * 30 + ourDay
-            val onlineApproxDays = onlineYear * 354 + onlineMonth * 30 + onlineDay
-            val diffDays = onlineApproxDays - ourApproxDays
+            val ourJdn = tabularHijriToJdn(ourYear, ourMonth, ourDay)
+            val onlineJdn = tabularHijriToJdn(onlineYear, onlineMonth, onlineDay)
+            val diffDays = onlineJdn - ourJdn
             val absDays = abs(diffDays)
             val status = when {
                 absDays == 0 -> VerificationStatus.MATCH
@@ -829,6 +831,21 @@ class OnlineVerificationEngine(
                 sourceName = sourceName,
                 checkedAtMillis = checkedAtMillis,
             )
+        }
+
+        private fun tabularHijriToJdn(year: Int, month: Int, day: Int): Int {
+            val y = year.toLong()
+            val m = month.toLong()
+            val d = day.toLong()
+            return (
+                ((11L * y + 3L) / 30L) +
+                    354L * y +
+                    30L * m -
+                    ((m - 1L) / 2L) +
+                    d +
+                    1948440L -
+                    385L
+                ).toInt()
         }
 
         fun compareSkyAngle(

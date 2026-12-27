@@ -174,7 +174,7 @@ private fun GrantedLocationContent(
     } else {
         Formatters.formatCoordinates(location.latitude, location.longitude, coordinateFormat)
     }
-    val altText = location.altitudeMeters?.let { Formatters.formatAltitude(it, altitudeUnit) }
+    val altText = (location.mslAltitudeMeters ?: location.altitudeMeters)?.let { Formatters.formatAltitude(it, altitudeUnit) }
         ?: stringResource(R.string.altitude_unavailable)
 
     Row(

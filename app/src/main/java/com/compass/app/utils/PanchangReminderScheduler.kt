@@ -41,21 +41,25 @@ object PanchangReminderScheduler {
     const val EXTRA_BODY = "extra_reminder_body"
     const val EXTRA_NOTIF_ID = "extra_reminder_notif_id"
 
-    fun rescheduleFromStoredState(context: Context) {
+    fun rescheduleFromStoredState(context: Context, onComplete: (() -> Unit)? = null) {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
-            runCatching {
-                val repo = DataStoreSettingsRepository.getInstance(appContext)
-                val settings = repo.settingsFlow.first()
-                val last = repo.lastHeadingFlow.first()
-                reschedule(
-                    context = appContext,
-                    settings = settings,
-                    fallbackLat = last.lastLatitude,
-                    fallbackLon = last.lastLongitude,
-                )
-            }.onFailure { err ->
-                AppErrorReporter.recordError("PanchangReminderReschedule", err)
+            try {
+                runCatching {
+                    val repo = DataStoreSettingsRepository.getInstance(appContext)
+                    val settings = repo.settingsFlow.first()
+                    val last = repo.lastHeadingFlow.first()
+                    reschedule(
+                        context = appContext,
+                        settings = settings,
+                        fallbackLat = last.lastLatitude,
+                        fallbackLon = last.lastLongitude,
+                    )
+                }.onFailure { err ->
+                    AppErrorReporter.recordError("PanchangReminderReschedule", err)
+                }
+            } finally {
+                onComplete?.invoke()
             }
         }
     }
@@ -223,6 +227,7 @@ object PanchangReminderScheduler {
         val flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getBroadcast(context, requestCode, intent, flags) ?: return
         runCatching { alarmManager.cancel(pendingIntent) }
+        runCatching { pendingIntent.cancel() }
     }
 
     internal fun ensureNotificationChannel(context: Context) {
@@ -293,6 +298,9 @@ class PanchangReminderReceiver : BroadcastReceiver() {
         if (title.isNotBlank() && body.isNotBlank()) {
             PanchangReminderScheduler.showReminderNotification(context, notifId, title, body)
         }
-        PanchangReminderScheduler.rescheduleFromStoredState(context)
+        val pendingResult = goAsync()
+        PanchangReminderScheduler.rescheduleFromStoredState(context) {
+            runCatching { pendingResult?.finish() }
+        }
     }
 }

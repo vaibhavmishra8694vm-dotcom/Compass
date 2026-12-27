@@ -56,6 +56,11 @@ class EncryptedLastKnownLocationStore(
             } else {
                 null
             }
+            val mslAlt = if (json.has(KEY_MSL_ALT) && !json.isNull(KEY_MSL_ALT)) {
+                json.getDouble(KEY_MSL_ALT).takeIf { it.isFinite() }
+            } else {
+                null
+            }
             val acc = if (json.has(KEY_ACC) && !json.isNull(KEY_ACC)) {
                 json.getDouble(KEY_ACC).toFloat().takeIf { it.isFinite() && it > 0f }
             } else {
@@ -66,6 +71,7 @@ class EncryptedLastKnownLocationStore(
                 latitude = lat,
                 longitude = lon,
                 altitudeMeters = alt,
+                mslAltitudeMeters = mslAlt,
                 accuracyMeters = acc,
                 timestampMillis = ts,
                 source = LocationSource.LAST_KNOWN,
@@ -89,16 +95,23 @@ class EncryptedLastKnownLocationStore(
                     if (location.altitudeMeters != null && location.altitudeMeters.isFinite()) {
                         put(KEY_ALT, location.altitudeMeters)
                     }
+                    if (location.mslAltitudeMeters != null && location.mslAltitudeMeters.isFinite()) {
+                        put(KEY_MSL_ALT, location.mslAltitudeMeters)
+                    }
                     if (location.accuracyMeters != null && location.accuracyMeters.isFinite()) {
                         put(KEY_ACC, location.accuracyMeters.toDouble())
                     }
                 }
                 val encrypted = crypto.encrypt(json.toString().toByteArray(StandardCharsets.UTF_8))
                 val temp = File(file.parentFile, "${file.name}.tmp")
-                temp.writeBytes(encrypted)
+                java.io.FileOutputStream(temp).use { out ->
+                    out.write(encrypted)
+                    out.flush()
+                    out.fd.sync()
+                }
                 if (!temp.renameTo(file)) {
-                    file.writeBytes(encrypted)
                     temp.delete()
+                    error("Atomic rename failed for ${file.name}")
                 }
             }.onFailure { err ->
                 AppErrorReporter.recordError("LastKnownLocationWrite", err)
@@ -118,9 +131,11 @@ class EncryptedLastKnownLocationStore(
 
     companion object {
         private const val FILE_NAME = "last_known_location.enc"
+        private const val KEYSTORE_ALIAS = "compass_last_known_location_aes_gcm_v1"
         private const val KEY_LAT = "lat"
         private const val KEY_LON = "lon"
         private const val KEY_ALT = "alt"
+        private const val KEY_MSL_ALT = "msl_alt"
         private const val KEY_ACC = "acc"
         private const val KEY_TIMESTAMP = "ts"
 
@@ -128,7 +143,7 @@ class EncryptedLastKnownLocationStore(
             val appCtx = context.applicationContext
             return EncryptedLastKnownLocationStore(
                 file = File(appCtx.filesDir, FILE_NAME),
-                crypto = AesGcmCryptoHelper(AndroidKeystoreKeyProvider()),
+                crypto = AesGcmCryptoHelper(AndroidKeystoreKeyProvider(alias = KEYSTORE_ALIAS)),
             )
         }
     }

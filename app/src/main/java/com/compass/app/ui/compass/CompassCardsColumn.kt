@@ -198,6 +198,8 @@ internal fun CompassInfoCardsColumn(
             locationStatus = locationController.status,
             isDarkTheme = isDarkTheme,
             interferenceSensitivity = settings.interferenceSensitivity,
+            disturbanceLevel = activeSensor?.disturbanceLevel ?:
+                com.compass.app.sensors.DisturbanceLevel.NONE,
         )
     }
 

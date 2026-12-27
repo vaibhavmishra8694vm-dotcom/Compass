@@ -22,17 +22,17 @@ class AndroidKeystoreKeyProvider(
     private val alias: String = DEFAULT_KEYSTORE_ALIAS,
 ) : SecretKeyProvider {
 
-    override fun getOrCreateKey(): SecretKey {
+    override fun getOrCreateKey(): SecretKey = synchronized(KEYSTORE_LOCK) {
         try {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(alias)) {
                 val entry = keyStore.getKey(alias, null)
                 if (entry is SecretKey) {
-                    return entry
+                    return@synchronized entry
                 }
                 throw WaypointDecryptionException("Unexpected key type in AndroidKeyStore")
             }
-            return generateNewKey()
+            return@synchronized generateNewKey()
         } catch (e: WaypointDecryptionException) {
             throw e
         } catch (e: Exception) {
@@ -40,13 +40,14 @@ class AndroidKeystoreKeyProvider(
         }
     }
 
-    override fun resetKey() {
+    override fun resetKey() = synchronized(KEYSTORE_LOCK) {
         try {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(alias)) {
                 keyStore.deleteEntry(alias)
             }
             generateNewKey()
+            Unit
         } catch (_: Exception) {
             // Key regeneration will be retried on next getOrCreateKey() call if needed
         }
@@ -69,6 +70,7 @@ class AndroidKeystoreKeyProvider(
     }
 
     companion object {
+        private val KEYSTORE_LOCK = Any()
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val DEFAULT_KEYSTORE_ALIAS = "compass_waypoints_aes_gcm_v1"
     }
