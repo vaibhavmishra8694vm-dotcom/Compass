@@ -87,10 +87,7 @@ fun ActiveLocationChip(
     val placeTitle = when {
         activeLocation == null -> stringResource(R.string.active_location_waiting)
         !activeLocation.label.isNullOrBlank() -> activeLocation.label
-        !activeLocation.nearestCityLabel.isNullOrBlank() -> stringResource(
-            R.string.active_location_near_format,
-            activeLocation.nearestCityLabel,
-        )
+        !activeLocation.nearestCityLabel.isNullOrBlank() -> activeLocation.nearestCityLabel
         else -> stringResource(R.string.active_location_pick_prompt)
     }
     val sourceMeta = if (activeLocation == null) {

@@ -2,6 +2,8 @@ package com.compass.app.core.location
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.location.Address
+import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -14,10 +16,14 @@ import com.compass.app.core.time.TimeProvider
 import com.compass.app.data.SettingsRepository
 import com.compass.app.location.LocationStatus
 import com.compass.app.utils.AppErrorReporter
+import com.compass.app.utils.GeoUtils
 import com.compass.app.utils.PermissionManager
 import com.compass.app.utils.WorldCity
+import java.util.Locale
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +31,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 /**
  * Reference-counted handle representing an active consumer of [LocationRepository].
@@ -87,6 +95,7 @@ open class CoreLocationRepository(
     private var lastKnownLocation: ActiveLocation? = lastKnownStore.load()
     private var homeLocation: ActiveLocation? = null
     private var onlineElevationOverrideMeters: Double? = null
+    private var geocodedAnchor: Triple<Double, Double, String>? = null
     private var lastHardwareActive: Boolean = false
     private var lastHardwareHighAccuracy: Boolean = false
     private var lastHardwareMode: LocationSourceMode = sourceModeProvider()
@@ -177,6 +186,50 @@ open class CoreLocationRepository(
         }
     }
 
+    fun updateGeocodedPlaceName(latitude: Double, longitude: Double, placeLabel: String) {
+        val clean = placeLabel.trim()
+        if (clean.isEmpty() || !LocationFixValidator.isCoordinateValid(latitude, longitude)) return
+        synchronized(lock) {
+            geocodedAnchor = Triple(latitude, longitude, clean)
+            var changed = false
+            liveLocation?.let { live ->
+                val d = com.compass.app.utils.GeoUtils.fastHaversineMeters(
+                    latitude, longitude, live.latitude, live.longitude,
+                )
+                if (d <= GEOCODE_APPLY_RADIUS_METERS && live.nearestCityLabel != clean) {
+                    liveLocation = live.copy(nearestCityLabel = clean, nearestCityDistanceKm = 0.0)
+                    changed = true
+                }
+            }
+            lastKnownLocation?.let { last ->
+                val d = com.compass.app.utils.GeoUtils.fastHaversineMeters(
+                    latitude, longitude, last.latitude, last.longitude,
+                )
+                if (d <= GEOCODE_APPLY_RADIUS_METERS && last.nearestCityLabel != clean) {
+                    lastKnownLocation = last.copy(nearestCityLabel = clean, nearestCityDistanceKm = 0.0)
+                    changed = true
+                }
+            }
+            if (changed) {
+                recomputeActiveLocationLocked()
+            }
+        }
+    }
+
+    private fun resolvePlaceLabelLocked(latitude: Double, longitude: Double): Pair<String?, Double?> {
+        val anchor = geocodedAnchor
+        if (anchor != null) {
+            val d = com.compass.app.utils.GeoUtils.fastHaversineMeters(
+                latitude, longitude, anchor.first, anchor.second,
+            )
+            if (d <= GEOCODE_REUSE_RADIUS_METERS) {
+                return anchor.third to 0.0
+            }
+        }
+        val nearest = NearestCityLocator.findNearest(latitude, longitude)
+        return nearest?.displayLabel to nearest?.distanceKm
+    }
+
     override fun ingestLiveFix(
         latitude: Double,
         longitude: Double,
@@ -201,7 +254,7 @@ open class CoreLocationRepository(
             )
             if (!accepted) return false
 
-            val nearest = NearestCityLocator.findNearest(latitude, longitude)
+            val (placeLabel, placeDistKm) = resolvePlaceLabelLocked(latitude, longitude)
             val quality = LocationFixValidator.evaluateQuality(
                 source = LocationSource.LIVE_GPS,
                 accuracyMeters = accuracyMeters,
@@ -216,8 +269,8 @@ open class CoreLocationRepository(
                 accuracyMeters = accuracyMeters?.takeIf { it.isFinite() && it > 0f },
                 timestampMillis = timestampMillis,
                 source = LocationSource.LIVE_GPS,
-                nearestCityLabel = nearest?.displayLabel,
-                nearestCityDistanceKm = nearest?.distanceKm,
+                nearestCityLabel = placeLabel,
+                nearestCityDistanceKm = placeDistKm,
                 speedMetersPerSecond = speedMetersPerSecond?.takeIf { it.isFinite() && it >= 0f },
                 speedAccuracyMetersPerSecond = speedAccuracyMetersPerSecond?.takeIf { it.isFinite() && it >= 0f },
                 quality = quality,
@@ -249,7 +302,7 @@ open class CoreLocationRepository(
             if (!LocationFixValidator.isCoordinateValid(latitude, longitude)) return
             val existingTs = lastKnownLocation?.timestampMillis ?: 0L
             if (timestampMillis <= existingTs) return
-            val nearest = NearestCityLocator.findNearest(latitude, longitude)
+            val (placeLabel, placeDistKm) = resolvePlaceLabelLocked(latitude, longitude)
             val cached = ActiveLocation(
                 latitude = latitude,
                 longitude = longitude,
@@ -257,8 +310,8 @@ open class CoreLocationRepository(
                 accuracyMeters = accuracyMeters?.takeIf { it.isFinite() && it > 0f },
                 timestampMillis = timestampMillis,
                 source = LocationSource.LAST_KNOWN,
-                nearestCityLabel = nearest?.displayLabel,
-                nearestCityDistanceKm = nearest?.distanceKm,
+                nearestCityLabel = placeLabel,
+                nearestCityDistanceKm = placeDistKm,
                 quality = LocationQuality.WEAK,
             )
             lastKnownLocation = cached
@@ -348,6 +401,10 @@ open class CoreLocationRepository(
             }
         }
     }
+    companion object {
+        const val GEOCODE_REUSE_RADIUS_METERS = 1_500.0
+        const val GEOCODE_APPLY_RADIUS_METERS = 2_500.0
+    }
 }
 
 /**
@@ -365,6 +422,11 @@ class AndroidLocationRepository(
     private val permissionManager = PermissionManager(appContext)
     private val registeredListeners = mutableListOf<LocationListenerCompat>()
     private var locationManagerRef: LocationManager? = null
+    private var reverseGeocodeJob: Job? = null
+    private var lastGeocodeLat: Double = Double.NaN
+    private var lastGeocodeLon: Double = Double.NaN
+    private var lastGeocodeAttemptMs: Long = 0L
+    private var lastGeocodeFailed: Boolean = false
 
     @Volatile
     private var cachedMaxAccuracyMeters: Float = LocationFixValidator.DEFAULT_MAX_ACCURACY_METERS
@@ -386,6 +448,11 @@ class AndroidLocationRepository(
     override val activeConsumerCount: StateFlow<Int> = core.activeConsumerCount
 
     init {
+        core.activeLocation.value?.let { initial ->
+            if (initial.label.isNullOrBlank()) {
+                maybeReverseGeocode(initial.latitude, initial.longitude)
+            }
+        }
         scope.launch {
             settingsRepository.settingsFlow
                 .map {
@@ -571,6 +638,7 @@ class AndroidLocationRepository(
             accuracyMeters = if (best.hasAccuracy()) best.accuracy else null,
             timestampMillis = best.time,
         )
+        maybeReverseGeocode(best.latitude, best.longitude)
     }
 
     private fun handlePlatformLocation(location: Location) {
@@ -584,7 +652,7 @@ class AndroidLocationRepository(
         } else {
             null
         }
-        core.ingestLiveFix(
+        val accepted = core.ingestLiveFix(
             latitude = location.latitude,
             longitude = location.longitude,
             altitudeMeters = if (location.hasAltitude()) location.altitude else null,
@@ -594,11 +662,91 @@ class AndroidLocationRepository(
             speedAccuracyMetersPerSecond = spdAcc,
             mslAltitudeMeters = mslAlt,
         )
+        if (accepted) {
+            maybeReverseGeocode(location.latitude, location.longitude)
+        }
+    }
+
+    private fun maybeReverseGeocode(latitude: Double, longitude: Double) {
+        if (!LocationFixValidator.isCoordinateValid(latitude, longitude)) return
+        val nowMs = System.currentTimeMillis()
+        val movedMeters = if (lastGeocodeLat.isFinite() && lastGeocodeLon.isFinite()) {
+            GeoUtils.fastHaversineMeters(lastGeocodeLat, lastGeocodeLon, latitude, longitude)
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        val cooldownActive = (nowMs - lastGeocodeAttemptMs) < GEOCODE_RETRY_COOLDOWN_MS
+        if (movedMeters < CoreLocationRepository.GEOCODE_REUSE_RADIUS_METERS && (!lastGeocodeFailed || cooldownActive)) {
+            return
+        }
+        if (lastGeocodeFailed && cooldownActive && movedMeters < GEOCODE_RETRY_MOVE_METERS) {
+            return
+        }
+        if (reverseGeocodeJob?.isActive == true && movedMeters < CoreLocationRepository.GEOCODE_APPLY_RADIUS_METERS) {
+            return
+        }
+        lastGeocodeLat = latitude
+        lastGeocodeLon = longitude
+        lastGeocodeAttemptMs = nowMs
+        lastGeocodeFailed = false
+
+        reverseGeocodeJob?.cancel()
+        reverseGeocodeJob = scope.launch {
+            val resolved = reverseGeocodeLabel(appContext, latitude, longitude)
+            if (!resolved.isNullOrBlank()) {
+                lastGeocodeFailed = false
+                core.updateGeocodedPlaceName(latitude, longitude, resolved)
+            } else {
+                lastGeocodeFailed = true
+            }
+        }
+    }
+
+    private suspend fun reverseGeocodeLabel(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!Geocoder.isPresent()) return@runCatching null
+            val geocoder = Geocoder(context, Locale.getDefault())
+            val addresses: List<Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine { cont ->
+                    geocoder.getFromLocation(
+                        latitude,
+                        longitude,
+                        1,
+                        object : Geocoder.GeocodeListener {
+                            override fun onGeocode(results: MutableList<Address>) {
+                                if (cont.isActive) cont.resume(results.toList())
+                            }
+
+                            override fun onError(errorMessage: String?) {
+                                if (cont.isActive) cont.resume(emptyList())
+                            }
+                        },
+                    )
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                geocoder.getFromLocation(latitude, longitude, 1).orEmpty()
+            }
+            val addr = addresses.firstOrNull() ?: return@runCatching null
+            val primary = listOfNotNull(
+                addr.locality?.trim()?.takeIf { it.isNotEmpty() },
+                addr.subAdminArea?.trim()?.removeSuffix(" District")?.trim()?.takeIf { it.isNotEmpty() },
+                addr.adminArea?.trim()?.takeIf { it.isNotEmpty() },
+            ).firstOrNull() ?: return@runCatching null
+            val country = addr.countryName?.trim()?.takeIf { it.isNotEmpty() && !it.equals(primary, ignoreCase = true) }
+            if (country != null) "$primary, $country" else primary
+        }.getOrNull()
     }
 
     companion object {
         private const val HIGH_ACCURACY_INTERVAL_MS = 1_000L
         private const val DEFAULT_INTERVAL_MS = 2_000L
         private const val DEFAULT_MIN_DISTANCE_M = 2f
+        private const val GEOCODE_RETRY_COOLDOWN_MS = 60_000L
+        private const val GEOCODE_RETRY_MOVE_METERS = 5_000.0
     }
 }
