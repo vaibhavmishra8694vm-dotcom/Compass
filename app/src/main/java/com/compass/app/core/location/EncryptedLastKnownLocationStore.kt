@@ -9,9 +9,9 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 
 /**
- * Persists the last known GPS location in AES-256-GCM encrypted storage using the
- * existing AndroidKeyStore alias (`compass_waypoints_aes_gcm_v1`) without altering
- * any existing encrypted data files (`waypoints.enc`, `backtrack_paths.enc`, etc.).
+ * Persists the last known GPS location in AES-256-GCM encrypted storage using a dedicated
+ * AndroidKeyStore alias (`compass_last_known_location_aes_gcm_v1`), with transparent fallback
+ * migration from the legacy shared alias (`compass_waypoints_aes_gcm_v1`).
  */
 interface LastKnownLocationStore {
     fun load(): ActiveLocation?
@@ -37,15 +37,40 @@ class InMemoryLastKnownLocationStore : LastKnownLocationStore {
 class EncryptedLastKnownLocationStore(
     private val file: File,
     private val crypto: AesGcmCryptoHelper,
+    private val legacyCrypto: AesGcmCryptoHelper? = null,
 ) : LastKnownLocationStore {
 
     private val lock = Any()
 
     override fun load(): ActiveLocation? = synchronized(lock) {
         if (!file.exists()) return null
-        runCatching {
-            val cipherBytes = file.readBytes()
-            val plain = String(crypto.decrypt(cipherBytes), StandardCharsets.UTF_8)
+        val cipherBytes = runCatching { file.readBytes() }
+            .onFailure { err -> AppErrorReporter.recordError("LastKnownLocationRead", err) }
+            .getOrNull() ?: return null
+
+        var migratedFromLegacy = false
+        val plainBytes = runCatching {
+            crypto.decrypt(cipherBytes)
+        }.getOrElse {
+            val legacy = legacyCrypto
+            if (legacy != null) {
+                runCatching {
+                    legacy.decrypt(cipherBytes).also { migratedFromLegacy = true }
+                }.getOrNull()
+            } else {
+                null
+            }
+        }
+
+        if (plainBytes == null) {
+            // Unreadable or generated with an invalidated key: purge stale cache quietly
+            // so the user is not shown a permanent decryption banner on every launch.
+            runCatching { file.delete() }
+            return null
+        }
+
+        val loaded = runCatching {
+            val plain = String(plainBytes, StandardCharsets.UTF_8)
             val json = JSONObject(plain)
             val lat = json.getDouble(KEY_LAT)
             val lon = json.getDouble(KEY_LON)
@@ -82,6 +107,11 @@ class EncryptedLastKnownLocationStore(
         }.onFailure { err ->
             AppErrorReporter.recordError("LastKnownLocationRead", err)
         }.getOrNull()
+
+        if (loaded != null && migratedFromLegacy) {
+            save(loaded)
+        }
+        return loaded
     }
 
     override fun save(location: ActiveLocation) {
@@ -144,6 +174,7 @@ class EncryptedLastKnownLocationStore(
             return EncryptedLastKnownLocationStore(
                 file = File(appCtx.filesDir, FILE_NAME),
                 crypto = AesGcmCryptoHelper(AndroidKeystoreKeyProvider(alias = KEYSTORE_ALIAS)),
+                legacyCrypto = AesGcmCryptoHelper(AndroidKeystoreKeyProvider()),
             )
         }
     }
