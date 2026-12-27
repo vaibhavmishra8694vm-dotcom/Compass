@@ -3,6 +3,7 @@ package com.compass.app.core.online
 import com.compass.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -69,10 +70,9 @@ class HttpsOnlineClient(
             return@withContext OnlineResponse.Failure("Only HTTPS endpoints are allowed")
         }
 
-        enforceRateLimit(service)
-
         var lastError: Throwable? = null
         for (attempt in 0..MAX_RETRIES) {
+            enforceRateLimit(service)
             try {
                 return@withContext executeOnce(parsedUrl)
             } catch (io: IOException) {
@@ -93,16 +93,19 @@ class HttpsOnlineClient(
         )
     }
 
+    private val rateLimitMutex = kotlinx.coroutines.sync.Mutex()
+
     private suspend fun enforceRateLimit(service: OnlineSources.ServiceId) {
-        val now = nowProvider()
-        val prev = lastRequestByService[service]
-        if (prev != null) {
-            val waitMs = (prev + minIntervalPerServiceMs) - now
-            if (waitMs > 0L) {
-                delay(waitMs)
-            }
+        val waitMs = rateLimitMutex.withLock {
+            val now = nowProvider()
+            val prev = lastRequestByService[service]
+            val wait = if (prev != null) ((prev + minIntervalPerServiceMs) - now).coerceAtLeast(0L) else 0L
+            lastRequestByService[service] = now + wait
+            wait
         }
-        lastRequestByService[service] = nowProvider()
+        if (waitMs > 0L) {
+            delay(waitMs)
+        }
     }
 
     private fun executeOnce(url: URL): OnlineResponse {

@@ -24,7 +24,7 @@ internal object SkyTargetSearchAndPath {
             id == "moon" -> buildMoonTarget(timeMillis)
             id.startsWith("planet_") -> {
                 val p = SkyPlanetEngine.PlanetId.entries.firstOrNull { it.key == id } ?: return null
-                buildPlanetTarget(SkyPlanetEngine.computePlanet(p, jd))
+                buildPlanetTarget(SkyPlanetEngine.computePlanet(p, PlannerAstronomy.jdTTFromJdUT(jd)))
             }
             id.startsWith("star_") -> {
                 val starId = id.removePrefix("star_").toIntOrNull() ?: return null
@@ -290,23 +290,34 @@ internal object SkyTargetSearchAndPath {
         for (h in 0..24) {
             val t = startTimeMillis + h * 3_600_000L
             val jd = SkyAstronomyMath.julianDate(t)
+            val jdTT = PlannerAstronomy.jdTTFromJdUT(jd)
             val lst = SkyAstronomyMath.lstDegrees(jd, lonDeg)
+            var moonDistanceKm: Double? = null
             val (ra, dec) = when (target.kind) {
                 SkyProjectionAndEvents.SkyTargetKind.SUN ->
                     SkyPlanetEngine.computeSun(t).let { it.raHoursDate to it.decDegDate }
                 SkyProjectionAndEvents.SkyTargetKind.MOON ->
-                    SkyPlanetEngine.computeMoon(t).let { it.raHoursDate to it.decDegDate }
+                    SkyPlanetEngine.computeMoon(t).let {
+                        moonDistanceKm = it.distanceKm
+                        it.raHoursDate to it.decDegDate
+                    }
                 SkyProjectionAndEvents.SkyTargetKind.PLANET -> {
                     val pId = target.planetId
                     if (pId != null) {
-                        SkyPlanetEngine.computePlanet(pId, jd).let { it.raHoursDate to it.decDegDate }
+                        SkyPlanetEngine.computePlanet(pId, jdTT).let { it.raHoursDate to it.decDegDate }
                     } else {
                         target.raHoursDate to target.decDegDate
                     }
                 }
                 else -> target.raHoursDate to target.decDegDate
             }
-            val hor = SkyAstronomyMath.equatorialToHorizontal(ra, dec, latDeg, lst, applyRefraction = true)
+            val hor = if (moonDistanceKm != null) {
+                val geo = SkyAstronomyMath.equatorialToHorizontal(ra, dec, latDeg, lst, applyRefraction = false)
+                val topoAlt = SkyMathHelpers.applyLunarParallaxDeg(geo.altitudeDeg, moonDistanceKm!!)
+                geo.copy(altitudeDeg = topoAlt + SkyMathHelpers.atmosphericRefractionDeg(topoAlt))
+            } else {
+                SkyAstronomyMath.equatorialToHorizontal(ra, dec, latDeg, lst, applyRefraction = true)
+            }
             points.add(SkyProjectionAndEvents.SkyPathPoint(t, h, hor.azimuthDeg, hor.altitudeDeg))
         }
         return points

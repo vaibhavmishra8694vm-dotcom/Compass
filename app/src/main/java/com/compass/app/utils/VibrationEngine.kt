@@ -403,11 +403,15 @@ class VibrationEngine(
             minNoiseFloorMps2 = MIN_MEASURED_NOISE_FLOOR_MPS2,
         )
 
+    val currentNoiseFloorSigmaMps2: Float
+        get() = noiseFloorSigmaMps2
+
     private fun applySurfaceCalibration(stats: VibrationEventAndCalibrationTracker.SurfaceStabilityStats) {
         noiseFloorSigmaMps2 = stats.filteredNoiseSigmaMps2
-        residualBiasX = stats.meanFilteredAx
-        residualBiasY = stats.meanFilteredAy
-        residualBiasZ = stats.meanFilteredAz
+        // HPF already removes gravity/DC; subtracting a transient post-HPF mean permanently biases future readings.
+        residualBiasX = 0f
+        residualBiasY = 0f
+        residualBiasZ = 0f
         pendingCalibration = false
         calibrationStatus = VibrationCalibrationStatus.CALIBRATED
         tracker.consecutiveAboveTrigger = 0

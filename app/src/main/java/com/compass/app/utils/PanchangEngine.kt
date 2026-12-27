@@ -832,7 +832,7 @@ object PanchangEngine {
             val sunSidStart = sunSiderealLongitudeDeg(dayStart, ayanamsa)
             val rashiStart = floor(sunSidStart / 30.0).toInt().coerceIn(0, 11)
             val rashiEnd = floor(sunSidEnd / 30.0).toInt().coerceIn(0, 11)
-            val isSankranti = rashiStart != rashiEnd || (prevSunRashi >= 0 && rashiStart != prevSunRashi && d == 1)
+            val isSankranti = rashiStart != rashiEnd || (prevSunRashi >= 0 && rashiStart != prevSunRashi)
             prevSunRashi = rashiEnd
 
             out.add(

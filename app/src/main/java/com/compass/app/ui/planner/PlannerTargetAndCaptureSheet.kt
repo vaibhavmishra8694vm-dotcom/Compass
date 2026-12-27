@@ -558,6 +558,7 @@ internal fun PlannerAimCaptureSheet(
         enabled = true,
         compassAzimuthDeg = trueHeading,
         smoothing = smoothing,
+        declinationDeg = (declinationDegrees ?: 0f).toDouble(),
     )
 
     var distText by remember { mutableStateOf("") }

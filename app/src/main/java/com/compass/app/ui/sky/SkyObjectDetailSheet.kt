@@ -80,8 +80,9 @@ fun SkyObjectDetailSheet(
         )
     }
     val rts = remember(target, snapshot) {
+        val horizonAlt = if (target.kind == SkyProjectionAndEvents.SkyTargetKind.MOON) 0.125 else -0.5667
         SkyAstronomyMath.computeRiseTransitSet(
-            target.raHoursDate, target.decDegDate, snapshot.latDeg, snapshot.lonDeg, snapshot.timeMillis,
+            target.raHoursDate, target.decDegDate, snapshot.latDeg, snapshot.lonDeg, snapshot.timeMillis, horizonAltDeg = horizonAlt,
         )
     }
     val isVisibleNow = hor.altitudeDeg >= 0.0

@@ -126,6 +126,7 @@ class CompassHeadingMonitor(context: Context) {
         var lastEmittedRollDeg: Float? = null
         var lastEmittedAccuracy: SensorAccuracy? = null
         var lastEmittedInterference: Boolean? = null
+        var lastEmittedDisturbanceLevel: DisturbanceLevel? = null
         var lastEmittedFieldUt: Float? = null
         var lastHeadingEmitElapsedMs = 0L
 
@@ -382,6 +383,7 @@ class CompassHeadingMonitor(context: Context) {
             lastEmittedRollDeg = smoothedCameraRollDeg
             lastEmittedAccuracy = currentAccuracy
             lastEmittedInterference = isInterferenceActive
+            lastEmittedDisturbanceLevel = latestDisplayedDisturbance.level
             lastEmittedFieldUt = smoothedFieldUt
             if (updateHeadingThrottle) {
                 lastHeadingEmitElapsedMs = SystemClock.elapsedRealtime()
@@ -551,6 +553,7 @@ class CompassHeadingMonitor(context: Context) {
                 (rollDeltaFromEmitted != null && rollDeltaFromEmitted >= MIN_HEADING_EMIT_DELTA_DEG)
 
             val metadataChanged = isInterferenceActive != lastEmittedInterference ||
+                latestDisplayedDisturbance.level != lastEmittedDisturbanceLevel ||
                 currentAccuracy != lastEmittedAccuracy
             val nowElapsedMs = SystemClock.elapsedRealtime()
             val frameReady = (nowElapsedMs - lastHeadingEmitElapsedMs) >= MIN_UI_EMIT_INTERVAL_MS
@@ -637,11 +640,12 @@ class CompassHeadingMonitor(context: Context) {
             val exactPitchDeg = uprightBasis.forward.elevationDeg().toFloat()
             val exactRollDeg = Math.toDegrees(atan2(-uprightBasis.right.u, uprightBasis.up.u)).toFloat()
 
+            val pitchAlpha = (deltaTimeMs.toFloat() / (80f + deltaTimeMs.toFloat())).coerceIn(0.05f, 1f)
             if (rawCameraPitchDeg.isFinite()) {
                 smoothedCameraPitchDeg = if (wasFirstSample || postureChanged) {
                     rawCameraPitchDeg.coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
                 } else {
-                    (smoothedCameraPitchDeg + PITCH_LOW_PASS_ALPHA * (rawCameraPitchDeg - smoothedCameraPitchDeg))
+                    (smoothedCameraPitchDeg + pitchAlpha * (rawCameraPitchDeg - smoothedCameraPitchDeg))
                         .coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
                 }
             }
@@ -651,7 +655,7 @@ class CompassHeadingMonitor(context: Context) {
                 smoothedUprightPitchDeg = if (wasFirstSample || postureChanged) {
                     rawUprightPitchFallback.coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
                 } else {
-                    (smoothedUprightPitchDeg + PITCH_LOW_PASS_ALPHA * (rawUprightPitchFallback - smoothedUprightPitchDeg))
+                    (smoothedUprightPitchDeg + pitchAlpha * (rawUprightPitchFallback - smoothedUprightPitchDeg))
                         .coerceIn(-MAX_CAMERA_PITCH_DEG, MAX_CAMERA_PITCH_DEG)
                 }
             }
@@ -918,8 +922,6 @@ class CompassHeadingMonitor(context: Context) {
                             Sensor.TYPE_ACCELEROMETER -> {
                                 if (!values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
                                 if (gravitySensor == null) {
-                                    System.arraycopy(values, 0, gravityReading, 0, 3)
-                                    hasGravity = true
                                     if (!hasPostureGravity) {
                                         System.arraycopy(values, 0, postureGravity, 0, 3)
                                         hasPostureGravity = true
@@ -928,6 +930,8 @@ class CompassHeadingMonitor(context: Context) {
                                         postureGravity[1] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[1] - postureGravity[1])
                                         postureGravity[2] += POSTURE_ACCEL_LOW_PASS_ALPHA * (values[2] - postureGravity[2])
                                     }
+                                    System.arraycopy(postureGravity, 0, gravityReading, 0, 3)
+                                    hasGravity = true
                                     updatePostureFromGravity(
                                         gx = postureGravity[0],
                                         gy = postureGravity[1],
@@ -1023,8 +1027,13 @@ class CompassHeadingMonitor(context: Context) {
             if (useRotationVector) {
                 val rvOk = manager.registerListener(listener, rotationVectorSensor, SensorManager.SENSOR_DELAY_GAME)
                 if (magnetometerSensor != null) {
+                    val magDelay = if (isCustomBiasHeadingActive()) {
+                        SensorManager.SENSOR_DELAY_GAME
+                    } else {
+                        SensorManager.SENSOR_DELAY_NORMAL
+                    }
                     runCatching {
-                        manager.registerListener(listener, magnetometerSensor, SensorManager.SENSOR_DELAY_NORMAL)
+                        manager.registerListener(listener, magnetometerSensor, magDelay)
                     }
                 }
                 if (gravitySensor != null) {
@@ -1067,6 +1076,34 @@ class CompassHeadingMonitor(context: Context) {
             trySend(CompassSensorStatus.Error("Unable to register orientation sensor listener."))
             close()
             return@callbackFlow
+        }
+
+        // Also upgrade/downgrade magnetometer rate dynamically when custom-bias mode toggles.
+        var lastMagFast = isCustomBiasHeadingActive()
+        fun syncMagnetometerRate() {
+            if (!useRotationVector || magnetometerSensor == null) return
+            val wantFast = isCustomBiasHeadingActive()
+            if (wantFast != lastMagFast) {
+                lastMagFast = wantFast
+                runCatching {
+                    manager.unregisterListener(listener, magnetometerSensor)
+                    manager.registerListener(
+                        listener,
+                        magnetometerSensor,
+                        if (wantFast) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_NORMAL,
+                    )
+                }
+            }
+        }
+        useCompassBiasFlow?.let { flow ->
+            launch {
+                flow.collect { synchronized(stateLock) { syncMagnetometerRate() } }
+            }
+        }
+        compassCalibrationFlow?.let { flow ->
+            launch {
+                flow.collect { synchronized(stateLock) { syncMagnetometerRate() } }
+            }
         }
 
         awaitClose {

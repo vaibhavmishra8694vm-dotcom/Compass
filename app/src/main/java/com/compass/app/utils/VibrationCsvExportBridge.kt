@@ -25,6 +25,9 @@ object VibrationCsvExportBridge {
         csvContent: String,
         onResult: (Result<Uri>) -> Unit,
     ) {
+        val previous = pendingCallback
+        clearPending()
+        previous?.invoke(Result.failure(IllegalStateException("CSV export superseded by a new request")))
         pendingCsvContent = csvContent
         pendingCallback = onResult
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {

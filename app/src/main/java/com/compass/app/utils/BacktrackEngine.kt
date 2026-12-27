@@ -274,10 +274,11 @@ object BacktrackGuide {
                 ?.takeIf { it.isFinite() && it > 0f }
                 ?.toDouble()
                 ?: 0.0
-            val reachThresholdMeters = maxOf(MIN_WAYPOINT_REACH_METERS, accuracyVal)
+            val reachThresholdMeters = maxOf(MIN_WAYPOINT_REACH_METERS, accuracyVal.coerceAtMost(35.0))
+            val allowAdvance = accuracyVal <= 50.0
 
-            // 1. Advance sequentially when within max(12 m, accuracy) of the current target breadcrumb
-            while (resolvedIndex > 0) {
+            // 1. Advance sequentially when within max(12 m, min(35 m, accuracy)) of the current target breadcrumb
+            while (allowAdvance && resolvedIndex > 0) {
                 val target = breadcrumbs[resolvedIndex]
                 val dist = GeoUtils.distanceMeters(
                     lat1 = currentLatitude,

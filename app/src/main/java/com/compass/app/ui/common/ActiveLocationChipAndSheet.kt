@@ -334,7 +334,7 @@ fun LocationPickerBottomSheet(
                         PickerRowItem(
                             icon = Icons.Outlined.Place,
                             title = wp.name,
-                            subtitle = String.format("%.4f, %.4f", wp.latitude, wp.longitude),
+                            subtitle = String.format(java.util.Locale.US, "%.4f, %.4f", wp.latitude, wp.longitude),
                             onClick = {
                                 onSelectSavedPlace(wp)
                                 onDismiss()
@@ -359,7 +359,7 @@ fun LocationPickerBottomSheet(
                     PickerRowItem(
                         icon = Icons.Outlined.LocationCity,
                         title = "${city.name}, ${city.country}",
-                        subtitle = String.format("%.3f, %.3f", city.latitude, city.longitude),
+                        subtitle = String.format(java.util.Locale.US, "%.3f, %.3f", city.latitude, city.longitude),
                         onClick = {
                             onSelectCity(city)
                             onDismiss()

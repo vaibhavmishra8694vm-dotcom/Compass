@@ -107,7 +107,7 @@ data class LevelCalibrationRecord(
     val calibratedAtMillis: Long = 0L,
 ) {
     val isCalibrated: Boolean
-        get() = abs(pitchOffsetDeg) > 0.01f || abs(rollOffsetDeg) > 0.01f
+        get() = calibratedAtMillis > 0L || abs(pitchOffsetDeg) > 0.01f || abs(rollOffsetDeg) > 0.01f
 }
 
 @Immutable

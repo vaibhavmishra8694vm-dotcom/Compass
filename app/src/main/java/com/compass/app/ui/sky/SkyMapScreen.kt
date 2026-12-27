@@ -241,17 +241,15 @@ fun SkyMapScreen(
         interferenceSensitivity = settings.interferenceSensitivity,
     )
     val rawCompassAz = (compassState.sensorStatus as? CompassSensorStatus.Active)?.headingDegrees
-    val trueCompassAz = remember(rawCompassAz, declinationDeg, settings.northMode) {
+    // Celestial RA/Dec -> Az/Alt coordinates are always referenced to True North.
+    val trueCompassAz = remember(rawCompassAz, declinationDeg) {
         val decl = declinationDeg
         if (rawCompassAz == null) null
-        else if (settings.northMode == NorthMode.TRUE_NORTH && decl != null) {
-            DirectionUtils.normalizeAngle(rawCompassAz + decl)
-        } else {
-            rawCompassAz
-        }
+        else if (decl != null) DirectionUtils.normalizeAngle(rawCompassAz + decl)
+        else rawCompassAz
     }
-    val effectiveDeclinationDeg = remember(declinationDeg, settings.northMode) {
-        if (settings.northMode == NorthMode.TRUE_NORTH) (declinationDeg?.toDouble() ?: 0.0) else 0.0
+    val effectiveDeclinationDeg = remember(declinationDeg) {
+        declinationDeg?.toDouble() ?: 0.0
     }
     val skyOrientation by rememberSkyOrientation(
         enabled = sensorsNeeded,

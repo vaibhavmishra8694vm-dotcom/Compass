@@ -20,7 +20,7 @@ internal object SkyTonightAndEventScanner {
         val twilight = SkyAstronomyMath.computeTwilightTimes(timeMillis, latDeg, lonDeg)
         val moonState = SkyPlanetEngine.computeMoon(timeMillis)
         val moonRts = SkyAstronomyMath.computeRiseTransitSet(
-            moonState.raHoursDate, moonState.decDegDate, latDeg, lonDeg, timeMillis, horizonAltDeg = -0.25,
+            moonState.raHoursDate, moonState.decDegDate, latDeg, lonDeg, timeMillis, horizonAltDeg = 0.125,
         )
 
         val cal = Calendar.getInstance(TimeZone.getDefault()).apply {
@@ -50,15 +50,17 @@ internal object SkyTonightAndEventScanner {
         for (i in 0..steps) {
             val t = nightStart + i * stepMs
             val jd = SkyAstronomyMath.julianDate(t)
+            val jdTT = PlannerAstronomy.jdTTFromJdUT(jd)
             val lst = SkyAstronomyMath.lstDegrees(jd, lonDeg)
             val sun = SkyPlanetEngine.computeSun(t)
             val sunAlt = SkyAstronomyMath.equatorialToHorizontal(
                 sun.raHoursDate, sun.decDegDate, latDeg, lst, false,
             ).altitudeDeg
             val moon = SkyPlanetEngine.computeMoon(t)
-            val moonAlt = SkyAstronomyMath.equatorialToHorizontal(
+            val moonAltGeo = SkyAstronomyMath.equatorialToHorizontal(
                 moon.raHoursDate, moon.decDegDate, latDeg, lst, false,
             ).altitudeDeg
+            val moonAlt = SkyMathHelpers.applyLunarParallaxDeg(moonAltGeo, moon.distanceKm)
 
             if (sunAlt <= -18.0 && moonAlt <= 0.0) {
                 if (curDarkStart == null) curDarkStart = t
@@ -75,7 +77,7 @@ internal object SkyTonightAndEventScanner {
 
             if (sunAlt <= -6.0) {
                 SkyPlanetEngine.PlanetId.entries.forEachIndexed { idx, pid ->
-                    val p = SkyPlanetEngine.computePlanet(pid, jd)
+                    val p = SkyPlanetEngine.computePlanet(pid, jdTT)
                     val alt = SkyAstronomyMath.equatorialToHorizontal(
                         p.raHoursDate, p.decDegDate, latDeg, lst, true,
                     ).altitudeDeg
@@ -316,9 +318,9 @@ internal object SkyTonightAndEventScanner {
     }
 
     private fun moonPlanetSep(timeMillis: Long, pid: SkyPlanetEngine.PlanetId): Double {
-        val jd = SkyAstronomyMath.julianDate(timeMillis)
+        val jdTT = PlannerAstronomy.jdTTFromJdUT(SkyAstronomyMath.julianDate(timeMillis))
         val m = SkyPlanetEngine.computeMoon(timeMillis)
-        val p = SkyPlanetEngine.computePlanet(pid, jd)
+        val p = SkyPlanetEngine.computePlanet(pid, jdTT)
         return SkyAstronomyMath.angularSeparationDeg(m.raHoursDate, m.decDegDate, p.raHoursDate, p.decDegDate)
     }
 
@@ -371,15 +373,15 @@ internal object SkyTonightAndEventScanner {
 
         for (pid in SkyPlanetEngine.PlanetId.entries) {
             var t = startMs
-            var prevElong = SkyPlanetEngine.computePlanet(pid, SkyAstronomyMath.julianDate(t)).elongationDeg
+            var prevElong = SkyPlanetEngine.computePlanet(pid, PlannerAstronomy.jdTTFromJdUT(SkyAstronomyMath.julianDate(t))).elongationDeg
             var prevPrevElong = prevElong
             while (t + stepMs <= endMs) {
                 val curT = t + stepMs
-                val curState = SkyPlanetEngine.computePlanet(pid, SkyAstronomyMath.julianDate(curT))
+                val curState = SkyPlanetEngine.computePlanet(pid, PlannerAstronomy.jdTTFromJdUT(SkyAstronomyMath.julianDate(curT)))
                 val curElong = curState.elongationDeg
                 if (t > startMs && prevElong > prevPrevElong && prevElong >= curElong) {
-                    if (pid.isInferior && prevElong >= 18.0) {
-                        val state = SkyPlanetEngine.computePlanet(pid, SkyAstronomyMath.julianDate(t))
+                    if (pid.isInferior && prevElong >= 17.5) {
+                        val state = SkyPlanetEngine.computePlanet(pid, PlannerAstronomy.jdTTFromJdUT(SkyAstronomyMath.julianDate(t)))
                         val side = if (state.signedElongationDeg >= 0.0) "East (Evening)" else "West (Morning)"
                         out.add(
                             SkyProjectionAndEvents.UpcomingSkyEvent(
@@ -391,7 +393,7 @@ internal object SkyTonightAndEventScanner {
                                 isApproximate = true,
                             ),
                         )
-                    } else if (!pid.isInferior && prevElong >= 175.0) {
+                    } else if (!pid.isInferior && prevElong >= 173.5) {
                         out.add(
                             SkyProjectionAndEvents.UpcomingSkyEvent(
                                 timeMillis = t,
@@ -412,9 +414,9 @@ internal object SkyTonightAndEventScanner {
     }
 
     private fun planetPlanetSep(timeMillis: Long, p1: SkyPlanetEngine.PlanetId, p2: SkyPlanetEngine.PlanetId): Double {
-        val jd = SkyAstronomyMath.julianDate(timeMillis)
-        val s1 = SkyPlanetEngine.computePlanet(p1, jd)
-        val s2 = SkyPlanetEngine.computePlanet(p2, jd)
+        val jdTT = PlannerAstronomy.jdTTFromJdUT(SkyAstronomyMath.julianDate(timeMillis))
+        val s1 = SkyPlanetEngine.computePlanet(p1, jdTT)
+        val s2 = SkyPlanetEngine.computePlanet(p2, jdTT)
         return SkyAstronomyMath.angularSeparationDeg(s1.raHoursDate, s1.decDegDate, s2.raHoursDate, s2.decDegDate)
     }
 

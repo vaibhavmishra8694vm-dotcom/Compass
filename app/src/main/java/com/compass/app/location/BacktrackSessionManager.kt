@@ -170,7 +170,7 @@ object BacktrackSessionManager {
             if (!current.isRecording) return 0L
             sharedTrackRecorder.onTick(wallNowMillis)
             val startWall = current.startedAtWallMillis ?: wallNowMillis
-            val elapsed = (wallNowMillis - startWall).coerceAtLeast(0L)
+            val elapsed = (wallNowMillis - startWall).coerceAtLeast(current.elapsedMillis)
             if (elapsed != current.elapsedMillis) {
                 _recordingSnapshot.value = current.copy(elapsedMillis = elapsed)
             }

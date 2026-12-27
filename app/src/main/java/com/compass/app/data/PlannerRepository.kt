@@ -99,6 +99,9 @@ object PlannerPlanValidator {
         if (!plan.observerLon.isFinite() || plan.observerLon !in -180.0..180.0) return false
         if (!plan.observerElevationMeters.isFinite() || !plan.observerHeightMeters.isFinite()) return false
         if (!plan.targetAzimuthDeg.isFinite() || !plan.targetTopElevationDeg.isFinite()) return false
+        if (!plan.targetBaseElevationDeg.isFinite() || !plan.targetAngularWidthDeg.isFinite()) return false
+        if (!plan.targetHeightMeters.isFinite() || !plan.targetWidthMeters.isFinite()) return false
+        if (plan.targetDistanceMeters != null && !plan.targetDistanceMeters.isFinite()) return false
         if (plan.targetLat != null && (!plan.targetLat.isFinite() || plan.targetLat !in -90.0..90.0)) return false
         if (plan.targetLon != null && (!plan.targetLon.isFinite() || plan.targetLon !in -180.0..180.0)) return false
         return true
@@ -477,14 +480,21 @@ class EncryptedFilePlannerRepository(
             fos.write(encrypted)
             fos.fd.sync()
         }
-        if (storageFile.exists() && !storageFile.delete()) {
-            storageFile.writeBytes(encrypted)
-            tempFile.delete()
-            return
-        }
         if (!tempFile.renameTo(storageFile)) {
-            storageFile.writeBytes(encrypted)
-            tempFile.delete()
+            val backup = File(parent, "$FILE_NAME.bak")
+            val hadExisting = storageFile.exists()
+            if (hadExisting) {
+                backup.delete()
+                storageFile.renameTo(backup)
+            }
+            if (!tempFile.renameTo(storageFile)) {
+                if (hadExisting && backup.exists() && !storageFile.exists()) {
+                    backup.renameTo(storageFile)
+                }
+                tempFile.delete()
+                throw IllegalStateException("Atomic rename failed for $FILE_NAME")
+            }
+            backup.delete()
         }
     }
 

@@ -52,12 +52,14 @@ object ShareBuilder {
         label: String? = null,
         precision: CoordinatePrecision = CoordinatePrecision.EXACT,
     ): String {
+        if (!latitude.isFinite() || !longitude.isFinite()) return "geo:0,0"
         val (lat, lon) = Formatters.roundCoordinatesForPrecision(latitude, longitude, precision)
         val coords = String.format(Locale.US, "%.6f,%.6f", lat, lon)
         val cleanLabel = label?.trim()?.takeIf { it.isNotEmpty() }
         return if (cleanLabel != null) {
-            val encoded = runCatching { URLEncoder.encode(cleanLabel, StandardCharsets.UTF_8.name()) }
-                .getOrDefault(cleanLabel)
+            val encoded = runCatching {
+                URLEncoder.encode(cleanLabel, StandardCharsets.UTF_8.name()).replace("+", "%20")
+            }.getOrDefault(cleanLabel)
             "geo:$coords?q=$coords($encoded)"
         } else {
             "geo:$coords?q=$coords"

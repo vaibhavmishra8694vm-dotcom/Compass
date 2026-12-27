@@ -47,15 +47,23 @@ class TrackRecorder(
     private val lock = Any()
     private val breadcrumbList = mutableListOf<BacktrackPoint>()
 
-    private var spacingM: Float = spacingMeters.coerceIn(
-        BacktrackRecorder.MIN_SPACING_METERS,
-        BacktrackRecorder.MAX_SPACING_METERS,
-    )
-    private var maxAccuracyM: Float = maxAccuracyMeters.coerceIn(
-        TripTracker.MIN_CONFIGURABLE_ACCURACY_METERS,
-        TripTracker.MAX_CONFIGURABLE_ACCURACY_METERS,
-    )
+    private var spacingM: Float = sanitizeSpacing(spacingMeters)
+    private var maxAccuracyM: Float = sanitizeMaxAccuracy(maxAccuracyMeters)
     private var lastFixTimestampMillis: Long? = null
+
+    private fun sanitizeSpacing(value: Float): Float =
+        if (value.isFinite()) {
+            value.coerceIn(BacktrackRecorder.MIN_SPACING_METERS, BacktrackRecorder.MAX_SPACING_METERS)
+        } else {
+            BacktrackRecorder.DEFAULT_SPACING_METERS
+        }
+
+    private fun sanitizeMaxAccuracy(value: Float): Float =
+        if (value.isFinite()) {
+            value.coerceIn(TripTracker.MIN_CONFIGURABLE_ACCURACY_METERS, TripTracker.MAX_CONFIGURABLE_ACCURACY_METERS)
+        } else {
+            TripTracker.DEFAULT_MAX_ACCURACY_METERS
+        }
 
     private val _snapshot = MutableStateFlow(TrackSnapshot())
     val snapshot: StateFlow<TrackSnapshot> = _snapshot.asStateFlow()
@@ -65,14 +73,8 @@ class TrackRecorder(
 
     fun updateConfig(spacingMeters: Float, maxAccuracyMeters: Float) {
         synchronized(lock) {
-            spacingM = spacingMeters.coerceIn(
-                BacktrackRecorder.MIN_SPACING_METERS,
-                BacktrackRecorder.MAX_SPACING_METERS,
-            )
-            maxAccuracyM = maxAccuracyMeters.coerceIn(
-                TripTracker.MIN_CONFIGURABLE_ACCURACY_METERS,
-                TripTracker.MAX_CONFIGURABLE_ACCURACY_METERS,
-            )
+            spacingM = sanitizeSpacing(spacingMeters)
+            maxAccuracyM = sanitizeMaxAccuracy(maxAccuracyMeters)
         }
     }
 
@@ -91,6 +93,7 @@ class TrackRecorder(
     fun pause(nowMs: Long = System.currentTimeMillis()): TrackSnapshot = synchronized(lock) {
         val current = _snapshot.value
         val nextTrip = TripTracker.pause(current.tripState, nowMs)
+        lastFixTimestampMillis = null
         val updated = current.copy(
             isRecording = false,
             tripState = nextTrip,
@@ -144,14 +147,16 @@ class TrackRecorder(
 
         val validAcc = fix.accuracyMeters?.takeIf { it.isFinite() && it > 0f }
         val acceptedAccuracy = validAcc != null && validAcc <= maxAccuracyM
-        val inOrder = lastFixTimestampMillis == null || fix.timestampMillis >= (lastFixTimestampMillis ?: 0L)
+        val positiveTs = fix.timestampMillis > 0L
+        val inOrder = lastFixTimestampMillis == null || fix.timestampMillis > (lastFixTimestampMillis ?: 0L)
         val validCoords = fix.latitude.isFinite() && fix.longitude.isFinite() &&
             fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0
 
-        if (validCoords && acceptedAccuracy && inOrder && validAcc != null) {
-            lastFixTimestampMillis = fix.timestampMillis
+        var addedBreadcrumb = false
+        if (validCoords && acceptedAccuracy && positiveTs && inOrder && validAcc != null) {
             val lastSaved = breadcrumbList.lastOrNull()
             if (lastSaved == null) {
+                lastFixTimestampMillis = fix.timestampMillis
                 breadcrumbList.add(
                     BacktrackPoint(
                         latitude = fix.latitude,
@@ -160,6 +165,7 @@ class TrackRecorder(
                         timestampMillis = fix.timestampMillis,
                     ),
                 )
+                addedBreadcrumb = true
             } else if (breadcrumbList.size < BacktrackRecorder.MAX_POINTS) {
                 val distFromLast = GeoUtils.distanceMeters(
                     lastSaved.latitude,
@@ -167,25 +173,32 @@ class TrackRecorder(
                     fix.latitude,
                     fix.longitude,
                 )
-                if (distFromLast >= spacingM.toDouble()) {
-                    breadcrumbList.add(
-                        BacktrackPoint(
-                            latitude = fix.latitude,
-                            longitude = fix.longitude,
-                            accuracyMeters = validAcc,
-                            timestampMillis = fix.timestampMillis,
-                        ),
-                    )
+                val dtSec = (fix.timestampMillis - lastSaved.timestampMillis) / 1000.0
+                val impliedSpeed = if (dtSec > 0.0) distFromLast / dtSec else Double.POSITIVE_INFINITY
+                val plausible = impliedSpeed < TripTracker.MAX_GAP_IMPLIED_SPEED_MPS
+                if (plausible) {
+                    lastFixTimestampMillis = fix.timestampMillis
+                    if (distFromLast >= spacingM.toDouble()) {
+                        breadcrumbList.add(
+                            BacktrackPoint(
+                                latitude = fix.latitude,
+                                longitude = fix.longitude,
+                                accuracyMeters = validAcc,
+                                timestampMillis = fix.timestampMillis,
+                            ),
+                        )
+                        addedBreadcrumb = true
+                    }
                 }
             }
         }
 
         val updated = current.copy(
             tripState = nextTrip,
-            breadcrumbs = breadcrumbList.toList(),
+            breadcrumbs = if (addedBreadcrumb) breadcrumbList.toList() else current.breadcrumbs,
             latestAccuracyMeters = validAcc ?: current.latestAccuracyMeters,
             hitMaxPointsLimit = breadcrumbList.size >= BacktrackRecorder.MAX_POINTS,
-            elapsedMillis = TripTracker.elapsedMillis(nextTrip, fix.timestampMillis),
+            elapsedMillis = maxOf(current.elapsedMillis, TripTracker.elapsedMillis(nextTrip, fix.timestampMillis)),
         )
         _snapshot.value = updated
         updated

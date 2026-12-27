@@ -60,7 +60,8 @@ object OnlineSources {
             OnlineLocationPrecision.APPROX_1KM -> 100.0
             OnlineLocationPrecision.FINE_100M -> 1_000.0
         }
-        val roundedLat = (round(latitude.coerceIn(-90.0, 90.0) * factor) / factor)
+        val safeLat = if (latitude.isFinite()) latitude.coerceIn(-90.0, 90.0) else 0.0
+        val roundedLat = (round(safeLat * factor) / factor)
         val normalizedLon = normalizeLongitude(longitude)
         val roundedLon = (round(normalizedLon * factor) / factor)
         return roundedLat to roundedLon
@@ -139,6 +140,7 @@ object OnlineSources {
         method: PrayerCalculationMethod,
         school: AsrJuristicSchool,
         precision: OnlineLocationPrecision,
+        timeZoneId: String? = null,
     ): String {
         val (lat, lon) = roundCoordinates(latitude, longitude, precision)
         val latStr = formatCoordForPrecision(lat, precision)
@@ -146,7 +148,12 @@ object OnlineSources {
         val datePath = String.format(Locale.US, "%02d-%02d-%04d", day, month1Based, year)
         val methodId = aladhanMethodId(method)
         val schoolId = aladhanSchoolId(school)
-        return "$ALADHAN_TIMINGS_BASE/$datePath?latitude=$latStr&longitude=$lonStr&method=$methodId&school=$schoolId"
+        val tzQuery = if (!timeZoneId.isNullOrBlank()) {
+            "&timezonestring=${URLEncoder.encode(timeZoneId, "UTF-8")}"
+        } else {
+            ""
+        }
+        return "$ALADHAN_TIMINGS_BASE/$datePath?latitude=$latStr&longitude=$lonStr&method=$methodId&school=$schoolId$tzQuery"
     }
 
     /**
@@ -165,7 +172,8 @@ object OnlineSources {
         val (lat, lon) = roundCoordinates(latitude, longitude, precision)
         val latStr = formatCoordForPrecision(lat, precision)
         val lonStr = formatCoordForPrecision(lon, precision)
-        val elevKm = String.format(Locale.US, "%.3f", (elevationMeters.coerceIn(-500.0, 9000.0)) / 1000.0)
+        val safeElev = if (elevationMeters.isFinite()) elevationMeters.coerceIn(-500.0, 9000.0) else 0.0
+        val elevKm = String.format(Locale.US, "%.3f", safeElev / 1000.0)
 
         val calStart = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             timeInMillis = utcTimeMillis

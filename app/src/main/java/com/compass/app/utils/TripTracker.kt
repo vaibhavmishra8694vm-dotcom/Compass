@@ -224,7 +224,8 @@ class TripTracker(
             }
 
             val accuracy = fix.accuracyMeters
-            val effectiveMaxAccuracy = maxAccuracyMeters.coerceAtLeast(MIN_CONFIGURABLE_ACCURACY_METERS)
+            val safeMaxAcc = if (maxAccuracyMeters.isFinite()) maxAccuracyMeters else DEFAULT_MAX_ACCURACY_METERS
+            val effectiveMaxAccuracy = safeMaxAcc.coerceAtLeast(MIN_CONFIGURABLE_ACCURACY_METERS)
             if (accuracy == null || !accuracy.isFinite() || accuracy <= 0f || accuracy > effectiveMaxAccuracy) {
                 val heldSpeed = if (lastSeenTime != null && fix.timestampMillis > lastSeenTime) {
                     computeHeldOrDecayedSpeed(
@@ -262,7 +263,7 @@ class TripTracker(
                     smoothedLongitude = fix.longitude,
                     velocityLatDegPerSec = 0.0,
                     velocityLonDegPerSec = 0.0,
-                    acceptedFixCount = 1,
+                    acceptedFixCount = state.acceptedFixCount + 1,
                     currentSpeedMps = initialSpeed,
                     smoothedSpeedMps = initialSpeed,
                     maxSpeedMps = maxOf(state.maxSpeedMps, initialSpeed),
@@ -300,27 +301,27 @@ class TripTracker(
             val newVelLon: Double
 
             if (dtSeconds >= SHORT_INTERVAL_THRESHOLD_SECONDS) {
-                newSmoothedLat = fix.latitude
-                newSmoothedLon = fix.longitude
+                newSmoothedLat = fix.latitude.coerceIn(-90.0, 90.0)
+                newSmoothedLon = wrapLongitudeDeg(fix.longitude)
                 newVelLat = 0.0
                 newVelLon = 0.0
             } else if (isDopplerStationary || (state.isAccelerometerStationary && dopplerSpeed == null)) {
-                newSmoothedLat = prevSmoothedLat + STATIONARY_COORD_ALPHA * (fix.latitude - prevSmoothedLat)
-                newSmoothedLon = prevSmoothedLon + STATIONARY_COORD_ALPHA * (fix.longitude - prevSmoothedLon)
+                newSmoothedLat = (prevSmoothedLat + STATIONARY_COORD_ALPHA * (fix.latitude - prevSmoothedLat)).coerceIn(-90.0, 90.0)
+                newSmoothedLon = wrapLongitudeDeg(prevSmoothedLon + STATIONARY_COORD_ALPHA * shortestLonDeltaDeg(prevSmoothedLon, fix.longitude))
                 newVelLat = 0.0
                 newVelLon = 0.0
             } else if (rawDistFromAnchor <= maxOf(5.5, accuracy.toDouble() * 0.8)) {
-                newSmoothedLat = prevSmoothedLat + NEAR_ANCHOR_COORD_ALPHA * (fix.latitude - prevSmoothedLat)
-                newSmoothedLon = prevSmoothedLon + NEAR_ANCHOR_COORD_ALPHA * (fix.longitude - prevSmoothedLon)
+                newSmoothedLat = (prevSmoothedLat + NEAR_ANCHOR_COORD_ALPHA * (fix.latitude - prevSmoothedLat)).coerceIn(-90.0, 90.0)
+                newSmoothedLon = wrapLongitudeDeg(prevSmoothedLon + NEAR_ANCHOR_COORD_ALPHA * shortestLonDeltaDeg(prevSmoothedLon, fix.longitude))
                 newVelLat = state.velocityLatDegPerSec * 0.5
                 newVelLon = state.velocityLonDegPerSec * 0.5
             } else {
-                val predLat = prevSmoothedLat + state.velocityLatDegPerSec * dtSeconds
-                val predLon = prevSmoothedLon + state.velocityLonDegPerSec * dtSeconds
+                val predLat = (prevSmoothedLat + state.velocityLatDegPerSec * dtSeconds).coerceIn(-90.0, 90.0)
+                val predLon = wrapLongitudeDeg(prevSmoothedLon + state.velocityLonDegPerSec * dtSeconds)
                 val resLat = fix.latitude - predLat
-                val resLon = fix.longitude - predLon
-                newSmoothedLat = predLat + ALPHA_BETA_POSITION_GAIN * resLat
-                newSmoothedLon = predLon + ALPHA_BETA_POSITION_GAIN * resLon
+                val resLon = shortestLonDeltaDeg(predLon, fix.longitude)
+                newSmoothedLat = (predLat + ALPHA_BETA_POSITION_GAIN * resLat).coerceIn(-90.0, 90.0)
+                newSmoothedLon = wrapLongitudeDeg(predLon + ALPHA_BETA_POSITION_GAIN * resLon)
                 newVelLat = (state.velocityLatDegPerSec + (ALPHA_BETA_VELOCITY_GAIN / dtSeconds) * resLat) *
                     ALPHA_BETA_VELOCITY_DAMPING
                 newVelLon = (state.velocityLonDegPerSec + (ALPHA_BETA_VELOCITY_GAIN / dtSeconds) * resLon) *
@@ -337,8 +338,8 @@ class TripTracker(
             ) {
                 val weight = 1.0 / (state.acceptedFixCount + 1)
                 previousAnchor.copy(
-                    latitude = previousAnchor.latitude + weight * (fix.latitude - previousAnchor.latitude),
-                    longitude = previousAnchor.longitude + weight * (fix.longitude - previousAnchor.longitude),
+                    latitude = (previousAnchor.latitude + weight * (fix.latitude - previousAnchor.latitude)).coerceIn(-90.0, 90.0),
+                    longitude = wrapLongitudeDeg(previousAnchor.longitude + weight * shortestLonDeltaDeg(previousAnchor.longitude, fix.longitude)),
                 )
             } else {
                 previousAnchor
@@ -358,9 +359,16 @@ class TripTracker(
             val impliedSpeedMps = if (gapSeconds > 0.0) deltaMeters / gapSeconds else Double.POSITIVE_INFINITY
             val isPlausibleGapSpeed = impliedSpeedMps < MAX_GAP_IMPLIED_SPEED_MPS
 
+            // Reject GPS teleport spikes WITHOUT poisoning the alpha-beta filter state.
+            if (!isPlausibleGapSpeed) {
+                return state.copy(
+                    latestAccuracyMeters = accuracy,
+                    lastRejectedAccuracyMeters = accuracy,
+                )
+            }
+
             val shouldAcceptSegment = deltaMeters > minStepMeters &&
                 gapSeconds > 0.0 &&
-                isPlausibleGapSpeed &&
                 !(isDopplerStationary && state.isAccelerometerStationary && deltaMeters < maxOf(6.0, accuracy.toDouble()))
 
             val acceptedFixForState = if (shouldAcceptSegment) {
@@ -389,13 +397,13 @@ class TripTracker(
                 state.distanceMeters
             }
             val updatedVarianceSumSq = if (shouldAcceptSegment) {
-                val segSigma = accuracy.toDouble() * 0.5
+                val segSigma = accuracy.toDouble()
                 state.distanceVarianceSumSq + segSigma * segSigma
             } else {
                 state.distanceVarianceSumSq
             }
             val updatedUncertaintyMeters = if (updatedDistanceMeters > 0.0 && updatedVarianceSumSq > 0.0) {
-                sqrt(updatedVarianceSumSq).coerceAtLeast(accuracy.toDouble())
+                maxOf(state.distanceUncertaintyMeters, sqrt(updatedVarianceSumSq), accuracy.toDouble())
             } else {
                 state.distanceUncertaintyMeters
             }
@@ -421,6 +429,20 @@ class TripTracker(
                 velocityLonDegPerSec = newVelLon,
                 acceptedFixCount = state.acceptedFixCount + 1,
             )
+        }
+
+        private fun wrapLongitudeDeg(lon: Double): Double {
+            if (!lon.isFinite()) return 0.0
+            var w = ((lon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+            if (w == -180.0 && lon > 0.0) w = 180.0
+            return w
+        }
+
+        private fun shortestLonDeltaDeg(fromLon: Double, toLon: Double): Double {
+            if (!fromLon.isFinite() || !toLon.isFinite()) return 0.0
+            var d = ((toLon - fromLon) + 540.0) % 360.0 - 180.0
+            if (d < -180.0) d += 360.0
+            return d
         }
 
         fun computeHeldOrDecayedSpeed(

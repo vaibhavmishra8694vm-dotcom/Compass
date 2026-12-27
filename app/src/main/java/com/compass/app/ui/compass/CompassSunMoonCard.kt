@@ -147,10 +147,11 @@ fun SunMoonInfoCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val displaySunAz = (((sunAzimuthOnDialDeg ?: sunPosition.azimuthDegrees.toFloat()).roundToInt() % 360) + 360) % 360
                         Text(
                             text = stringResource(
                                 R.string.celestial_pos_format,
-                                sunPosition.azimuthDegrees.roundToInt() % 360,
+                                displaySunAz,
                                 sunPosition.altitudeDegrees,
                             ),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -230,10 +231,11 @@ fun SunMoonInfoCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            val displayMoonAz = (((moonAzimuthOnDialDeg ?: moonPosition.azimuthDegrees.toFloat()).roundToInt() % 360) + 360) % 360
                             Text(
                                 text = stringResource(
                                     R.string.celestial_pos_format,
-                                    moonPosition.azimuthDegrees.roundToInt() % 360,
+                                    displayMoonAz,
                                     moonPosition.altitudeDegrees,
                                 ),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),

@@ -230,10 +230,15 @@ fun TripInfoCard(
                     modifier = Modifier.weight(1f).testTag("trip_speed_text"),
                 )
                 val distanceUncertaintySubtitle = if (tripState.distanceMeters > 0.0 && tripState.distanceUncertaintyMeters >= 1.0) {
-                    stringResource(
-                        R.string.trip_distance_uncertainty_format,
-                        tripState.distanceUncertaintyMeters.roundToInt(),
-                    )
+                    if (distanceUnit == DistanceUnit.MILES) {
+                        val ft = Formatters.metersToFeet(tripState.distanceUncertaintyMeters).roundToInt()
+                        "±$ft ft GPS"
+                    } else {
+                        stringResource(
+                            R.string.trip_distance_uncertainty_format,
+                            tripState.distanceUncertaintyMeters.roundToInt(),
+                        )
+                    }
                 } else {
                     null
                 }

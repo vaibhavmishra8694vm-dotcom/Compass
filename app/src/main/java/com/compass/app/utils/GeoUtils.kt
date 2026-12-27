@@ -323,7 +323,12 @@ object GeoUtils {
     ): GeodesicResult {
         val phi1 = Math.toRadians(lat1)
         val phi2 = Math.toRadians(lat2)
-        val deltaLambda = Math.toRadians(lon2 - lon1)
+        val lonDiffDeg = if (lon2.isFinite() && lon1.isFinite()) {
+            (((lon2 - lon1) % 360.0) + 540.0) % 360.0 - 180.0
+        } else {
+            0.0
+        }
+        val deltaLambda = Math.toRadians(if (lonDiffDeg.isFinite()) lonDiffDeg else 0.0)
 
         val sinHalfPhi = sin((phi2 - phi1) * 0.5)
         val sinHalfLam = sin(deltaLambda * 0.5)
@@ -331,11 +336,12 @@ object GeoUtils {
             .coerceIn(0.0, 1.0)
         val sigma = 2.0 * atan2(sqrt(h), sqrt((1.0 - h).coerceAtLeast(0.0)))
 
-        // For exact or nearly antipodal points (sigma ~ PI), shortest geodesic passes near a pole
-        // with length ~ PI * b * (1 + f/4) ≈ 20,003,931.46 m (half-meridian on WGS-84).
+        // On WGS-84, no shortest geodesic exceeds the half-meridian (~20,003,931.46 m).
         val halfMeridianMeters = 20_003_931.458625
+        val polarBound = (halfMeridianMeters - WGS84_MEAN_RADIUS_METERS * (PI - sigma).coerceAtLeast(0.0))
+            .coerceAtLeast(0.0)
         val distance = if (abs(PI - sigma) < 1e-4) {
-            halfMeridianMeters - WGS84_MEAN_RADIUS_METERS * (PI - sigma).coerceAtLeast(0.0)
+            polarBound
         } else {
             val f1 = (phi1 + phi2) * 0.5
             val g1 = (phi1 - phi2) * 0.5
@@ -346,7 +352,8 @@ object GeoUtils {
             val x = (sigma - sin(sigma)) * (sinF * sinF * cosG * cosG) / (cosHalfS * cosHalfS)
             val y = (sigma + sin(sigma)) * (cosF * cosF * sinG * sinG) / (sinHalfS * sinHalfS)
             val corr = WGS84_A_METERS * (sigma - (WGS84_F * 0.5) * (x + y))
-            if (corr.isFinite() && corr > 0.0) corr else WGS84_MEAN_RADIUS_METERS * sigma
+            val rawDist = if (corr.isFinite() && corr > 0.0) corr else WGS84_MEAN_RADIUS_METERS * sigma
+            minOf(rawDist, polarBound)
         }
 
         val y1 = sin(deltaLambda) * cos(phi2)

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.compass.app.R
 import com.compass.app.data.AppSettings
 import com.compass.app.sensors.VibrationSensorStatus
@@ -114,7 +115,8 @@ fun VibrationMeterScreen(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val sensorStatus by rememberVibrationSensorState()
+    val sensorMonitor = remember(context) { com.compass.app.sensors.VibrationSensorMonitor(context.applicationContext) }
+    var sensorStatus by remember { mutableStateOf<VibrationSensorStatus>(VibrationSensorStatus.WaitingForSensor) }
     var activeMode by remember(settings.vibrationDefaultMode) {
         mutableStateOf(settings.vibrationDefaultMode)
     }
@@ -131,7 +133,7 @@ fun VibrationMeterScreen(
     LaunchedEffect(settings.vibrationFftWindowSize) { engine.setFftWindowSize(settings.vibrationFftWindowSize) }
     LaunchedEffect(settings.vibrationTriggerThresholdMps2) { engine.setUserTriggerThreshold(settings.vibrationTriggerThresholdMps2) }
 
-    DisposableEffect(activity, settings.vibrationKeepScreenOn) {
+    DisposableEffect(activity, settings.vibrationKeepScreenOn, settings.keepScreenOn) {
         val window = activity?.window
         if (window != null && settings.vibrationKeepScreenOn) {
             runCatching { window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -163,44 +165,69 @@ fun VibrationMeterScreen(
     val graphDeque = remember { ArrayDeque<VibrationGraphPoint>() }
     var graphSnapshot by remember { mutableStateOf<List<VibrationGraphPoint>>(emptyList()) }
     var lastGraphAppendNs by remember { mutableLongStateOf(0L) }
+    var lastUiEmitNs by remember { mutableLongStateOf(0L) }
     var recordedEvents by remember { mutableStateOf<List<VibrationEventRecord>>(emptyList()) }
     var isManualRecording by remember { mutableStateOf(false) }
     var manualSampleCount by remember { mutableIntStateOf(0) }
     var lastCompletedManualRecording by remember { mutableStateOf<List<VibrationRecordedSample>>(emptyList()) }
     var lastAlertedEventCount by remember { mutableIntStateOf(0) }
     var prevCalibrationStatus by remember { mutableStateOf(VibrationCalibrationStatus.IDLE) }
+    val latestGraphWindowSec by androidx.compose.runtime.rememberUpdatedState(settings.vibrationGraphWindowSeconds)
+    val latestManualRecording by androidx.compose.runtime.rememberUpdatedState(isManualRecording)
 
     val placeFlatSnackbar = stringResource(R.string.vibration_place_flat_snackbar)
     val csvEmptyMessage = stringResource(R.string.vibration_export_csv_empty)
     val csvSuccessMessage = stringResource(R.string.vibration_export_csv_success)
     val csvFailedMessage = stringResource(R.string.vibration_export_csv_failed)
 
-    LaunchedEffect(sensorStatus, settings.vibrationGraphWindowSeconds) {
-        val active = sensorStatus as? VibrationSensorStatus.Active ?: return@LaunchedEffect
-        val processed = engine.processSample(active.sample) ?: return@LaunchedEffect
-        reading = processed
-        recordedEvents = engine.recordedEvents
-        if (isManualRecording) {
-            manualSampleCount = engine.getCurrentManualRecordingSnapshot().size
-        }
-
-        val ts = processed.timestampNs
-        if (lastGraphAppendNs == 0L || (ts - lastGraphAppendNs) >= GRAPH_MIN_SAMPLE_INTERVAL_NS) {
-            lastGraphAppendNs = ts
-            graphDeque.addLast(
-                VibrationGraphPoint(
-                    timestampNs = ts,
-                    ax = processed.axMps2,
-                    ay = processed.ayMps2,
-                    az = processed.azMps2,
-                    magnitudeMps2 = processed.magnitudeMps2,
-                ),
-            )
-            val windowNs = settings.vibrationGraphWindowSeconds.coerceIn(10, 60) * 1_000_000_000L
-            while (graphDeque.size > 1 && (ts - graphDeque.first().timestampNs) > windowNs) {
-                graphDeque.removeFirst()
+    LaunchedEffect(sensorMonitor, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            sensorMonitor.observeVibration().collect { status ->
+                if (status !is VibrationSensorStatus.Active) {
+                    sensorStatus = status
+                    return@collect
+                }
+                if (sensorStatus !is VibrationSensorStatus.Active ||
+                    (sensorStatus as? VibrationSensorStatus.Active)?.hasGyroscope != status.hasGyroscope
+                ) {
+                    sensorStatus = status
+                }
+                val processed = engine.processSample(status.sample) ?: return@collect
+                val ts = processed.timestampNs
+                var graphDirty = false
+                if (lastGraphAppendNs == 0L || (ts - lastGraphAppendNs) >= GRAPH_MIN_SAMPLE_INTERVAL_NS) {
+                    lastGraphAppendNs = ts
+                    graphDeque.addLast(
+                        VibrationGraphPoint(
+                            timestampNs = ts,
+                            ax = processed.axMps2,
+                            ay = processed.ayMps2,
+                            az = processed.azMps2,
+                            magnitudeMps2 = processed.magnitudeMps2,
+                        ),
+                    )
+                    val windowNs = latestGraphWindowSec.coerceIn(10, 60) * 1_000_000_000L
+                    while (graphDeque.size > 1 && (ts - graphDeque.first().timestampNs) > windowNs) {
+                        graphDeque.removeFirst()
+                    }
+                    graphDirty = true
+                }
+                val uiDue = lastUiEmitNs == 0L ||
+                    (ts - lastUiEmitNs) >= 33_000_000L ||
+                    processed.triggerEventCount != reading.triggerEventCount ||
+                    processed.calibrationStatus != reading.calibrationStatus
+                if (uiDue) {
+                    lastUiEmitNs = ts
+                    reading = processed
+                    recordedEvents = engine.recordedEvents
+                    if (latestManualRecording) {
+                        manualSampleCount = engine.getCurrentManualRecordingSnapshot().size
+                    }
+                    if (graphDirty) {
+                        graphSnapshot = graphDeque.toList()
+                    }
+                }
             }
-            graphSnapshot = graphDeque.toList()
         }
     }
 
@@ -208,6 +235,7 @@ fun VibrationMeterScreen(
         graphDeque.clear()
         graphSnapshot = emptyList()
         lastGraphAppendNs = 0L
+        lastUiEmitNs = 0L
     }
 
     LaunchedEffect(reading.triggerEventCount, settings.vibrationAlertMode) {
@@ -245,16 +273,20 @@ fun VibrationMeterScreen(
             coroutineScope.launch { snackbarHostState.showSnackbar(csvFailedMessage) }
             return
         }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val fileName = "${prefix}_${stamp}.csv"
-        val csv = formatVibrationSamplesToCsv(samples)
-        VibrationCsvExportBridge.launchCsvExport(
-            activity = hostActivity,
-            suggestedFileName = fileName,
-            csvContent = csv,
-        ) { result ->
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar(if (result.isSuccess) csvSuccessMessage else csvFailedMessage)
+        coroutineScope.launch {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val fileName = "${prefix}_${stamp}.csv"
+            val csv = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                formatVibrationSamplesToCsv(samples)
+            }
+            VibrationCsvExportBridge.launchCsvExport(
+                activity = hostActivity,
+                suggestedFileName = fileName,
+                csvContent = csv,
+            ) { result ->
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(if (result.isSuccess) csvSuccessMessage else csvFailedMessage)
+                }
             }
         }
     }
@@ -523,7 +555,7 @@ fun VibrationMeterScreen(
                                     if (ok) {
                                         val msg = context.getString(
                                             R.string.vibration_calibrated_snackbar,
-                                            reading.noiseFloorSigmaMps2,
+                                            engine.currentNoiseFloorSigmaMps2,
                                         )
                                         snackbarHostState.showSnackbar(msg)
                                     } else {

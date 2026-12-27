@@ -84,12 +84,13 @@ class CompassWidget : GlanceAppWidget() {
         val repository = container.settingsRepository
         val initialHeading = repository.lastHeadingFlow.first()
         val initialSettings = repository.settingsFlow.first()
-        val activeLoc = container.locationRepository.activeLocation.value
-        val nowMs = container.timeProvider.realNowMillis()
+        val initialActiveLoc = container.locationRepository.activeLocation.value
 
         provideContent {
             val latestHeading by repository.lastHeadingFlow.collectAsState(initial = initialHeading)
             val currentSettings by repository.settingsFlow.collectAsState(initial = initialSettings)
+            val activeLoc by container.locationRepository.activeLocation.collectAsState(initial = initialActiveLoc)
+            val nowMs = container.timeProvider.realNowMillis()
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 GlanceTheme {
@@ -125,9 +126,10 @@ class CompassWidget : GlanceAppWidget() {
     ) {
         val heading = lastHeading.headingDegrees
         val updatedAt = lastHeading.timestampMillis
-        val isRecent = heading != null && updatedAt != null && (nowMs - updatedAt) <= STALE_THRESHOLD_MS
+        val ageMs = if (updatedAt != null) nowMs - updatedAt else null
+        val isRecent = heading != null && ageMs != null && ageMs in 0L..STALE_THRESHOLD_MS
 
-        val headingText = if (heading != null && updatedAt != null && (nowMs - updatedAt) <= STALE_THRESHOLD_MS) {
+        val headingText = if (isRecent && heading != null) {
             val deg = heading.roundedDegrees()
             val cardinal = DirectionUtils.getCardinalDirection(heading)
             "$cardinal $deg°"
@@ -298,14 +300,47 @@ class CompassWidget : GlanceAppWidget() {
             }
 
             val solar = PanchangEngine.computeSolarDayEvents(y, m, d, lat, lon, timeZone = tz)
+            val tomorrowCal = Calendar.getInstance(tz).apply {
+                timeInMillis = nowMs
+                add(Calendar.DAY_OF_MONTH, 1)
+            }
+            val tomorrowSolar = PanchangEngine.computeSolarDayEvents(
+                tomorrowCal.get(Calendar.YEAR),
+                tomorrowCal.get(Calendar.MONTH) + 1,
+                tomorrowCal.get(Calendar.DAY_OF_MONTH),
+                lat,
+                lon,
+                timeZone = tz,
+            )
             val muhurat = PanchangEngine.computeMuhuratFromSunTimes(
                 weekdaySunday1 = cal.get(Calendar.DAY_OF_WEEK),
                 sunriseMillis = solar.sunriseMillis,
                 sunsetMillis = solar.sunsetMillis,
-                nextSunriseMillis = null,
+                nextSunriseMillis = tomorrowSolar.sunriseMillis,
             )
-            val currentChog = (muhurat.dayChoghadiyas + muhurat.nightChoghadiyas)
+            var currentChog = (muhurat.dayChoghadiyas + muhurat.nightChoghadiyas)
                 .firstOrNull { it.contains(nowMs) }
+            if (currentChog == null && solar.sunriseMillis != null && nowMs < solar.sunriseMillis) {
+                val yesterdayCal = Calendar.getInstance(tz).apply {
+                    timeInMillis = nowMs
+                    add(Calendar.DAY_OF_MONTH, -1)
+                }
+                val yesterdaySolar = PanchangEngine.computeSolarDayEvents(
+                    yesterdayCal.get(Calendar.YEAR),
+                    yesterdayCal.get(Calendar.MONTH) + 1,
+                    yesterdayCal.get(Calendar.DAY_OF_MONTH),
+                    lat,
+                    lon,
+                    timeZone = tz,
+                )
+                val yesterdayMuhurat = PanchangEngine.computeMuhuratFromSunTimes(
+                    weekdaySunday1 = yesterdayCal.get(Calendar.DAY_OF_WEEK),
+                    sunriseMillis = yesterdaySolar.sunriseMillis,
+                    sunsetMillis = yesterdaySolar.sunsetMillis,
+                    nextSunriseMillis = solar.sunriseMillis,
+                )
+                currentChog = yesterdayMuhurat.nightChoghadiyas.firstOrNull { it.contains(nowMs) }
+            }
             val chogPart = currentChog?.let { slot ->
                 when (slot.type) {
                     ChoghadiyaType.AMRIT -> context.getString(R.string.choghadiya_amrit)

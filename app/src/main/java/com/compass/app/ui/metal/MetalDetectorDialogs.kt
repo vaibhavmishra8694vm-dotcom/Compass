@@ -72,6 +72,7 @@ fun SensorBiasCalibrationDialog(
     onSaveBias: (SensorBias) -> Unit,
     onClearBias: () -> Unit,
     onDismiss: () -> Unit,
+    onRegisterSampleSink: (((MagneticSample) -> Unit)?) -> Unit = {},
 ) {
     val securePolicy = LocalSecureFlagPolicy.current
     val (goodBg, goodFg) = semanticGoodColors(isDarkTheme)
@@ -83,13 +84,18 @@ fun SensorBiasCalibrationDialog(
     var liveOctants by remember { mutableIntStateOf(0) }
     var fitResult by remember { mutableStateOf<SphereFitResult?>(null) }
 
-    LaunchedEffect(isCapturing, latestRawSample) {
-        if (isCapturing && latestRawSample != null) {
-            capturedSamples.add(latestRawSample)
-            if (capturedSamples.size % 5 == 0 || capturedSamples.size < 25) {
-                liveOctants = estimateLiveCoveredOctants(capturedSamples)
+    androidx.compose.runtime.DisposableEffect(isCapturing) {
+        if (isCapturing) {
+            onRegisterSampleSink { sample ->
+                capturedSamples.add(sample)
+                if (capturedSamples.size % 5 == 0 || capturedSamples.size < 25) {
+                    liveOctants = estimateLiveCoveredOctants(capturedSamples)
+                }
             }
+        } else {
+            onRegisterSampleSink(null)
         }
+        onDispose { onRegisterSampleSink(null) }
     }
 
     LaunchedEffect(isCapturing) {
